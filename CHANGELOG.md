@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.3 — 2026-12-02
+
+- **Updated dependencies**, among them kube 5.2, hyper 1.13, SvelteKit, Svelte, Vite and CodeMirror. kube 5.2 fixes a security advisory in the OpenSSL connection of `kube-client`; Kubri connects with rustls and was not affected, but no longer ships the affected version.
+
 ## 1.13.2 — 2026-11-23
 
 - **Copy a name from the inspector.** A copy button sits right of the object's name in the inspector. It turns into a check mark for a moment once the name is on the clipboard.

@@ -1,11 +1,6 @@
 ## What's new
 
-Kubri 1.13.2 is a small update.
-
-- **Copy a name from the inspector** with the new button right of the name.
-- **Copying works over plain HTTP** in the browser, for names, kubectl commands and log lines.
-- **CPU and memory line up** with the other columns in the lists.
-- **Updated dependencies**, including fixes for two security advisories.
+Kubri 1.13.3 is a small update with newer libraries, among them kube 5.2, SvelteKit, Svelte, Vite and CodeMirror. Nothing changes in how Kubri works.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 
