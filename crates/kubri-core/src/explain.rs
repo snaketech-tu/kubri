@@ -307,10 +307,11 @@ impl Kubri {
         })?;
         // A stored key goes only to the address it was given for, so a new address cannot
         // collect it.
-        if moved && let Some(dir) = self.settings_dir() {
-            if let Some(path) = key_path_in(&dir, value.provider) {
-                write_key(&path, None)?;
-            }
+        if moved
+            && let Some(dir) = self.settings_dir()
+            && let Some(path) = key_path_in(&dir, value.provider)
+        {
+            write_key(&path, None)?;
         }
         Ok(settings)
     }
