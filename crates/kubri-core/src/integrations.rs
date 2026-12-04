@@ -864,6 +864,9 @@ fn restart_markers(pod: &Value) -> Vec<Marker> {
         .collect()
 }
 
+/// Why a member of a team cannot ask Loki their own query.
+pub(crate) const NO_TEAM_LOGQL: &str = "On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.";
+
 impl crate::Kubri {
     /// The tools the cluster runs, found once per connection; `fresh` looks again and asks
     /// each tool whether it answers.
@@ -1422,13 +1425,31 @@ impl crate::Kubri {
             .ok_or_else(|| {
                 Error::Unsupported("no Loki found; give its URL on the integrations page".into())
             })?;
-        let query = match request.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            Some(query) => query.to_owned(),
-            None => {
+        let custom = request.query.as_deref().map(str::trim).filter(|q| !q.is_empty());
+        // On a Kubri shared by a team, a Loki given by URL is asked from the server, past the
+        // person's own permissions: they get only the logs of the object, and only where
+        // Kubernetes lets them read logs.
+        let team = self.act_as.is_some() && matches!(endpoint, Endpoint::Url { .. });
+        let query = match custom {
+            Some(query) if !team => query.to_owned(),
+            _ => {
                 self.loki_query(&session, &request.target, request.container.as_deref())
                     .await?
             }
         };
+        if team {
+            if custom.is_some_and(|custom| custom != query) {
+                return Err(Error::Unsupported(NO_TEAM_LOGQL.into()));
+            }
+            let pods = crate::ResourceRef {
+                group: String::new(),
+                version: "v1".into(),
+                plural: "pods".into(),
+            };
+            let check = crate::AccessCheck::new("get", &pods, request.target.namespace.as_deref())
+                .on_subresource("log");
+            session.ensure_allowed(check).await?;
+        }
         let limit = request.limit.unwrap_or(loki::MAX_LINES).clamp(1, loki::MAX_LINES);
         let seconds = request.seconds.clamp(60, 30 * 24 * 3600);
         let labels = self.loki_labels(&session.info.context);
