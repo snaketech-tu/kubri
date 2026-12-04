@@ -563,6 +563,13 @@ impl Kubri {
         Ok(settings)
     }
 
+    /// The folder of the settings file, where keys are kept next to it; `None` when the
+    /// settings are kept in memory only, as in tests.
+    pub(crate) fn settings_dir(&self) -> Option<PathBuf> {
+        let file = self.settings_file();
+        file.path.as_deref()?.parent().map(Path::to_path_buf)
+    }
+
     /// Sets what Kubri remembers about a context. Turning locking on ends an unlock.
     pub fn set_context_settings(&self, context: &str, value: ContextSettings) -> Result<Settings> {
         let lock = value.locked && !self.settings().context(context).locked;

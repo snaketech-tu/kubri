@@ -88,6 +88,9 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.',
 		'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.'
 	],
+	'explain.rs': [
+		"On a Kubri shared by a team, Explain only uses the provider's own address, or the one in the server's settings file: another address would get everyone's questions."
+	],
 	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	// Why a pod does not fit on a node. The selector's "no label" first, as the other would match it too.
 	'fixes.rs': [

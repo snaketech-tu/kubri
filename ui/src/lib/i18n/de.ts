@@ -2440,6 +2440,7 @@ const de: Record<string, string> = {
 	'nobody': 'niemanden',
 	'Explain is off. Pick a provider in the settings: until then nothing is sent anywhere.': 'Erklären ist aus. Wähle in den Einstellungen einen Anbieter: bis dahin wird nichts gesendet.',
 	'Claude Code and Codex would run on the server here. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.': 'Claude Code und Codex würden hier auf dem Server laufen. Starte den Server mit KUBRI_LOCAL_TERMINAL=true, um das zu erlauben.',
+	"On a Kubri shared by a team, Explain only uses the provider's own address, or the one in the server's settings file: another address would get everyone's questions.": 'Ein Kubri, das ein Team teilt, nutzt für Erklären nur die eigene Adresse des Anbieters oder die in der Einstellungsdatei des Servers: Eine andere Adresse bekäme die Fragen aller.',
 	'A Kubri shared by a team cannot use Claude Code or Codex: they would run on the server, with its own sign-in.': 'Ein Kubri, das ein Team teilt, kann Claude Code und Codex nicht nutzen: Sie würden auf dem Server laufen, mit dessen eigener Anmeldung.',
 	'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.': 'Kubri findet keinen Befehl `claude`. Installiere Claude Code, melde dich an, indem du einmal `claude` startest, und versuche es dann erneut.',
 	'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.': 'Kubri findet keinen Befehl `codex`. Installiere Codex, melde dich mit `codex login` an und versuche es dann erneut.',
