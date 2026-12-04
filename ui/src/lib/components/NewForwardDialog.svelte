@@ -24,7 +24,13 @@
 	let seed = untrack(() => favorite);
 	/** The context the dialog opened in; it does not start a forward in another. */
 	const context = untrack(() => app.cluster?.context);
-	const kinds = untrack(() => forwardKinds(app.resources));
+	/** The kinds to list objects of. */
+	const listed = untrack(() => forwardKinds(app.resources));
+	/** Those, and the kind of the favorite being changed when it is another, such as a ReplicaSet. */
+	const kinds = untrack(() => {
+		const own = editing && app.resources.find((r) => r.group === editing.target.resource.group && r.plural === editing.target.resource.plural);
+		return own && !listed.includes(own) ? [...listed, own] : listed;
+	});
 
 	let namespace = $state(
 		untrack(() =>
@@ -76,11 +82,11 @@
 		options = null;
 		listError = null;
 		backend
-			.search({ text: '', kinds: kinds.map(refOf), allKinds: false, namespace: ns, labels: '', fields: [], contexts: [], limit: 2000 })
+			.search({ text: '', kinds: listed.map(refOf), allKinds: false, namespace: ns, labels: '', fields: [], contexts: [], limit: 2000 })
 			.then((result) => {
 				if (ns !== namespace) return;
 				options = targetOptions(result.hits, kinds);
-				// The favorite's target, even when it is gone: its ports can still be changed.
+				// The favorite's target, even when it is gone or of a kind not listed: its ports can still be changed.
 				const kind = start && kinds.find((k) => k.group === start.resource.group && k.plural === start.resource.plural);
 				if (start && kind && !options.some((o) => o.value === picked)) {
 					options = [{ value: picked, label: start.name, group: kind.kind }, ...options];

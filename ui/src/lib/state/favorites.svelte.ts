@@ -43,6 +43,32 @@ export function editProblem(kept: FavoriteForward[], old: FavoriteForward, edite
 	return null;
 }
 
+/**
+ * The favorite `current` with what was changed from `old` to `edited`, so a change saved
+ * meanwhile, such as a rename, stays unless the same field was changed too.
+ */
+export function mergeEdit(old: FavoriteForward, current: FavoriteForward, edited: FavoriteForward): FavoriteForward {
+	const merged: Record<string, unknown> = { ...current };
+	for (const [key, value] of Object.entries(edited)) {
+		if (!same(value, old[key as keyof FavoriteForward])) merged[key] = value;
+	}
+	return merged as FavoriteForward;
+}
+
+/** Whether two values hold the same, whatever the order of their fields. */
+export function same(a: unknown, b: unknown): boolean {
+	const plain = (v: unknown): unknown =>
+		v && typeof v === 'object' && !Array.isArray(v)
+			? Object.fromEntries(
+					Object.entries(v)
+						.filter(([, x]) => x !== undefined)
+						.sort(([x], [y]) => x.localeCompare(y))
+						.map(([k, x]) => [k, plain(x)])
+				)
+			: v;
+	return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
 /** Favorites by namespace, in the order of their first favorite, for groups in lists. */
 export function byNamespace(favorites: FavoriteForward[]): { namespace: string; favorites: FavoriteForward[] }[] {
 	const groups = new Map<string, FavoriteForward[]>();
@@ -140,7 +166,8 @@ export class FavoriteForwards {
 	}
 
 	/**
-	 * Puts `edited` in the place of a favorite of the connected context. A favorite that runs
+	 * Puts `edited` in the place of a favorite of the connected context, `old` as the dialog
+	 * found it; what changed since then stays unless edited too. A favorite that runs
 	 * starts again with the new target, ports or address. Says why when it cannot be saved,
 	 * with an empty text when a message said it already.
 	 */
@@ -153,20 +180,24 @@ export class FavoriteForwards {
 		// Settings read again since the dialog opened hold equal favorites, not the same ones.
 		const at = kept.indexOf(old) !== -1 ? kept.indexOf(old) : kept.findIndex((f) => favoriteKey(f) === favoriteKey(old));
 		if (at === -1) return t('This favorite is no longer kept. Close this dialog and look again.');
-		const problem = editProblem(kept, kept[at], edited);
+		const current = kept[at];
+		edited = mergeEdit(old, current, edited);
+		if (same(edited, current)) return null;
+		const problem = editProblem(kept, current, edited);
 		if (problem === 'same') return t('Another favorite forwards the same already.');
 		if (problem === 'port') return t('Another favorite uses local port {port}. Choose another.', { port: edited.localPort });
 		await app.refreshForwards();
-		const running = this.running(kept[at]);
+		const running = this.running(current);
 		const forwards = kept.map((f, i) => (i === at ? edited : f));
 		if (!(await app.prefs.setContextSettings(context, { ...settings, forwards }))) return ''; // The settings said why.
-		const moved = favoriteKey(kept[at]) !== favoriteKey(edited) || (kept[at].address || '') !== (edited.address || '');
+		const moved = favoriteKey(current) !== favoriteKey(edited) || (current.address || '') !== (edited.address || '');
 		if (!running || !moved) {
 			app.toast(t('Saved {name}', { name: favoriteLabel(edited) }));
 			return null;
 		}
-		// It ran as it was; it runs on as it is now.
-		this.switching = [...this.switching, edited];
+		// It ran as it was; it runs on as it is now. The saved settings hold their own copy of it.
+		const saved = this.here.find((f) => favoriteKey(f) === favoriteKey(edited)) ?? edited;
+		this.switching = [...this.switching, saved];
 		try {
 			await backend.stopPortForward(running.id);
 			const f = await backend.startPortForward({
@@ -179,7 +210,7 @@ export class FavoriteForwards {
 		} catch (err) {
 			app.toast(t('Saved {name}, but it did not start again: {error}', { name: favoriteLabel(edited), error: errorMessage(err) }), 'bad');
 		} finally {
-			this.switching = this.switching.filter((f) => f !== edited);
+			this.switching = this.switching.filter((f) => f !== saved);
 			await app.refreshForwards();
 		}
 		return null;

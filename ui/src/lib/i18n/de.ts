@@ -2170,7 +2170,7 @@ const de: Record<string, string> = {
 	'Another favorite forwards the same already.': 'Ein anderer Favorit leitet schon genau dasselbe weiter.',
 	'Another favorite uses local port {port}. Choose another.': 'Ein anderer Favorit nutzt den lokalen Port {port}. Wähle einen anderen.',
 	'Saved {name}, now forwarding {local} to {pod}': '{name} gespeichert, leitet jetzt {local} an {pod} weiter',
-	'Saved {name}, but it did not start again: {error}': '{name} gespeichert, aber er startete nicht neu: {error}',
+	'Saved {name}, but it did not start again: {error}': '{name} gespeichert, aber der Port-Forward startete nicht neu: {error}',
 	'{n} running': '{n} aktiv',
 
 	// Columns, clusters, graph
