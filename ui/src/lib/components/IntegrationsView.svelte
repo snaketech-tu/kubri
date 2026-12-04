@@ -240,7 +240,7 @@
 						<span>{t('Token')}</span>
 						<input type="password" bind:value={draft.grafanaToken} placeholder={t('A service account token with the Viewer role')} autocomplete="off" />
 					</label>
-					<p class="muted small">{t('Kept in Kubri’s settings file.')}</p>
+					<p class="muted small">{t('Kept in Kubri’s settings file and never shown again. Another Grafana URL needs the token again.')}</p>
 				</fieldset>
 				<div class="labels">
 					<span id="log-labels">{t('Log label names')}</span>
