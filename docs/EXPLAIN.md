@@ -18,7 +18,9 @@ Kubri looks for `claude` and `codex` on your `PATH`, and also where their instal
 
 In the [web app](WEB.md), Claude Code and Codex would run on the server, with the account signed in there. So they are offered only when the server is started with `KUBRI_LOCAL_TERMINAL=true`, and never on a Kubri shared by a team.
 
-Each provider has its own key, so a key only ever goes to the provider you saved it for. A key never goes into the settings file and is never shown again. The desktop app keeps it in the system keychain on macOS and Windows. On Linux, and for the web server, it is kept in `explain-key-anthropic`, `explain-key-openai` or `explain-key-openrouter` in Kubri's config folder, readable only by you. **Remove** deletes it. A key saved by an older version, which kept one key for all providers, is given to the provider in the settings.
+Each provider has its own key, so a key only ever goes to the provider you saved it for. A key never goes into the settings file and is never shown again. The desktop app keeps it in the system keychain on macOS and Windows. On Linux, and for the web server, it is kept in `explain-key-anthropic`, `explain-key-openai` or `explain-key-openrouter` in Kubri's config folder, readable only by you. **Remove** deletes it. A key saved by an older version, which kept one key for all providers, is given to the provider in the settings. A key kept in a file is removed when the provider's address changes, so a changed address never receives the key saved for the old one; save the key again for the new address.
+
+On a [Kubri shared by a team](TEAMS.md), the settings are shared, so a member cannot set an address of their own: everyone's questions would go there. Explain uses the provider's own address, or the one already in the server's settings file.
 
 ## Using it
 

@@ -142,6 +142,9 @@ impl ExplainSettings {
     }
 }
 
+/// Why a member of a team cannot point Explain at an address of their own.
+pub(crate) const NO_TEAM_ADDRESS: &str = "On a Kubri shared by a team, Explain only uses the provider's own address, or the one in the server's settings file: another address would get everyone's questions.";
+
 /// What to explain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -285,10 +288,32 @@ impl Kubri {
             }
             value.base_url.clear();
         }
-        self.update_settings(|s| {
-            s.explain = value;
+        let old = self.settings().explain;
+        // The address the provider had before; another provider had its own address.
+        let old_url = if old.provider == value.provider {
+            old.base_url.as_str()
+        } else {
+            ""
+        };
+        let moved = value.base_url != old_url;
+        // On a Kubri shared by a team, a member's own address would get everyone's questions,
+        // with what they show of the cluster.
+        if moved && !value.base_url.is_empty() && self.act_as.is_some() {
+            return Err(Error::Unsupported(NO_TEAM_ADDRESS.into()));
+        }
+        let settings = self.update_settings(|s| {
+            s.explain = value.clone();
             Ok(())
-        })
+        })?;
+        // A stored key goes only to the address it was given for, so a new address cannot
+        // collect it.
+        if moved
+            && let Some(dir) = self.settings_dir()
+            && let Some(path) = key_path_in(&dir, value.provider)
+        {
+            write_key(&path, None)?;
+        }
+        Ok(settings)
     }
 
     /// The object as YAML without secrets, with what else Kubri knows: for a pod the likely
@@ -769,6 +794,43 @@ fn adopt_old_key(dir: &std::path::Path, owner: Provider) {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn a_new_address_forgets_the_key_and_teams_keep_their_address() {
+        let dir = std::env::temp_dir().join(format!("kubri-explain-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kubri = Kubri::from_kubeconfig(Default::default());
+        kubri.settings_file().path = Some(dir.join("settings.json"));
+        let key = key_path_in(&dir, Provider::Anthropic).unwrap();
+        let set = |kubri: &Kubri, base_url: &str| {
+            kubri.set_explain_settings(ExplainSettings {
+                provider: Provider::Anthropic,
+                base_url: base_url.into(),
+                model: String::new(),
+            })
+        };
+        set(&kubri, "").unwrap();
+        write_key(&key, Some("sk-ant-1")).unwrap();
+        // The same address keeps the key, such as when only the model changes.
+        set(&kubri, "").unwrap();
+        assert_eq!(read_key(&key).as_deref(), Some("sk-ant-1"));
+        // Another address does not get it.
+        set(&kubri, "https://elsewhere.example").unwrap();
+        assert_eq!(read_key(&key), None);
+
+        // A member of a team keeps the address the server has, or the provider's own.
+        let member = kubri.for_person(crate::ActAs::Impersonate(crate::Person {
+            name: "mallory".into(),
+            groups: vec![],
+        }));
+        set(&member, "https://elsewhere.example").unwrap();
+        let err = set(&member, "https://mallory.example").unwrap_err().to_string();
+        assert!(err.contains("shared by a team"), "{err}");
+        set(&member, "").unwrap();
+        assert_eq!(kubri.settings().explain.base_url, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn settings_pick_defaults() {

@@ -67,6 +67,23 @@
 		);
 	});
 
+	// The server forgets a stored key when the address changes, so it never goes elsewhere.
+	const address = $derived(explain.baseUrl);
+	let lastAddress = untrack(() => address);
+	$effect(() => {
+		const now = address;
+		if (now === lastAddress) return;
+		lastAddress = now;
+		const provider = untrack(() => explain.provider);
+		if (provider === 'none' || runsCommand(provider)) return;
+		backend.explainKey(provider).then(
+			(k) => {
+				if (explain.provider === provider) hasKey = k.hasKey;
+			},
+			() => {}
+		);
+	});
+
 	$effect(() => {
 		untrack(check);
 	});
