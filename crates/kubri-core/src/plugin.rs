@@ -115,6 +115,18 @@ impl Variables {
     /// Kubri sets first, then the environment. Unknown ones stay as written, so a shell
     /// script in the arguments keeps its own variables, like `$line` in `read line`.
     pub fn expand(&self, text: &str, columns: &[Cell]) -> String {
+        self.replace(text, columns, |_, _, value| Ok(value))
+            .unwrap_or_default()
+    }
+
+    /// Like [`Variables::expand`], with each variable replaced by what `put` makes of the text
+    /// before it, its name and its value.
+    fn replace(
+        &self,
+        text: &str,
+        columns: &[Cell],
+        mut put: impl FnMut(&str, &str, String) -> Result<String>,
+    ) -> Result<String> {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(i) = rest.find('$') {
@@ -142,7 +154,10 @@ impl Variables {
                 continue;
             }
             match self.value(name, columns) {
-                Some(value) => out.push_str(&value),
+                Some(value) => {
+                    let put = put(&out, name, value)?;
+                    out.push_str(&put);
+                }
                 None => {
                     out.push('$');
                     continue;
@@ -151,7 +166,35 @@ impl Variables {
             rest = after;
         }
         out.push_str(rest);
-        out
+        Ok(out)
+    }
+
+    /// The script a shell runs, with each variable left for the shell to expand from the
+    /// environment instead of written into the script. Values such as `$FILTER`, an input or
+    /// a column of the cluster's data then stay values: `x; rm -rf ~` is not run. Each value
+    /// gets an environment name of its own, added to `env`.
+    fn script(
+        &self,
+        text: &str,
+        columns: &[Cell],
+        shell: Shell,
+        env: &mut Vec<(String, String)>,
+    ) -> Result<String> {
+        self.replace(text, columns, |before, name, value| {
+            match shell {
+                Shell::Posix | Shell::Fish => {
+                    let key = format!("KUBRI_VALUE_{}", env.len());
+                    env.push((key.clone(), value));
+                    Ok(reference(shell, quoting(shell, before), &key))
+                }
+                // PowerShell and cmd read values in ways a script cannot keep apart, so only
+                // plain values go in.
+                Shell::PowerShell | Shell::Cmd if plain_value(&value) => Ok(value),
+                Shell::PowerShell | Shell::Cmd => Err(Error::Unsupported(format!(
+                    "${name} holds characters the shell could run as a command, so the plugin does not start"
+                ))),
+            }
+        })
     }
 
     fn value(&self, name: &str, columns: &[Cell]) -> Option<String> {
@@ -168,6 +211,62 @@ impl Variables {
             .map(str::to_owned)
             .or_else(|| std::env::var(name).ok())
     }
+}
+
+/// Where a script is, at the end of `text`: outside quotes, or inside single or double ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quoting {
+    None,
+    Single,
+    Double,
+}
+
+fn quoting(shell: Shell, text: &str) -> Quoting {
+    let mut state = Quoting::None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        state = match (state, c) {
+            (Quoting::None | Quoting::Double, '\\') => {
+                chars.next();
+                state
+            }
+            // fish lets \' and \\ stand for themselves inside single quotes.
+            (Quoting::Single, '\\') if shell == Shell::Fish => {
+                chars.next();
+                state
+            }
+            (Quoting::None, '\'') => Quoting::Single,
+            (Quoting::Single, '\'') => Quoting::None,
+            (Quoting::None, '"') => Quoting::Double,
+            (Quoting::Double, '"') => Quoting::None,
+            (state, _) => state,
+        };
+    }
+    state
+}
+
+/// How a script names the environment variable `key` where the text is quoted as `quoting`.
+fn reference(shell: Shell, quoting: Quoting, key: &str) -> String {
+    match (shell, quoting) {
+        // Inside double quotes it stays one word, as the author meant.
+        (Shell::Posix, Quoting::Double) => format!("${{{key}}}"),
+        // Unquoted, like the value written in would be.
+        (Shell::Posix, Quoting::None) => format!("${{{key}}}"),
+        // Single quotes keep a value as it is: end them, put the value in double quotes and
+        // start them again.
+        (Shell::Posix, Quoting::Single) => format!("'\"${{{key}}}\"'"),
+        (_, Quoting::Double) => format!("\"${key}\""),
+        (_, Quoting::None) => format!("\"${key}\""),
+        (_, Quoting::Single) => format!("'\"${key}\"'"),
+    }
+}
+
+/// A value nothing reads as syntax: letters, digits and `._:/@=+,-`, as in names, namespaces
+/// and contexts.
+fn plain_value(value: &str) -> bool {
+    value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._:/@=+,-".contains(c))
 }
 
 /// A plugin ready to start: the program, its expanded arguments and its environment.
@@ -195,12 +294,81 @@ pub(crate) fn prepare(plugin: &Plugin, variables: &Variables, columns: &[Cell]) 
             env.push((format!("COL-{}", column.name), column.value.clone()));
         }
     }
+    // A shell's script gets the values from the environment, not written into it.
+    let shell = Shell::of(&program);
+    let script = shell.and_then(|shell| shell.script_index(&plugin.args));
+    let mut args = Vec::with_capacity(plugin.args.len());
+    for (i, arg) in plugin.args.iter().enumerate() {
+        args.push(match shell {
+            Some(shell) if script.as_ref().is_some_and(|s| s.contains(&i)) => {
+                variables.script(arg, columns, shell, &mut env)?
+            }
+            _ => variables.expand(arg, columns),
+        });
+    }
     Ok(Prepared {
         program,
-        args: plugin.args.iter().map(|a| variables.expand(a, columns)).collect(),
+        args,
         env,
         cwd: None,
     })
+}
+
+/// A shell a plugin runs a script with, like `bash -c "kubectl logs $NAME | less"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shell {
+    Posix,
+    Fish,
+    PowerShell,
+    Cmd,
+}
+
+impl Shell {
+    fn of(program: &str) -> Option<Shell> {
+        let name = program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(program)
+            .to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        match name {
+            "sh" | "bash" | "zsh" | "dash" | "ksh" | "mksh" | "ash" | "yash" | "busybox" => {
+                Some(Shell::Posix)
+            }
+            "fish" => Some(Shell::Fish),
+            "pwsh" | "powershell" => Some(Shell::PowerShell),
+            "cmd" => Some(Shell::Cmd),
+            _ => None,
+        }
+    }
+
+    /// Which arguments are the script: the one after `-c` (or `-lc`, `-ec`…), or all after
+    /// `-Command` for PowerShell and `/c` or `/k` for cmd.
+    fn script_index(self, args: &[String]) -> Option<std::ops::Range<usize>> {
+        let flag = |arg: &str| {
+            let lower = arg.to_ascii_lowercase();
+            match self {
+                Shell::Posix => arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'),
+                Shell::Fish => {
+                    lower == "--command"
+                        || (lower.starts_with('-') && !lower.starts_with("--") && lower[1..].contains('c'))
+                }
+                Shell::PowerShell => matches!(
+                    lower.as_str(),
+                    "-c" | "-command" | "--command" | "/c" | "/command"
+                ),
+                Shell::Cmd => matches!(lower.as_str(), "/c" | "/k" | "/s"),
+            }
+        };
+        let at = args.iter().position(|a| flag(a))?;
+        (at + 1 < args.len()).then_some(
+            at + 1..match self {
+                // cmd and PowerShell run the rest of the line.
+                Shell::Cmd | Shell::PowerShell => args.len(),
+                _ => at + 2,
+            },
+        )
+    }
 }
 
 /// Starts a background plugin and does not wait for it, like k9s.
@@ -557,6 +725,94 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs `script` with `shell -c` the way a plugin would, and returns what it printed.
+    #[cfg(unix)]
+    fn run_script(shell: &str, script: &str, vars: &Variables, columns: &[Cell]) -> Option<String> {
+        if std::process::Command::new(shell)
+            .arg("-c")
+            .arg("true")
+            .output()
+            .is_err()
+        {
+            return None;
+        }
+        let mut p = plugin(&["po"], &["-c", script]);
+        p.command = shell.into();
+        let prepared = prepare(&p, vars, columns).unwrap();
+        let output = std::process::Command::new(&prepared.program)
+            .args(&prepared.args)
+            .envs(prepared.env.iter().map(|(k, v)| (k, v)))
+            .output()
+            .unwrap();
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn values_in_a_shell_script_stay_values() {
+        let dir = std::env::temp_dir().join(format!("kubri-plugin-quoting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("ran");
+        let evil = format!("x'\"; touch {} #", marker.display());
+        let vars = Variables(vec![
+            ("NAME".into(), "web-1".into()),
+            ("FILTER".into(), evil.clone()),
+        ]);
+        let columns = vec![Cell {
+            name: "MESSAGE".into(),
+            value: format!("$(touch {}) a  b", marker.display()),
+        }];
+        for shell in ["sh", "bash"] {
+            // However the author quoted them, the values arrive as they are and nothing runs.
+            let Some(out) = run_script(shell, "echo $NAME $FILTER", &vars, &columns) else {
+                continue;
+            };
+            assert_eq!(out.trim(), format!("web-1 {evil}"));
+            let out = run_script(shell, "echo \"[$FILTER]\" '[$NAME]'", &vars, &columns).unwrap();
+            assert_eq!(out.trim(), format!("[{evil}] [web-1]"));
+            let out = run_script(shell, "echo \"$COL-MESSAGE\"", &vars, &columns).unwrap();
+            assert_eq!(out.trim(), columns[0].value);
+            let out = run_script(shell, "printf %s ${NAME}-debug", &vars, &columns).unwrap();
+            assert_eq!(out, "web-1-debug");
+            assert!(!marker.exists(), "{shell} ran a value");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_the_script_of_a_shell() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(Shell::of("/bin/bash"), Some(Shell::Posix));
+        assert_eq!(Shell::of("C:\\Windows\\System32\\cmd.exe"), Some(Shell::Cmd));
+        assert_eq!(Shell::of("kubectl"), None);
+        assert_eq!(
+            Shell::Posix.script_index(&args(&["-lc", "x", "arg0"])),
+            Some(1..2)
+        );
+        assert_eq!(
+            Shell::Posix.script_index(&args(&["--login", "-c", "x"])),
+            Some(2..3)
+        );
+        assert_eq!(Shell::Posix.script_index(&args(&["script.sh"])), None);
+        assert_eq!(
+            Shell::Cmd.script_index(&args(&["/c", "kubectl", "logs"])),
+            Some(1..3)
+        );
+        // cmd and PowerShell get only plain values.
+        let vars = Variables(vec![
+            ("NAME".into(), "web-1".into()),
+            ("FILTER".into(), "a & calc".into()),
+        ]);
+        let mut p = plugin(&["po"], &["/c", "kubectl logs $NAME"]);
+        p.command = "cmd".into();
+        assert_eq!(prepare(&p, &vars, &[]).unwrap().args[1], "kubectl logs web-1");
+        p.args[1] = "echo $FILTER".into();
+        assert!(prepare(&p, &vars, &[]).is_err());
+        assert_eq!(quoting(Shell::Posix, "echo 'it' \"x"), Quoting::Double);
+        assert_eq!(quoting(Shell::Posix, "echo \\' '"), Quoting::Single);
+    }
 
     fn plugin(scopes: &[&str], args: &[&str]) -> Plugin {
         Plugin {

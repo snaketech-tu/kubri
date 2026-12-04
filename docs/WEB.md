@@ -132,7 +132,7 @@ Either way:
 
 - Serve Kubri over HTTPS when it leaves your computer, so passwords, tokens and sessions are not sent in the clear.
 - The session cookie cannot be read by scripts and is not sent with requests from other sites. Kubri also compares each request's `Host` and `Origin` and turns away other websites, and its pages cannot be shown in a frame on another site.
-- Nobody can run commands of their own on the server or read its files unless `KUBRI_LOCAL_TERMINAL=true`, which only a Kubri with a password allows. k9s plugins do run on the server with a password, with values from the browser.
+- Nobody can run commands of their own on the server or read its files unless `KUBRI_LOCAL_TERMINAL=true`, which only a Kubri with a password allows. k9s plugins do run on the server with a password, with values from the browser. A shell script in a plugin gets those values as values, never as commands (see [Plugins](K9S.md#plugins)).
 - **From URL** on the Create page does not fetch from the cloud's metadata addresses, which hand out the server's credentials on many clouds.
 - `KUBRI_AUDIT_LOG` writes down every change made through Kubri, who made it and whether it worked.
 - Sign-ins live in the server's memory. Restarting it signs everyone out.
