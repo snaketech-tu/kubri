@@ -3,6 +3,7 @@ import type { Fill } from '../resources';
 import type {
 	AccessCheck,
 	BenchInfo,
+	FavoriteForward,
 	GitOpsAction,
 	HelmRelease,
 	MemoryFix,
@@ -89,8 +90,11 @@ export type Dialog =
 	| { kind: 'restartMany'; resource: ResourceInfo; targets: ObjectRef[] }
 	| { kind: 'labels'; resource: ResourceInfo; target: ObjectRef }
 	| { kind: 'portforward'; resource: ResourceInfo; target: ObjectRef }
-	/** A forward to an object chosen in the dialog: namespace, then a workload, service or pod. */
-	| { kind: 'newForward' }
+	/**
+	 * A forward to an object chosen in the dialog: namespace, then a workload, service or pod.
+	 * With `favorite`, the same dialog changes that favorite of the connected context instead.
+	 */
+	| { kind: 'newForward'; favorite?: FavoriteForward }
 	/**
 	 * Port-forward favorites in bulk: for chosen objects or every Service of a namespace, or
 	 * else from pasted commands or a file.

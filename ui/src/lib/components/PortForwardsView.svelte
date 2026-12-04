@@ -295,6 +295,7 @@
 									<button class="btn" class:danger={on} onclick={() => app.favorites.switch(f)} disabled={busy}>
 										{busy ? (on ? t('Stopping…') : t('Starting…')) : on ? t('Stop') : t('Start')}
 									</button>
+									<button class="btn" onclick={() => (app.dialog = { kind: 'newForward', favorite: f })} disabled={!canStart || busy} title={t('Change its target, ports, address or name')}>{t('Edit…')}</button>
 									<button class="btn" data-rename={favoriteKey(f)} onclick={() => startRename(f)} disabled={renaming === favoriteKey(f)} title={t('Give it a name to show instead of the target')}>{t('Rename')}</button>
 									<button class="btn" onclick={() => app.favorites.remove(f)} title={t('Forget this favorite')}>{t('Remove')}</button>
 								</span>
