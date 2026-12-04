@@ -72,7 +72,8 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'{0} has no ready pod to answer',
 		'{0} did not answer in time',
 		'{0} did not answer with JSON: {1}',
-		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own."
+		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.",
+		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service."
 	],
 	'local_terminal.rs': [
 		'The local terminal is off here: it would be a shell on the server. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.',

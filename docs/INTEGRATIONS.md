@@ -22,6 +22,8 @@ Kubri reaches Prometheus, Grafana and Loki through the API server's service prox
 - A URL that names a Service, like `http://prometheus.monitoring.svc:9090`, for one Kubri does not find on its own. It is still reached through the API server.
 - `off`, to turn a tool off.
 
+On a [Kubri shared by a team](TEAMS.md#what-is-different-on-a-shared-kubri), members cannot set a URL that the server would ask itself; a URL that names a Service, `off` and an empty field still work.
+
 The settings live in Kubri's [settings file](SETTINGS.md), per context.
 
 ## Use right now

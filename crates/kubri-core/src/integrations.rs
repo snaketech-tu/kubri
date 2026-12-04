@@ -864,6 +864,9 @@ fn restart_markers(pod: &Value) -> Vec<Marker> {
         .collect()
 }
 
+/// Why a member of a team cannot give a tool's URL.
+pub(crate) const NO_TEAM_URL: &str = "On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.";
+
 /// Why a member of a team cannot ask Loki their own query.
 pub(crate) const NO_TEAM_LOGQL: &str = "On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.";
 
@@ -1130,6 +1133,18 @@ impl crate::Kubri {
     pub async fn usage_history(&self, namespace: Option<&str>, range: Range) -> Result<Charts> {
         let session = self.session().await?;
         let endpoint = self.prometheus().await?;
+        // On a Kubri shared by a team, a Prometheus given by URL is asked from the server: show
+        // a namespace's use, or the cluster's, only to who may list its pods.
+        if self.act_as.is_some() && matches!(endpoint, Endpoint::Url { .. }) {
+            let pods = crate::ResourceRef {
+                group: String::new(),
+                version: "v1".into(),
+                plural: "pods".into(),
+            };
+            session
+                .ensure_granted(crate::AccessCheck::new("list", &pods, namespace))
+                .await?;
+        }
         let subject = Subject::Namespace {
             namespace: namespace.map(str::to_owned),
         };
@@ -1448,7 +1463,7 @@ impl crate::Kubri {
             };
             let check = crate::AccessCheck::new("get", &pods, request.target.namespace.as_deref())
                 .on_subresource("log");
-            session.ensure_allowed(check).await?;
+            session.ensure_granted(check).await?;
         }
         let limit = request.limit.unwrap_or(loki::MAX_LINES).clamp(1, loki::MAX_LINES);
         let seconds = request.seconds.clamp(60, 30 * 24 * 3600);

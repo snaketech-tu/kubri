@@ -589,6 +589,26 @@ impl Kubri {
     pub fn set_context_settings(&self, context: &str, mut value: ContextSettings) -> Result<Settings> {
         let old = self.settings().context(context);
         let lock = value.locked && !old.locked;
+        // On a Kubri shared by a team, the server itself asks a tool given by URL, from its
+        // own place in the network and for everyone: a member cannot name a new one.
+        if self.act_as.is_some() {
+            let (now, was) = (&value.integrations, &old.integrations);
+            for (url, before) in [
+                (&now.prometheus, &was.prometheus),
+                (&now.grafana, &was.grafana),
+                (&now.loki, &was.loki),
+            ] {
+                let url = url.trim().trim_end_matches('/');
+                if url != before
+                    && matches!(
+                        crate::integrations::Endpoint::from_url(url),
+                        Ok(crate::integrations::Endpoint::Url { .. })
+                    )
+                {
+                    return Err(Error::Unsupported(crate::integrations::NO_TEAM_URL.into()));
+                }
+            }
+        }
         let token = &mut value.integrations.grafana_token;
         if token == KEPT_TOKEN {
             // The token the UI never saw stays, but only for the Grafana it was given for: a
@@ -797,6 +817,49 @@ mod tests {
                 ..Default::default()
             };
             assert!(settings.set_context("x", s).is_err(), "{color}");
+        }
+    }
+
+    #[test]
+    fn team_members_keep_the_tool_urls_of_the_server() {
+        let kubri = crate::Kubri::from_kubeconfig(Default::default());
+        let member = kubri.for_person(crate::ActAs::Impersonate(crate::Person {
+            name: "mallory".into(),
+            groups: vec![],
+        }));
+        let with = |prometheus: &str, grafana: &str| ContextSettings {
+            integrations: crate::IntegrationSettings {
+                prometheus: prometheus.into(),
+                grafana: grafana.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        kubri
+            .set_context_settings("prod", with("https://thanos.example.com", ""))
+            .unwrap();
+        // What the server has stays, as does a change elsewhere in the settings.
+        member
+            .set_context_settings("prod", with("https://thanos.example.com/", ""))
+            .unwrap();
+        // A URL of their own the server would ask, no.
+        for (prometheus, grafana) in [
+            ("http://127.0.0.1:9090", ""),
+            ("https://thanos.example.com", "https://grafana.mallory.example"),
+        ] {
+            let err = member
+                .set_context_settings("prod", with(prometheus, grafana))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("shared by a team"), "{err}");
+        }
+        assert_eq!(
+            kubri.settings().context("prod").integrations.prometheus,
+            "https://thanos.example.com"
+        );
+        // A Service, reached with their own access, `off` or empty are fine.
+        for prometheus in ["http://prometheus.monitoring.svc:9090", "off", ""] {
+            member.set_context_settings("prod", with(prometheus, "")).unwrap();
         }
     }
 
