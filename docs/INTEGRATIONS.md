@@ -18,7 +18,7 @@ Kubri reaches Prometheus, Grafana and Loki through the API server's service prox
 **Point elsewhere** on the Integrations page sets, for the connected context only:
 
 - A URL for Prometheus, such as Thanos, Mimir's Prometheus API or a Prometheus outside the cluster, and the same for Grafana and Loki.
-- A Grafana token, a service account token with the Viewer role, for a Grafana given by URL that needs a login.
+- A Grafana token, a service account token with the Viewer role, for a Grafana given by URL that needs a login. Kubri never shows it again, and only sends it to the Grafana it was given for: after changing the Grafana URL, type the token again.
 - A URL that names a Service, like `http://prometheus.monitoring.svc:9090`, for one Kubri does not find on its own. It is still reached through the API server.
 - `off`, to turn a tool off.
 

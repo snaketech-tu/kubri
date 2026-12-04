@@ -127,28 +127,28 @@ calls! {
 
     /// The settings, and why the file could not be read if it could not.
     Settings {} -> SettingsReply =>
-        |kubri| SettingsReply { settings: kubri.settings(), error: kubri.settings_error() };
+        |kubri| SettingsReply { settings: kubri.shown_settings(), error: kubri.settings_error() };
     /// Sets the settings of one context.
     SetContextSettings { name: String, settings: ContextSettings } -> Settings =>
-        |kubri| kubri.set_context_settings(&name, settings)?;
-    SetDiffSettings { settings: DiffSettings } -> Settings => |kubri| kubri.set_diff_settings(settings)?;
+        |kubri| kubri.set_context_settings(&name, settings)?.shown();
+    SetDiffSettings { settings: DiffSettings } -> Settings => |kubri| kubri.set_diff_settings(settings)?.shown();
     SetHistorySettings { settings: HistorySettings } -> Settings =>
-        |kubri| kubri.set_history_settings(settings).await?;
+        |kubri| kubri.set_history_settings(settings).await?.shown();
     SetConnectionSettings { settings: ConnectionSettings } -> Settings =>
-        |kubri| kubri.set_connection_settings(settings).await?;
+        |kubri| kubri.set_connection_settings(settings).await?.shown();
     SetTerminalSettings { settings: TerminalSettings } -> Settings =>
-        |kubri| kubri.set_terminal_settings(settings)?;
+        |kubri| kubri.set_terminal_settings(settings)?.shown();
     SetLabelTemplates { templates: Vec<LabelTemplate> } -> Settings =>
-        |kubri| kubri.set_label_templates(templates)?;
+        |kubri| kubri.set_label_templates(templates)?.shown();
     SetColumnSettings { kind: String, columns: ColumnSettings } -> Settings =>
-        |kubri| kubri.set_column_settings(&kind, columns)?;
-    SetAgentSettings { settings: AgentSettings } -> Settings => |kubri| kubri.set_agent_settings(settings)?;
+        |kubri| kubri.set_column_settings(&kind, columns)?.shown();
+    SetAgentSettings { settings: AgentSettings } -> Settings => |kubri| kubri.set_agent_settings(settings)?.shown();
     SetExplainSettings { settings: ExplainSettings } -> Settings =>
-        |kubri| kubri.set_explain_settings(settings)?;
+        |kubri| kubri.set_explain_settings(settings)?.shown();
     /// Whether Explain can use Claude Code and Codex here, and where they are.
     ExplainClis {} -> ExplainClis => |kubri| kubri.explain_clis().await;
     SetSavedSearches { searches: Vec<SavedSearch> } -> Settings =>
-        |kubri| kubri.set_saved_searches(searches)?;
+        |kubri| kubri.set_saved_searches(searches)?.shown();
 
     // What changed.
 

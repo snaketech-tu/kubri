@@ -433,7 +433,22 @@ pub struct SavedSearch {
     pub query: String,
 }
 
+/// What the UI gets in place of a stored Grafana token, and sends back to keep it.
+pub const KEPT_TOKEN: &str = "(kept)";
+
 impl Settings {
+    /// These settings with secrets replaced by [`KEPT_TOKEN`], for the UI: on a Kubri shared by
+    /// a team, everyone who signs in reads the settings.
+    pub fn shown(mut self) -> Settings {
+        for context in self.contexts.values_mut() {
+            let token = &mut context.integrations.grafana_token;
+            if !token.is_empty() {
+                *token = KEPT_TOKEN.to_owned();
+            }
+        }
+        self
+    }
+
     pub fn context(&self, name: &str) -> ContextSettings {
         self.contexts.get(name).cloned().unwrap_or_default()
     }
@@ -571,13 +586,30 @@ impl Kubri {
     }
 
     /// Sets what Kubri remembers about a context. Turning locking on ends an unlock.
-    pub fn set_context_settings(&self, context: &str, value: ContextSettings) -> Result<Settings> {
-        let lock = value.locked && !self.settings().context(context).locked;
+    pub fn set_context_settings(&self, context: &str, mut value: ContextSettings) -> Result<Settings> {
+        let old = self.settings().context(context);
+        let lock = value.locked && !old.locked;
+        let token = &mut value.integrations.grafana_token;
+        if token == KEPT_TOKEN {
+            // The token the UI never saw stays, but only for the Grafana it was given for: a
+            // new address needs it typed again, so it cannot be sent somewhere else.
+            let same = value.integrations.grafana.trim().trim_end_matches('/') == old.integrations.grafana;
+            *token = if same {
+                old.integrations.grafana_token
+            } else {
+                String::new()
+            };
+        }
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
             self.unlocks_map().remove(context);
         }
         Ok(settings)
+    }
+
+    /// The settings as the UI gets them: secrets such as the Grafana token are left out.
+    pub fn shown_settings(&self) -> Settings {
+        self.settings().shown()
     }
 
     /// Sets what AI agents may do.
@@ -766,6 +798,45 @@ mod tests {
             };
             assert!(settings.set_context("x", s).is_err(), "{color}");
         }
+    }
+
+    #[test]
+    fn the_grafana_token_is_never_shown_and_stays_with_its_grafana() {
+        let kubri = crate::Kubri::from_kubeconfig(Default::default());
+        let with = |grafana: &str, token: &str| ContextSettings {
+            integrations: crate::IntegrationSettings {
+                grafana: grafana.into(),
+                grafana_token: token.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let token = |kubri: &crate::Kubri| kubri.settings().context("prod").integrations.grafana_token;
+        let shown = kubri
+            .set_context_settings("prod", with("https://grafana.example.com", "glsa_secret"))
+            .unwrap()
+            .shown();
+        assert_eq!(shown.context("prod").integrations.grafana_token, KEPT_TOKEN);
+        assert_eq!(
+            kubri.shown_settings().context("prod").integrations.grafana_token,
+            KEPT_TOKEN
+        );
+        assert_eq!(token(&kubri), "glsa_secret");
+        // Sent back unchanged, it stays.
+        kubri
+            .set_context_settings("prod", with("https://grafana.example.com/", KEPT_TOKEN))
+            .unwrap();
+        assert_eq!(token(&kubri), "glsa_secret");
+        // With another Grafana, it has to be typed again.
+        kubri
+            .set_context_settings("prod", with("https://elsewhere.example", KEPT_TOKEN))
+            .unwrap();
+        assert_eq!(token(&kubri), "");
+        // Without one, nothing is shown.
+        assert_eq!(
+            kubri.shown_settings().context("prod").integrations.grafana_token,
+            ""
+        );
     }
 
     #[test]
