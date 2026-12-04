@@ -496,6 +496,19 @@ fn is_ready(pod: &Pod) -> bool {
             .any(|c| c.type_ == "Ready" && c.status == "True")
 }
 
+/// Why a member of a team cannot listen on another address than the server's own.
+pub(crate) const TEAM_LOOPBACK: &str = "On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost.";
+
+/// Whether a listening address is reachable only from the computer itself.
+fn loopback(address: Option<&str>) -> bool {
+    match address {
+        None | Some("localhost") => true,
+        Some(address) => address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+    }
+}
+
 /// Rejects listening addresses that are not IPs or `localhost`, before anything is bound.
 pub(crate) fn validate_address(address: Option<&str>) -> Result<()> {
     match address {
@@ -518,6 +531,11 @@ impl Kubri {
     /// picks another.
     pub async fn start_port_forward(&self, request: PortForwardRequest) -> Result<PortForwardInfo> {
         validate_address(request.address.as_deref())?;
+        // On a Kubri shared by a team the port opens on the server, and anyone who reaches its
+        // network could use it, with the person's permissions.
+        if self.person().is_some() && !loopback(request.address.as_deref()) {
+            return Err(Error::Unsupported(TEAM_LOOPBACK.into()));
+        }
         let target = &request.target;
         let session = self.object_session(target).await?;
         let api = session.pod_api(target.namespace.as_deref())?;
@@ -856,6 +874,26 @@ mod tests {
         assert!(validate_address(Some("::1")).is_ok());
         assert!(validate_address(Some("localhost")).is_ok());
         assert!(validate_address(Some("evil.example.com")).is_err());
+    }
+
+    #[tokio::test]
+    async fn team_members_forward_only_on_the_servers_own_address() {
+        assert!(loopback(None) && loopback(Some("localhost")) && loopback(Some("127.0.0.1")));
+        assert!(loopback(Some("::1")));
+        assert!(!loopback(Some("0.0.0.0")) && !loopback(Some("10.0.0.5")) && !loopback(Some("::")));
+        let member =
+            Kubri::from_kubeconfig(Default::default()).for_person(crate::ActAs::Impersonate(crate::Person {
+                name: "alice".into(),
+                groups: vec![],
+            }));
+        let request: PortForwardRequest = serde_json::from_value(json!({
+            "target": { "resource": { "group": "", "version": "v1", "plural": "pods" }, "namespace": "shop", "name": "web-1" },
+            "remotePort": 8080,
+            "address": "0.0.0.0"
+        }))
+        .unwrap();
+        let err = member.start_port_forward(request).await.unwrap_err().to_string();
+        assert!(err.contains("shared by a team"), "{err}");
     }
 
     #[test]

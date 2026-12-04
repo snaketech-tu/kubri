@@ -2445,6 +2445,8 @@ const de: Record<string, string> = {
 	'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.': 'Kubri findet keinen Befehl `claude`. Installiere Claude Code, melde dich an, indem du einmal `claude` startest, und versuche es dann erneut.',
 	"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.": 'Ein Kubri, das ein Team teilt, fragt Loki mit dem Zugang des Servers. Darum fragt Kubri dort nur nach den Logs des geöffneten Objekts, nicht nach einer eigenen Abfrage.',
 	'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.': 'Kubri findet keinen Befehl `codex`. Installiere Codex, melde dich mit `codex login` an und versuche es dann erneut.',
+	"{0} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it": '{0} ist eine Adresse im eigenen Netz des Servers. Darum liest ein Kubri, das ein Team teilt, keine Manifeste von dort',
+	"On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost.": 'Auf einem Kubri, das ein Team teilt, lauschen Port-Forwards nur auf der eigenen Adresse des Servers, 127.0.0.1 oder localhost.',
 	'Add your Anthropic API key in the settings to send this.': 'Trage deinen Anthropic-API-Schlüssel in den Einstellungen ein, um das zu senden.',
 	'Name the model to ask in the settings to send this.': 'Nenne in den Einstellungen das Modell, das gefragt werden soll, um das zu senden.',
 	'{label} is required': '{label} ist nötig',
