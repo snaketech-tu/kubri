@@ -485,16 +485,22 @@ impl Kubri {
 /// The largest manifest Kubri reads from a URL.
 const MAX_MANIFEST: usize = 5 << 20;
 
-static HTTP: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::new(|| {
+/// The client for manifests from anywhere but cloud metadata addresses.
+static HTTP: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::new(|| client(false));
+
+/// The client for manifests from public addresses only, for a Kubri shared by a team.
+static PUBLIC: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::new(|| client(true));
+
+fn client(public: bool) -> std::result::Result<reqwest::Client, String> {
     // kube brings ring; reqwest uses whatever provider the process has.
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
-        .dns_resolver(Arc::new(NoMetadata))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+        .dns_resolver(Arc::new(Resolver { public }))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 10 {
                 attempt.error("it redirected more than 10 times")
-            } else if let Some(blocked) = metadata_url(attempt.url()) {
+            } else if let Some(blocked) = blocked_url(attempt.url(), public) {
                 attempt.error(blocked)
             } else {
                 attempt.follow()
@@ -502,19 +508,31 @@ static HTTP: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::
         }))
         .build()
         .map_err(|e| e.to_string())
-});
+}
 
 /// Why Kubri does not read a manifest from an address.
 #[derive(Debug)]
-struct Blocked(String);
+struct Blocked {
+    address: String,
+    /// A cloud metadata address, rather than one inside the server's own network.
+    metadata: bool,
+}
 
 impl std::fmt::Display for Blocked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} is a cloud metadata address, which can hand out the credentials of the machine Kubri runs on, so Kubri does not read manifests from it",
-            self.0
-        )
+        if self.metadata {
+            write!(
+                f,
+                "{} is a cloud metadata address, which can hand out the credentials of the machine Kubri runs on, so Kubri does not read manifests from it",
+                self.address
+            )
+        } else {
+            write!(
+                f,
+                "{} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it",
+                self.address
+            )
+        }
     }
 }
 
@@ -535,27 +553,86 @@ fn is_metadata(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Why `url` is not read, when it names a metadata address itself.
-fn metadata_url(url: &reqwest::Url) -> Option<Blocked> {
-    let host = url.host_str()?;
-    let ip: std::net::IpAddr = host.trim_start_matches('[').trim_end_matches(']').parse().ok()?;
-    is_metadata(ip).then(|| Blocked(ip.to_string()))
+/// Addresses inside the server's own network, or the server itself: loopback, private,
+/// shared (CGNAT), link-local and unspecified addresses. On a Kubri shared by a team, members
+/// reach the cluster with their own permissions, but these with the server's place in the
+/// network, such as Services and other members' port-forwards.
+fn is_internal(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    let v4 = |ip: Ipv4Addr| {
+        let [a, b, ..] = ip.octets();
+        ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+            || (a == 100 && (64..128).contains(&b))
+            || a == 0
+    };
+    match ip {
+        IpAddr::V4(ip) => v4(ip),
+        IpAddr::V6(ip) => {
+            let first = ip.segments()[0];
+            ip.to_ipv4_mapped().is_some_and(v4)
+                || ip.is_loopback()
+                || ip.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
 }
 
-/// Looks host names up as usual, leaving out metadata addresses, so a name pointing at one
-/// cannot reach it either.
-struct NoMetadata;
+/// Why `ip` is not read from, if it is not.
+fn blocked_ip(address: String, ip: std::net::IpAddr, public: bool) -> Option<Blocked> {
+    if is_metadata(ip) {
+        Some(Blocked {
+            address,
+            metadata: true,
+        })
+    } else if public && is_internal(ip) {
+        Some(Blocked {
+            address,
+            metadata: false,
+        })
+    } else {
+        None
+    }
+}
 
-impl reqwest::dns::Resolve for NoMetadata {
+/// Why `url` is not read, when it names a blocked address itself.
+fn blocked_url(url: &reqwest::Url, public: bool) -> Option<Blocked> {
+    let host = url.host_str()?;
+    let ip: std::net::IpAddr = host.trim_start_matches('[').trim_end_matches(']').parse().ok()?;
+    blocked_ip(ip.to_string(), ip, public)
+}
+
+/// Looks host names up as usual, leaving out metadata addresses, and with `public` the
+/// server's own network, so a name pointing at one cannot reach it either.
+struct Resolver {
+    public: bool,
+}
+
+impl reqwest::dns::Resolve for Resolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
+        let public = self.public;
         Box::pin(async move {
             let found: Vec<std::net::SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let allowed: Vec<std::net::SocketAddr> =
-                found.iter().copied().filter(|a| !is_metadata(a.ip())).collect();
+            let allowed: Vec<std::net::SocketAddr> = found
+                .iter()
+                .copied()
+                .filter(|a| blocked_ip(String::new(), a.ip(), public).is_none())
+                .collect();
             match (allowed.is_empty(), found.first()) {
-                (true, Some(blocked)) => Err(Box::new(Blocked(format!("{host} ({})", blocked.ip()))) as _),
+                (true, Some(first)) => {
+                    let address = format!("{host} ({})", first.ip());
+                    let blocked = blocked_ip(address.clone(), first.ip(), public).unwrap_or(Blocked {
+                        address,
+                        metadata: false,
+                    });
+                    Err(Box::new(blocked) as _)
+                }
                 _ => Ok(Box::new(allowed.into_iter()) as reqwest::dns::Addrs),
             }
         })
@@ -574,6 +651,18 @@ pub(crate) fn raw_url(url: &str) -> String {
 
 /// Reads YAML from an http(s) address, as `kubectl apply -f https://…` does.
 pub async fn fetch_manifest(url: &str) -> Result<String> {
+    read_manifest(url, false).await
+}
+
+impl crate::Kubri {
+    /// Reads YAML from an http(s) address. On a Kubri shared by a team only from public
+    /// addresses: the server reads it, from its own place in the network.
+    pub async fn fetch_manifest(&self, url: &str) -> Result<String> {
+        read_manifest(url, self.person().is_some()).await
+    }
+}
+
+async fn read_manifest(url: &str, public: bool) -> Result<String> {
     let url = raw_url(url.trim());
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(Error::Unsupported(
@@ -582,10 +671,11 @@ pub async fn fetch_manifest(url: &str) -> Result<String> {
     }
     let parsed =
         reqwest::Url::parse(&url).map_err(|e| Error::Unsupported(format!("{url} is not an address: {e}")))?;
-    if let Some(blocked) = metadata_url(&parsed) {
+    if let Some(blocked) = blocked_url(&parsed, public) {
         return Err(Error::Unsupported(blocked.to_string()));
     }
-    let client = HTTP.as_ref().map_err(|e| Error::Unsupported(e.clone()))?;
+    let client = if public { &PUBLIC } else { &HTTP };
+    let client = client.as_ref().map_err(|e| Error::Unsupported(e.clone()))?;
     let fail = |e: reqwest::Error| {
         // reqwest's own message leaves out the cause, such as a blocked address.
         let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&e);
@@ -694,6 +784,54 @@ mod tests {
             err.contains("169.254.169.254 is a cloud metadata address"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn knows_addresses_inside_the_servers_network() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fd12::1",
+            "::ffff:10.0.0.1",
+            "169.254.169.254",
+        ] {
+            assert!(is_internal(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "140.82.112.3",
+            "185.199.108.133",
+            "2606:50c0:8000::154",
+            "100.128.0.1",
+        ] {
+            assert!(!is_internal(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[tokio::test]
+    async fn team_members_read_manifests_only_from_public_addresses() {
+        let member = crate::Kubri::from_kubeconfig(Default::default()).for_person(crate::ActAs::Impersonate(
+            crate::Person {
+                name: "alice".into(),
+                groups: vec![],
+            },
+        ));
+        let yaml = "kind: ConfigMap\n";
+        let ok = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{yaml}", yaml.len());
+        let url = answer_once(ok).await;
+        let err = member.fetch_manifest(&url).await.unwrap_err().to_string();
+        assert!(err.contains("server's own network"), "{err}");
+        // A name that points inside is refused too.
+        let localhost = url.replace("127.0.0.1", "localhost");
+        let err = member.fetch_manifest(&localhost).await.unwrap_err().to_string();
+        assert!(err.contains("server's own network"), "{err}");
+        // A Kubri of one's own reads it.
+        let alone = crate::Kubri::from_kubeconfig(Default::default());
+        assert_eq!(alone.fetch_manifest(&url).await.unwrap(), yaml);
     }
 
     #[tokio::test]

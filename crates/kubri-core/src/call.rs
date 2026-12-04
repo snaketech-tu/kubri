@@ -180,7 +180,7 @@ calls! {
     /// Applies manifests, or tries them with `dryRun`.
     Apply { #[serde(flatten)] request: ApplyRequest } -> Vec<ApplyItem> => |kubri| kubri.apply(request).await?;
     /// Fetches a manifest from an address, to apply it.
-    FetchManifest { url: String } -> String => |_kubri| fetch_manifest(&url).await?;
+    FetchManifest { url: String } -> String => |kubri| kubri.fetch_manifest(&url).await?;
     /// Where to go from an object: its pods, its nodes and so on.
     Drill { target: ObjectRef } -> Option<Drill> => |kubri| kubri.drill(&target).await?;
     /// The objects that use an object.
