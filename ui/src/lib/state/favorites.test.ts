@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FavoriteForward } from '../api';
-import { byNamespace, favoriteKey, favoriteLabel, favoriteRoute } from './favorites.svelte';
+import { byNamespace, editProblem, favoriteKey, favoriteLabel, favoriteRoute } from './favorites.svelte';
 
 const favorite = (name = '', localPort = 8080): FavoriteForward => ({
 	target: { resource: { group: '', version: 'v1', plural: 'services' }, namespace: 'shop', name: 'web' },
@@ -29,5 +29,17 @@ describe('favorite port-forwards', () => {
 			{ namespace: 'shop', favorites: [a, c] },
 			{ namespace: 'pay', favorites: [b] }
 		]);
+	});
+	it('can be changed unless another favorite forwards the same or takes the local port', () => {
+		const web = favorite('Web', 8080);
+		const api: FavoriteForward = { ...favorite('', 9090), target: { ...favorite().target, name: 'api' } };
+		const kept = [web, api];
+		expect(editProblem(kept, web, { ...web, name: 'Shop' })).toBeNull();
+		expect(editProblem(kept, web, { ...web, localPort: 8081 })).toBeNull();
+		expect(editProblem(kept, web, { ...web, remotePort: 8443 })).toBeNull();
+		expect(editProblem(kept, web, { ...api, name: 'Web' })).toBe('same');
+		expect(editProblem(kept, web, { ...web, localPort: 9090 })).toBe('port');
+		// Settings read again hold an equal favorite, not the same object.
+		expect(editProblem(kept, { ...web }, { ...web, remotePort: 81 })).toBeNull();
 	});
 });

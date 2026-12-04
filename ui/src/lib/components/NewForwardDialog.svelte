@@ -2,9 +2,9 @@
 	import { lightDismiss } from '../dismiss';
 	import { tick, untrack } from 'svelte';
 	import { copyLines, startPortForward } from '../actions';
-	import { backend, type ObjectRef } from '../api';
+	import { backend, type FavoriteForward, type ObjectRef } from '../api';
 	import { errorMessage } from '../format';
-	import { forwardKinds, targetOptions } from '../forwards';
+	import { forwardKinds, targetKey, targetOptions } from '../forwards';
 	import { t } from '../i18n';
 	import { coreText } from '../i18n/errors';
 	import { kubectlCommand } from '../kubectl';
@@ -15,13 +15,22 @@
 	import PortForwardFields from './PortForwardFields.svelte';
 	import Select from './Select.svelte';
 
+	let { favorite }: { favorite?: FavoriteForward } = $props();
+
 	let box = $state<HTMLDialogElement>();
+	/** The favorite being changed, kept as it was when the dialog opened. */
+	const editing = untrack(() => favorite);
+	/** What the dialog starts with when it changes a favorite; used up once its fields are filled. */
+	let seed = untrack(() => favorite);
 	/** The context the dialog opened in; it does not start a forward in another. */
 	const context = untrack(() => app.cluster?.context);
 	const kinds = untrack(() => forwardKinds(app.resources));
 
 	let namespace = $state(
-		untrack(() => (app.namespace !== ALL_NAMESPACES ? app.namespace : app.cluster?.defaultNamespace || 'default'))
+		untrack(() =>
+			editing?.target.namespace ||
+			(app.namespace !== ALL_NAMESPACES ? app.namespace : app.cluster?.defaultNamespace || 'default')
+		)
 	);
 	const namespaces = $derived([...new Set([namespace, ...app.namespaces])].filter(Boolean).sort());
 
@@ -34,9 +43,11 @@
 	let remotePort = $state<number | null>(null);
 	let localPort = $state<number | null>(null);
 	// k9s `portForwardAddress`, or K9S_DEFAULT_PF_ADDRESS.
-	let address = $state(untrack(() => app.k9s?.portForwardAddress) ?? '127.0.0.1');
-	let keep = $state(false);
-	let name = $state('');
+	let address = $state(untrack(() => (editing ? editing.address || '127.0.0.1' : (app.k9s?.portForwardAddress ?? '127.0.0.1'))));
+	let keep = $state(!!editing);
+	let name = $state(editing?.name ?? '');
+	/** The running forward of the favorite being changed; its local port is not taken by another. */
+	const own = untrack(() => (editing ? app.favorites.running(editing) : undefined));
 	/** The local port field, which takes the focus once a target is chosen: it is the one people change. */
 	let localField = $state<HTMLInputElement | HTMLTextAreaElement>();
 	let busy = $state(false);
@@ -60,7 +71,8 @@
 	$effect(() => {
 		const ns = namespace;
 		// Another namespace holds other objects: choose again there.
-		picked = '';
+		const start = seed && (seed.target.namespace ?? '') === ns ? seed.target : null;
+		picked = start ? targetKey(start) : '';
 		options = null;
 		listError = null;
 		backend
@@ -68,6 +80,11 @@
 			.then((result) => {
 				if (ns !== namespace) return;
 				options = targetOptions(result.hits, kinds);
+				// The favorite's target, even when it is gone: its ports can still be changed.
+				const kind = start && kinds.find((k) => k.group === start.resource.group && k.plural === start.resource.plural);
+				if (start && kind && !options.some((o) => o.value === picked)) {
+					options = [{ value: picked, label: start.name, group: kind.kind }, ...options];
+				}
 				if (!options.length && result.problems.length) listError = coreText(result.problems[0].message);
 			})
 			.catch((err) => {
@@ -81,10 +98,14 @@
 	$effect(() => {
 		const chosen = target;
 		ports = null;
-		remotePort = null;
-		localPort = null;
+		// A favorite's own ports first; they count as typed, so the declared ones do not replace them.
+		const from = seed && chosen && targetKey(seed.target) === targetKey(chosen) ? seed : null;
+		remotePort = from?.remotePort ?? null;
+		// A favorite keeps its local port on another target too: it is where people reach it.
+		localPort = from?.localPort ?? (editing ? untrack(() => localPort) : null);
 		error = null;
 		if (!chosen) return;
+		if (from) seed = undefined;
 		backend
 			.getObject(chosen)
 			.then((obj) => {
@@ -127,11 +148,40 @@
 			error = t('Invalid local port');
 			return;
 		}
+		if (editing) {
+			await save(target, remotePort);
+			return;
+		}
 		busy = true;
 		error = null;
 		const ok = await startPortForward({ target, remotePort, localPort: localPort || null, address: address.trim() || null }, keep, name);
 		busy = false;
 		if (ok) app.dialog = null;
+	}
+
+	/** Changes the favorite: it keeps its place, and whether it starts on connect. */
+	async function save(target: ObjectRef, remotePort: number) {
+		if (!editing) return;
+		// A favorite starts again on the same port, so it needs one.
+		if (!localPort) {
+			error = t('Enter the local port to start it on');
+			localField?.focus();
+			return;
+		}
+		const at = address.trim();
+		busy = true;
+		error = null;
+		const problem = await app.favorites.edit(editing, {
+			...editing,
+			target: { resource: target.resource, namespace: target.namespace, name: target.name },
+			name: name.trim(),
+			remotePort,
+			localPort,
+			address: at === '127.0.0.1' ? '' : at
+		});
+		busy = false;
+		if (problem === null) app.dialog = null;
+		else error = problem || null;
 	}
 
 	/** The same as kubectl, as the fields now say. */
@@ -147,7 +197,7 @@
 <dialog
 	{@attach lightDismiss}
 	class="dialog"
-	aria-label={t('Start a port-forward')}
+	aria-label={editing ? t('Edit favorite') : t('Start a port-forward')}
 	bind:this={box}
 	oncancel={(e) => {
 		e.preventDefault();
@@ -155,7 +205,7 @@
 	}}
 >
 	<form onsubmit={start}>
-		<h2>{t('Start a port-forward')}</h2>
+		<h2>{editing ? t('Edit favorite') : t('Start a port-forward')}</h2>
 		<p class="muted">
 			<strong>{context ? app.prefs.contextName(context) : ''}</strong>{#if target && resource}{' · '}{resource.kind}
 				<span class="mono">{namespace}/{target.name}</span>{/if}
@@ -188,6 +238,8 @@
 					{target}
 					{ports}
 					intro={false}
+					favorite={!!editing}
+					ownForward={own?.id}
 					bind:remotePort
 					bind:localPort
 					bind:address
@@ -210,7 +262,7 @@
 
 		<div class="buttons">
 			<button type="button" class="secondary" disabled={busy} onclick={close}>{t('Cancel')}</button>
-			<button type="submit" class="primary" disabled={busy || !target || !remotePort}>{busy ? t('Working…') : t('Start')}</button>
+			<button type="submit" class="primary" disabled={busy || !target || !remotePort}>{busy ? t('Working…') : editing ? t('Save') : t('Start')}</button>
 		</div>
 	</form>
 </dialog>

@@ -2160,6 +2160,17 @@ const de: Record<string, string> = {
 	'Name of this favorite': 'Name dieses Favoriten',
 	'Enter saves, Esc cancels. Leave it empty to show the target.': 'Enter speichert, Esc bricht ab. Leer lassen, um das Ziel zu zeigen.',
 	'Name (optional)': 'Name (optional)',
+	'Edit favorite': 'Favoriten bearbeiten',
+	'Edit…': 'Bearbeiten…',
+	'Change its target, ports, address or name': 'Ziel, Ports, Adresse oder Namen ändern',
+	'Leave it empty to show the target.': 'Leer lassen, um das Ziel zu zeigen.',
+	'Enter the local port to start it on': 'Gib den lokalen Port ein, auf dem er startet',
+	'Local port {port} is in use by the forward to {target}. Choose another.': 'Der lokale Port {port} wird schon vom Forward zu {target} genutzt. Wähle einen anderen.',
+	'This favorite is no longer kept. Close this dialog and look again.': 'Diesen Favoriten gibt es nicht mehr. Schließe den Dialog und sieh noch einmal nach.',
+	'Another favorite forwards the same already.': 'Ein anderer Favorit leitet schon genau dasselbe weiter.',
+	'Another favorite uses local port {port}. Choose another.': 'Ein anderer Favorit nutzt den lokalen Port {port}. Wähle einen anderen.',
+	'Saved {name}, now forwarding {local} to {pod}': '{name} gespeichert, leitet jetzt {local} an {pod} weiter',
+	'Saved {name}, but it did not start again: {error}': '{name} gespeichert, aber er startete nicht neu: {error}',
 	'{n} running': '{n} aktiv',
 
 	// Columns, clusters, graph

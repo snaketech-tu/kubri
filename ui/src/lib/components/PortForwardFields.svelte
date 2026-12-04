@@ -16,7 +16,9 @@
 		keep = $bindable(),
 		name = $bindable(),
 		firstField = $bindable(),
-		intro = true
+		intro = true,
+		favorite = false,
+		ownForward
 	}: {
 		resource: ResourceInfo;
 		target: ObjectRef;
@@ -32,10 +34,14 @@
 		firstField?: HTMLInputElement | HTMLTextAreaElement;
 		/** Says what the forward goes to; off where the dialog chose it above. */
 		intro?: boolean;
+		/** Changes a favorite: it is kept already, under its name. */
+		favorite?: boolean;
+		/** The running forward of that favorite, which does not take its own port. */
+		ownForward?: number;
 	} = $props();
 
 	/** A running forward that listens on the local port already; starting would fail. */
-	const taken = $derived(localPort ? app.forwards.find((f) => f.localPort === localPort) : undefined);
+	const taken = $derived(localPort ? app.forwards.find((f) => f.localPort === localPort && f.id !== ownForward) : undefined);
 
 	/** Takes a declared port; a local port typed in already stays. */
 	function pick(port: number) {
@@ -64,7 +70,7 @@
 	<!-- The local port first: it is the one people change. -->
 	<label class="field">
 		{t('Local port')}
-		<input type="number" min="0" max="65535" bind:value={localPort} bind:this={firstField} placeholder={t('any free port')} />
+		<input type="number" min="0" max="65535" bind:value={localPort} bind:this={firstField} placeholder={favorite ? undefined : t('any free port')} />
 	</label>
 	<label class="field">
 		{resource.kind === 'Service' ? t('Service port') : t('Container port')}
@@ -76,17 +82,24 @@
 	</label>
 </div>
 {#if taken}
-	<p class="warn">{t('Local port {port} is in use by the forward to {target}. Choose another, or leave it empty for any free port.', { port: taken.localPort, target: `${taken.target.resource.plural}/${taken.target.name}` })}</p>
+	{@const by = `${taken.target.resource.plural}/${taken.target.name}`}
+	<p class="warn">
+		{favorite
+			? t('Local port {port} is in use by the forward to {target}. Choose another.', { port: taken.localPort, target: by })
+			: t('Local port {port} is in use by the forward to {target}. Choose another, or leave it empty for any free port.', { port: taken.localPort, target: by })}
+	</p>
 {/if}
 {#if address.trim() && !['127.0.0.1', 'localhost', '::1'].includes(address.trim())}
 	<p class="warn">{t('Other machines on your network will be able to reach this port.')}</p>
 {/if}
-<label class="row" title={t('Start it again with one click under Port-forwards in the sidebar')}>
-	<input type="checkbox" bind:checked={keep} />
-	{t('Keep as a favorite')}
-</label>
+{#if !favorite}
+	<label class="row" title={t('Start it again with one click under Port-forwards in the sidebar')}>
+		<input type="checkbox" bind:checked={keep} />
+		{t('Keep as a favorite')}
+	</label>
+{/if}
 {#if keep}
-	<label class="field">
+	<label class="field" title={favorite ? t('Leave it empty to show the target.') : undefined}>
 		{t('Name (optional)')}
 		<input bind:value={name} placeholder={target.name} maxlength="60" />
 	</label>

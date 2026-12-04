@@ -32,6 +32,17 @@ export function favoriteKey(f: FavoriteForward) {
 	return `${f.target.resource.group}/${f.target.resource.plural}/${f.target.namespace ?? ''}/${f.target.name}:${f.remotePort}:${f.localPort}`;
 }
 
+/**
+ * Why `edited` cannot take the place of `old` among the favorites `kept`: another favorite
+ * forwards the same, or listens on the same local port. Null when it can.
+ */
+export function editProblem(kept: FavoriteForward[], old: FavoriteForward, edited: FavoriteForward): 'same' | 'port' | null {
+	const others = kept.filter((f) => f !== old && favoriteKey(f) !== favoriteKey(old));
+	if (others.some((f) => favoriteKey(f) === favoriteKey(edited))) return 'same';
+	if (others.some((f) => f.localPort === edited.localPort)) return 'port';
+	return null;
+}
+
 /** Favorites by namespace, in the order of their first favorite, for groups in lists. */
 export function byNamespace(favorites: FavoriteForward[]): { namespace: string; favorites: FavoriteForward[] }[] {
 	const groups = new Map<string, FavoriteForward[]>();
@@ -126,6 +137,52 @@ export class FavoriteForwards {
 		name = name.trim();
 		if (name === (favorite.name ?? '')) return true;
 		return this.#change(favorite, { name });
+	}
+
+	/**
+	 * Puts `edited` in the place of a favorite of the connected context. A favorite that runs
+	 * starts again with the new target, ports or address. Says why when it cannot be saved,
+	 * with an empty text when a message said it already.
+	 */
+	async edit(old: FavoriteForward, edited: FavoriteForward): Promise<string | null> {
+		const app = this.#app;
+		const context = app.cluster?.context;
+		if (!context) return t('not connected to a cluster, select a context first');
+		const settings = app.prefs.contextSettingsOf(context);
+		const kept = settings.forwards ?? [];
+		// Settings read again since the dialog opened hold equal favorites, not the same ones.
+		const at = kept.indexOf(old) !== -1 ? kept.indexOf(old) : kept.findIndex((f) => favoriteKey(f) === favoriteKey(old));
+		if (at === -1) return t('This favorite is no longer kept. Close this dialog and look again.');
+		const problem = editProblem(kept, kept[at], edited);
+		if (problem === 'same') return t('Another favorite forwards the same already.');
+		if (problem === 'port') return t('Another favorite uses local port {port}. Choose another.', { port: edited.localPort });
+		await app.refreshForwards();
+		const running = this.running(kept[at]);
+		const forwards = kept.map((f, i) => (i === at ? edited : f));
+		if (!(await app.prefs.setContextSettings(context, { ...settings, forwards }))) return ''; // The settings said why.
+		const moved = favoriteKey(kept[at]) !== favoriteKey(edited) || (kept[at].address || '') !== (edited.address || '');
+		if (!running || !moved) {
+			app.toast(t('Saved {name}', { name: favoriteLabel(edited) }));
+			return null;
+		}
+		// It ran as it was; it runs on as it is now.
+		this.switching = [...this.switching, edited];
+		try {
+			await backend.stopPortForward(running.id);
+			const f = await backend.startPortForward({
+				target: { ...edited.target, context },
+				remotePort: edited.remotePort,
+				localPort: edited.localPort,
+				address: edited.address || null
+			});
+			app.toast(t('Saved {name}, now forwarding {local} to {pod}', { name: favoriteLabel(edited), local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
+		} catch (err) {
+			app.toast(t('Saved {name}, but it did not start again: {error}', { name: favoriteLabel(edited), error: errorMessage(err) }), 'bad');
+		} finally {
+			this.switching = this.switching.filter((f) => f !== edited);
+			await app.refreshForwards();
+		}
+		return null;
 	}
 
 	async #change(favorite: FavoriteForward, change: Partial<FavoriteForward>) {

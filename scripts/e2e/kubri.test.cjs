@@ -405,6 +405,45 @@ describe('favorite port-forwards', () => {
 		await kept.getByRole('button', { name: 'Remove', exact: true }).click();
 		await kept.waitFor({ state: 'detached' });
 	});
+
+	check('edits a running favorite, which starts again on its new port', async () => {
+		const [port, moved] = [await h.freePort(), await h.freePort()];
+		const answers = async (on) => {
+			try {
+				return (await (await fetch(`http://127.0.0.1:${on}/`, { signal: AbortSignal.timeout(2000) })).text()).includes('hello from web');
+			} catch {
+				return false;
+			}
+		};
+		await h.openList(page, server.url, { resource: 'services.v1', heading: 'Services', filter: 'web' });
+		await h.command(page, 'pf');
+		await page.getByRole('button', { name: 'Add favorites…' }).first().click();
+		const add = page.getByRole('dialog', { name: 'Add port-forward favorites' });
+		await add.getByRole('textbox').first().fill(`kubectl -n e2e port-forward svc/web ${port}:80`);
+		await add.getByRole('button', { name: 'Next', exact: true }).click();
+		await add.getByRole('spinbutton', { name: 'Local port for services/web' }).waitFor();
+		await add.getByRole('button', { name: 'Keep 1 favorite', exact: true }).click();
+		await add.waitFor({ state: 'hidden' });
+		await h.until(() => answers(port), { message: `an answer on port ${port}` });
+
+		await page.getByRole('listitem').filter({ hasText: `:${port}` }).getByRole('button', { name: 'Edit…' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Edit favorite' });
+		const local = dialog.getByRole('spinbutton', { name: 'Local port' });
+		await h.until(async () => (await local.inputValue()) === String(port), { message: 'the favorite in the dialog' });
+		await local.fill(String(moved));
+		await dialog.getByRole('textbox', { name: 'Name (optional)' }).fill('Web');
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+		await dialog.waitFor({ state: 'hidden' });
+		await h.until(() => answers(moved), { message: `an answer on port ${moved}` });
+		await h.until(async () => !(await answers(port)), { message: `port ${port} to close` });
+
+		const kept = page.getByRole('listitem').filter({ hasText: `:${moved}` });
+		await kept.getByText('Web', { exact: true }).waitFor();
+		await kept.getByRole('button', { name: 'Stop', exact: true }).click();
+		await kept.getByRole('button', { name: 'Start', exact: true }).waitFor();
+		await kept.getByRole('button', { name: 'Remove', exact: true }).click();
+		await kept.waitFor({ state: 'detached' });
+	});
 });
 
 describe('changes', () => {

@@ -542,7 +542,7 @@
 {:else if app.dialog?.kind === 'snapshot'}
 	<SnapshotDialog dialog={app.dialog} />
 {:else if app.dialog?.kind === 'newForward'}
-	<NewForwardDialog />
+	<NewForwardDialog favorite={app.dialog.favorite} />
 {:else if app.dialog?.kind === 'addFavorites'}
 	<AddFavoritesDialog dialog={app.dialog} />
 {:else if app.dialog}
