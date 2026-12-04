@@ -88,9 +88,9 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.',
 		'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.'
 	],
+	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	'apply.rs': ["{0} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it"],
 	'portforward.rs': ["On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost."],
-	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	// Why a pod does not fit on a node. The selector's "no label" first, as the other would match it too.
 	'fixes.rs': [
 		'the pod is bound to node {0}',
