@@ -189,8 +189,8 @@ impl Variables {
                 }
                 // PowerShell and cmd read values in ways a script cannot keep apart, so only
                 // plain values go in.
-                Shell::PowerShell | Shell::Cmd if plain_value(&value) => Ok(value),
-                Shell::PowerShell | Shell::Cmd => Err(Error::Unsupported(format!(
+                Shell::Powershell | Shell::Cmd if plain_value(&value) => Ok(value),
+                Shell::Powershell | Shell::Cmd => Err(Error::Unsupported(format!(
                     "${name} holds characters the shell could run as a command, so the plugin does not start"
                 ))),
             }
@@ -319,7 +319,7 @@ pub(crate) fn prepare(plugin: &Plugin, variables: &Variables, columns: &[Cell]) 
 enum Shell {
     Posix,
     Fish,
-    PowerShell,
+    Powershell,
     Cmd,
 }
 
@@ -336,7 +336,7 @@ impl Shell {
                 Some(Shell::Posix)
             }
             "fish" => Some(Shell::Fish),
-            "pwsh" | "powershell" => Some(Shell::PowerShell),
+            "pwsh" | "powershell" => Some(Shell::Powershell),
             "cmd" => Some(Shell::Cmd),
             _ => None,
         }
@@ -353,7 +353,7 @@ impl Shell {
                     lower == "--command"
                         || (lower.starts_with('-') && !lower.starts_with("--") && lower[1..].contains('c'))
                 }
-                Shell::PowerShell => matches!(
+                Shell::Powershell => matches!(
                     lower.as_str(),
                     "-c" | "-command" | "--command" | "/c" | "/command"
                 ),
@@ -364,7 +364,7 @@ impl Shell {
         (at + 1 < args.len()).then_some(
             at + 1..match self {
                 // cmd and PowerShell run the rest of the line.
-                Shell::Cmd | Shell::PowerShell => args.len(),
+                Shell::Cmd | Shell::Powershell => args.len(),
                 _ => at + 2,
             },
         )
