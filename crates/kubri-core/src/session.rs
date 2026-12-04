@@ -42,6 +42,16 @@ impl Session {
         }
     }
 
+    /// Refuses unless RBAC is known to allow `check`, also when the API server cannot say: for
+    /// what Kubri reads with the server's own access on a person's behalf, which nothing else
+    /// checks after it.
+    pub(crate) async fn ensure_granted(&self, check: AccessCheck) -> Result<()> {
+        match self.access_of(&check).await {
+            Some(true) => Ok(()),
+            _ => Err(Error::Forbidden(check.describe())),
+        }
+    }
+
     /// Whether RBAC allows `check`; `None` where the API server cannot say.
     pub(crate) async fn access_of(&self, check: &AccessCheck) -> Option<bool> {
         access::check_all(&self.client, &self.access, std::slice::from_ref(check))

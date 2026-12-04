@@ -1066,7 +1066,12 @@ async fn team_members_get_only_logs_they_may_read_from_a_loki_given_by_url() {
     let (loki, asked) = fake_loki().await;
     let allowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let answer = allowed.clone();
+    let broken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fails = broken.clone();
     let (client, _) = testing::client(move |r| match r.uri.split('?').next().unwrap_or_default() {
+        "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews" if fails.load(Ordering::SeqCst) => {
+            (500, testing::status(500, "the access check failed"))
+        }
         "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews" => (
             201,
             serde_json::json!({
@@ -1087,18 +1092,30 @@ async fn team_members_get_only_logs_they_may_read_from_a_loki_given_by_url() {
         *member.session.write().await = fresh;
     }
     connect(&member, &client).await;
-    member
-        .set_context_settings(
-            "test",
-            crate::ContextSettings {
-                integrations: crate::IntegrationSettings {
-                    loki: loki.clone(),
-                    ..Default::default()
-                },
+    // A member cannot point Kubri at a Loki of their own; the server's settings do.
+    let own_loki = crate::ContextSettings {
+        integrations: crate::IntegrationSettings {
+            loki: "https://loki.mallory.example".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let err = member
+        .set_context_settings("test", own_loki)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("shared by a team"), "{err}");
+    base.set_context_settings(
+        "test",
+        crate::ContextSettings {
+            integrations: crate::IntegrationSettings {
+                loki: loki.clone(),
                 ..Default::default()
             },
-        )
-        .unwrap();
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let request = |query: Option<&str>| crate::loki::LokiRequest {
         target: ObjectRef {
             context: None,
@@ -1120,6 +1137,13 @@ async fn team_members_get_only_logs_they_may_read_from_a_loki_given_by_url() {
     let err = member.loki_logs(&request(None)).await.unwrap_err().to_string();
     assert!(err.contains("pods/log"), "{err}");
     assert_eq!(asked.load(Ordering::SeqCst), 0);
+    // Nor when the API server cannot say whether they may.
+    broken.store(true, Ordering::SeqCst);
+    connect(&member, &client).await;
+    let err = member.loki_logs(&request(None)).await.unwrap_err().to_string();
+    assert!(err.contains("pods/log"), "{err}");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    broken.store(false, Ordering::SeqCst);
 
     // Answers are kept per connection.
     allowed.store(true, Ordering::SeqCst);
