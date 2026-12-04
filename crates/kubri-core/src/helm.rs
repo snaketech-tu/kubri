@@ -691,11 +691,16 @@ impl RawChart {
                 .map_err(|e| invalid(e.to_string()))
         };
         let put = |name: &str, bytes: &[u8]| -> Result<()> {
+            // Only plain names below `dir`: no `..`, no root, and no `\\` or `:`, which on
+            // Windows start another drive or folder (`C:/Users/…`), where `join` would leave `dir`.
             let safe = !name.is_empty()
-                && !name.contains('\\')
+                && !name.contains(['\\', ':'])
                 && name
                     .split('/')
-                    .all(|part| !part.is_empty() && part != "." && part != "..");
+                    .all(|part| !part.is_empty() && part != "." && part != "..")
+                && std::path::Path::new(name)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
             if !safe {
                 return Err(invalid(format!("the file name `{name}` is not allowed")));
             }
@@ -1144,6 +1149,27 @@ mod tests {
         assert!(escaping.chart.has_dependencies());
         let dir = TempDir::new().unwrap();
         assert!(escaping.chart.write(&dir.0).is_err());
+
+        // Names that leave the folder on some system: another drive or folder on Windows, the
+        // root, a UNC share.
+        for name in [
+            "C:/Users/me/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/x.bat",
+            "C:x.bat",
+            "templates/C:/x",
+            "/etc/x",
+            "//server/share/x",
+            "templates\\..\\..\\x",
+            "templates/./x",
+        ] {
+            let stored: StoredChart = serde_json::from_value(json!({ "chart": {
+                "metadata": { "name": "x" },
+                "templates": [{ "name": name, "data": b64("x") }]
+            }}))
+            .unwrap();
+            let dir = TempDir::new().unwrap();
+            let err = stored.chart.write(&dir.0).unwrap_err().to_string();
+            assert!(err.contains("is not allowed"), "{name}: {err}");
+        }
     }
 
     #[test]
