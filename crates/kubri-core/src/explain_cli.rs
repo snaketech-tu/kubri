@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -232,14 +232,22 @@ fn model_error(message: impl Into<String>) -> Error {
 struct Scratch(PathBuf);
 
 impl Scratch {
+    /// A new folder with a name nobody can guess, made only if it does not exist yet: on a
+    /// computer shared with others, someone could otherwise make it first and put settings in
+    /// it that Claude Code reads, or a link where Codex writes its answer.
     fn new() -> Result<Self> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "kubri-explain-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir)?;
+        let mut random = [0u8; 16];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random)
+            .map_err(|_| Error::Unsupported("no random numbers for a scratch folder".into()))?;
+        let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = std::env::temp_dir().join(format!("kubri-explain-{name}"));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir)?;
         Ok(Self(dir))
     }
 }
@@ -430,6 +438,25 @@ fn codex_answer(ok: bool, answer: &str, stdout: &str, stderr: &str, asked: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_folders_are_new_private_and_unguessable() {
+        let a = Scratch::new().unwrap();
+        let b = Scratch::new().unwrap();
+        assert_ne!(a.0, b.0);
+        assert!(std::fs::read_dir(&a.0).unwrap().next().is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&a.0).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+        let name = a.0.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name.len(), "kubri-explain-".len() + 32, "{name}");
+        let path = a.0.clone();
+        drop(a);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn claude_runs_without_tools_and_reads_the_prompt_from_stdin() {
