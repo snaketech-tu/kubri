@@ -71,7 +71,8 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'{0} answered {1} through the API server: {2}',
 		'{0} has no ready pod to answer',
 		'{0} did not answer in time',
-		'{0} did not answer with JSON: {1}'
+		'{0} did not answer with JSON: {1}',
+		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own."
 	],
 	'local_terminal.rs': [
 		'The local terminal is off here: it would be a shell on the server. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.',

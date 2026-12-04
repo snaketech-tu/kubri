@@ -1034,3 +1034,112 @@ async fn a_snapshot_opens_without_a_kubeconfig() {
         Some("prod (snapshot)")
     );
 }
+
+/// A Loki on a local port that answers every query with no lines, and counts the queries.
+async fn fake_loki() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            let mut buf = vec![0u8; 8192];
+            let _ = socket.read(&mut buf).await;
+            let body = r#"{"status":"success","data":{"resultType":"streams","result":[]}}"#;
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    (url, asked)
+}
+
+#[tokio::test]
+async fn team_members_get_only_logs_they_may_read_from_a_loki_given_by_url() {
+    let (loki, asked) = fake_loki().await;
+    let allowed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answer = allowed.clone();
+    let (client, _) = testing::client(move |r| match r.uri.split('?').next().unwrap_or_default() {
+        "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews" => (
+            201,
+            serde_json::json!({
+                "apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
+                "metadata": {}, "spec": {}, "status": { "allowed": answer.load(Ordering::SeqCst) }
+            })
+            .to_string(),
+        ),
+        _ => (404, testing::status(404, "not found")),
+    });
+    let base = Kubri::from_kubeconfig(Kubeconfig::default());
+    let member = base.for_person(crate::ActAs::Impersonate(crate::Person {
+        name: "alice".into(),
+        groups: vec![],
+    }));
+    async fn connect(member: &Kubri, client: &Client) {
+        let fresh = connected(client.clone()).await.session.read().await.clone();
+        *member.session.write().await = fresh;
+    }
+    connect(&member, &client).await;
+    member
+        .set_context_settings(
+            "test",
+            crate::ContextSettings {
+                integrations: crate::IntegrationSettings {
+                    loki: loki.clone(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let request = |query: Option<&str>| crate::loki::LokiRequest {
+        target: ObjectRef {
+            context: None,
+            resource: crate::ResourceRef {
+                group: String::new(),
+                version: "v1".into(),
+                plural: "pods".into(),
+            },
+            namespace: Some("shop".into()),
+            name: "web-1".into(),
+        },
+        query: query.map(str::to_owned),
+        container: None,
+        seconds: 3600,
+        limit: None,
+    };
+
+    // Without the right to read the pod's logs, Loki is not asked.
+    let err = member.loki_logs(&request(None)).await.unwrap_err().to_string();
+    assert!(err.contains("pods/log"), "{err}");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+
+    // Answers are kept per connection.
+    allowed.store(true, Ordering::SeqCst);
+    connect(&member, &client).await;
+    let found = member.loki_logs(&request(None)).await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // The object's own query, sent back as shown, is fine; any other is not.
+    member.loki_logs(&request(Some(&found.query))).await.unwrap();
+    let err = member
+        .loki_logs(&request(Some(r#"{namespace="kube-system"}"#)))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("shared by a team"), "{err}");
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+
+    // Without a team, the query is the person's own.
+    let session = member.session.read().await.clone();
+    *base.session.write().await = session;
+    base.loki_logs(&request(Some(r#"{namespace="kube-system"}"#)))
+        .await
+        .unwrap();
+}
