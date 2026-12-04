@@ -26,6 +26,10 @@ const COOKIE: &str = "kubri_session";
 const LOGIN_COOKIE: &str = "kubri_oidc";
 /// Wrong passwords from one address before Kubri makes it wait.
 const FREE_ATTEMPTS: u32 = 5;
+/// Wrong passwords through a proxy on the same computer, from all addresses it names, before
+/// Kubri makes everyone behind it wait. A proxy that passes on a header sent to it would let
+/// one person name a new address with every try; this still slows them down.
+const FREE_THROUGH_PROXY: u32 = 50;
 const FIRST_WAIT: Duration = Duration::from_secs(30);
 /// Wrong passwords are forgotten after a day without new ones.
 const FORGET_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -222,13 +226,13 @@ impl Auth {
     }
 
     /// How long `client` must wait before trying again, after too many wrong passwords.
-    fn wait(&self, client: IpAddr, now: Instant) -> Option<Duration> {
+    fn wait(&self, client: IpAddr, free: u32, now: Instant) -> Option<Duration> {
         let failures = *self.failures.lock().unwrap().get(&client)?;
-        if failures.count < FREE_ATTEMPTS || now.duration_since(failures.last) > FORGET_AFTER {
+        if failures.count < free || now.duration_since(failures.last) > FORGET_AFTER {
             return None;
         }
         // 30 seconds, doubling with every further wrong password up to 16 minutes.
-        let wait = FIRST_WAIT * 2u32.pow((failures.count - FREE_ATTEMPTS).min(5));
+        let wait = FIRST_WAIT * 2u32.pow((failures.count - free).min(5));
         (failures.last + wait)
             .checked_duration_since(now)
             .filter(|w| !w.is_zero())
@@ -280,6 +284,25 @@ fn person_name(session: &Session) -> String {
         .person
         .as_ref()
         .map_or_else(|| "someone".into(), |p| p.name.clone())
+}
+
+/// Who is signing in: the address that connected, or behind a proxy on the same computer,
+/// such as Tailscale Serve or nginx, the address that proxy names last in `X-Forwarded-For`.
+/// Otherwise everyone would share the proxy's address, and one person's wrong passwords
+/// would make everyone wait. A proxy elsewhere is not trusted with it: anyone could send the
+/// header to get around the limit.
+fn client_ip(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if !peer.to_canonical().is_loopback() {
+        return peer;
+    }
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|a| a.trim().parse::<IpAddr>().ok())
+        .next_back()
+        .unwrap_or(peer)
 }
 
 /// The address limits apply to. One IPv6 user usually has a whole /64 network to pick from.
@@ -422,10 +445,18 @@ async fn login(State(auth): State<Arc<Auth>>, request: Request) -> Response {
         }
         Method::Open => return error(StatusCode::NOT_FOUND, "This Kubri has no password"),
     };
-    let client = request
+    let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| client_key(c.0.ip()));
+        .map(|c| c.0.ip());
+    let client = peer.map(|ip| client_key(client_ip(ip, request.headers())));
+    // Who is counted: the client, and behind a local proxy also everyone through it.
+    let mut counted: Vec<(IpAddr, u32)> = client.map(|ip| (ip, FREE_ATTEMPTS)).into_iter().collect();
+    if let Some(peer) = peer.map(client_key)
+        && Some(peer) != client
+    {
+        counted.push((peer, FREE_THROUGH_PROXY));
+    }
     let secure = https(request.headers());
     let credentials = match Json::<Credentials>::from_request(request, &()).await {
         Ok(Json(credentials)) => credentials,
@@ -433,7 +464,11 @@ async fn login(State(auth): State<Arc<Auth>>, request: Request) -> Response {
     };
 
     let now = Instant::now();
-    if let Some(wait) = client.and_then(|ip| auth.wait(ip, now)) {
+    if let Some(wait) = counted
+        .iter()
+        .filter_map(|&(ip, free)| auth.wait(ip, free, now))
+        .max()
+    {
         let seconds = wait.as_secs_f64().ceil() as u64;
         let mut response = error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -443,14 +478,14 @@ async fn login(State(auth): State<Arc<Auth>>, request: Request) -> Response {
         return response;
     }
     if !password.matches(&credentials.password) {
-        if let Some(ip) = client {
+        for &(ip, _) in &counted {
             auth.failed(ip, now);
         }
         tracing::warn!(client = %client.map_or("unknown".into(), |ip| ip.to_string()), "wrong password");
         return error(StatusCode::UNAUTHORIZED, "Wrong password");
     }
-    if let Some(ip) = client {
-        auth.failures.lock().unwrap().remove(&ip);
+    for (ip, _) in &counted {
+        auth.failures.lock().unwrap().remove(ip);
     }
     let id = auth.start_session(now, None, None);
     (
@@ -767,6 +802,58 @@ mod tests {
         sign_in(&app, "hunter2").await;
     }
 
+    #[tokio::test]
+    async fn behind_a_local_proxy_each_person_counts_alone() {
+        let app = app(Auth::with_password("hunter2", Duration::from_secs(3600)));
+        let through_proxy = |password: &str, forwarded: &str| {
+            let mut request = login_request(password, "127.0.0.1:40000");
+            request
+                .headers_mut()
+                .insert("x-forwarded-for", forwarded.parse().unwrap());
+            request
+        };
+        for _ in 0..FREE_ATTEMPTS {
+            assert_eq!(
+                status(&app, through_proxy("guess", "100.101.102.103")).await,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(
+            status(&app, through_proxy("hunter2", "100.101.102.103")).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // Someone else behind the same proxy still signs in. A proxy names the client last.
+        assert_eq!(
+            status(&app, through_proxy("hunter2", "203.0.113.9, 100.64.0.7")).await,
+            StatusCode::NO_CONTENT
+        );
+        // The header counts only from a proxy on the same computer.
+        let mut direct = login_request("guess", "10.0.0.9:1");
+        direct
+            .headers_mut()
+            .insert("x-forwarded-for", "1.2.3.4".parse().unwrap());
+        let client = client_ip("10.0.0.9".parse().unwrap(), direct.headers());
+        assert_eq!(client, "10.0.0.9".parse::<IpAddr>().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_passes_any_address_on_still_slows_guessing() {
+        let app = app(Auth::with_password("hunter2", Duration::from_secs(3600)));
+        for i in 0..FREE_THROUGH_PROXY {
+            let mut request = login_request("guess", "127.0.0.1:40000");
+            let forwarded = format!("198.51.100.{}", i % 250);
+            request
+                .headers_mut()
+                .insert("x-forwarded-for", forwarded.parse().unwrap());
+            status(&app, request).await;
+        }
+        let mut request = login_request("hunter2", "127.0.0.1:40000");
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", "192.0.2.200".parse().unwrap());
+        assert_eq!(status(&app, request).await, StatusCode::TOO_MANY_REQUESTS);
+    }
+
     #[test]
     fn waits_double() {
         let password = Auth::with_password("x", Duration::ZERO);
@@ -775,14 +862,20 @@ mod tests {
         for _ in 0..FREE_ATTEMPTS + 2 {
             password.failed(ip, start);
         }
-        assert_eq!(password.wait(ip, start), Some(Duration::from_secs(120)));
         assert_eq!(
-            password.wait(ip, start + Duration::from_secs(100)),
+            password.wait(ip, FREE_ATTEMPTS, start),
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(
+            password.wait(ip, FREE_ATTEMPTS, start + Duration::from_secs(100)),
             Some(Duration::from_secs(20))
         );
-        assert_eq!(password.wait(ip, start + Duration::from_secs(120)), None);
         assert_eq!(
-            password.wait(ip, start + FORGET_AFTER + Duration::from_secs(1)),
+            password.wait(ip, FREE_ATTEMPTS, start + Duration::from_secs(120)),
+            None
+        );
+        assert_eq!(
+            password.wait(ip, FREE_ATTEMPTS, start + FORGET_AFTER + Duration::from_secs(1)),
             None
         );
     }

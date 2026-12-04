@@ -27,7 +27,7 @@ Kubri asks for a password as soon as it listens on anything other than localhost
 WARN kubri_server: no password set, so Kubri made one up: 6RkzQ1vYp0dXmTq3LbNw8sJe  (set KUBRI_PASSWORD or KUBRI_PASSWORD_FILE to choose your own)
 ```
 
-Signing in lasts a week (`KUBRI_SESSION_HOURS`), until you sign out, or until the server restarts. After five wrong passwords from one address, Kubri makes that address wait 30 seconds before the next try, doubling up to 16 minutes. Behind a reverse proxy every browser comes from the proxy's address, so they wait together.
+Signing in lasts a week (`KUBRI_SESSION_HOURS`), until you sign out, or until the server restarts. After five wrong passwords from one address, Kubri makes that address wait 30 seconds before the next try, doubling up to 16 minutes. Behind a reverse proxy on the same computer, such as Tailscale Serve or nginx, the address is the last one the proxy names in `X-Forwarded-For`, so each browser waits on its own; after 50 wrong passwords through that proxy, everyone behind it waits. A proxy on another computer is not trusted with that header, so browsers behind it wait together.
 
 | Setting | Flag | What it does |
 | --- | --- | --- |
