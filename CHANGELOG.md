@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.4 — 2026-12-04
+
+This update fixes security problems found in a review. Updating is recommended, above all for a Kubri shared by a team.
+
+- **Helm charts stay in their folder on Windows.** An upgrade with the chart stored in a release wrote its files where the release said, which on Windows could be anywhere on the computer. File names that leave the chart's folder are now refused.
+- **Plugin values are never run as commands.** In the script of a shell (`bash -c "..."`, also `sh`, `zsh` and `fish`), Kubri passes each value, such as a filter or a column, in an environment variable, so text like `x; rm -rf ~` stays text. PowerShell and cmd scripts only get plain values. See [Plugins](docs/K9S.md#plugins).
+- **Explain keys go only where they were saved for.** A key kept in a file is removed when the provider's address changes. On a Kubri shared by a team, a member cannot set an address of their own for Explain or for Prometheus, Grafana and Loki given by URL, since the server would send everyone's requests there. See [Teams](docs/TEAMS.md#what-is-different-on-a-shared-kubri).
+- **The Grafana token is never shown again** and only goes to the Grafana it was given for. After changing the Grafana URL, type the token again.
+- **On a Kubri shared by a team**, logs from a Loki given by URL are shown only for the object someone opened and only when they may read its logs, a manifest from a URL is read only from public addresses, and port-forwards listen only on 127.0.0.1. When the cluster cannot say whether someone may read logs, Kubri shows nothing.
+- **Claude Code and Codex run in a private folder** with a name nobody can guess, so on a computer shared with others nobody can prepare it beforehand.
+- **Wrong passwords behind a proxy on the same computer**, such as Tailscale Serve or nginx, now count per browser, so one person's typos no longer make everyone wait. See [Running Kubri in the browser](docs/WEB.md).
+- **Edit port-forward favorites.** **Edit…** on the port-forwards page opens the port-forward dialog for a favorite, to change its namespace, target, ports, address or name. A favorite that runs starts again with the new settings.
+
 ## 1.13.3 — 2026-12-02
 
 - **Updated dependencies**, among them kube 5.2, hyper 1.13, SvelteKit, Svelte, Vite and CodeMirror. kube 5.2 fixes a security advisory in the OpenSSL connection of `kube-client`; Kubri connects with rustls and was not affected, but no longer ships the affected version.
