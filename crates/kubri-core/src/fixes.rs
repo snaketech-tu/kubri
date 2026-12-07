@@ -192,6 +192,10 @@ fn memory(bytes: f64) -> String {
 /// Why `pod` would not be scheduled on each node, as far as Kubri can tell: the node's state,
 /// taints, node selector, required node affinity, CPU, memory and pod count. Pod affinity,
 /// topology spread and volumes are left to the scheduler's own message.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) fn node_fits(pod: &Pod, nodes: &[Node], pods: &[Pod]) -> Vec<NodeFit> {
     let spec = pod.spec.clone().unwrap_or_default();
     let tolerations = spec.tolerations.clone().unwrap_or_default();

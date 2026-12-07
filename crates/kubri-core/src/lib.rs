@@ -33,6 +33,7 @@ mod k9s;
 mod kubeconfig;
 mod local_cluster;
 mod local_terminal;
+mod locked;
 mod logs;
 mod loki;
 mod metrics;
@@ -115,6 +116,7 @@ pub use k9s::{
 };
 pub use local_cluster::{LocalClusterOption, LocalClusterRequest, LocalClusterTool, LocalClusters};
 pub use local_terminal::{LocalTerminalInfo, LocalTerminalOptions, TerminalSettings};
+pub use locked::Locked;
 pub use logs::{LogEvent, LogLine, LogOptions, LogSource};
 pub use loki::{LokiLogs, LokiRequest};
 pub use metrics::{Limits, MetricsKind, Usage, parse_quantity};

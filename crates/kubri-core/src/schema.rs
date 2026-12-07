@@ -1,6 +1,7 @@
 //! The OpenAPI v3 schema of a kind, as the API server publishes it, for field docs, completion
 //! and validation beside the YAML editor (what `kubectl explain` shows).
 
+use crate::Locked;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -142,12 +143,7 @@ impl Kubri {
     /// name. `None` where the API server publishes none for it.
     pub async fn schema(&self, resource: &ResourceRef) -> Result<Arc<Option<Value>>> {
         let session = self.session().await?;
-        if let Some(found) = session
-            .schemas
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(resource)
-        {
+        if let Some(found) = session.schemas.locked().get(resource) {
             return Ok(found.clone());
         }
         let info = session.info_for(resource)?;
@@ -158,11 +154,7 @@ impl Kubri {
             &resource.version,
             &info.kind,
         ));
-        session
-            .schemas
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(resource.clone(), found.clone());
+        session.schemas.locked().insert(resource.clone(), found.clone());
         Ok(found)
     }
 }

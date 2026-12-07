@@ -23,7 +23,7 @@
 				// Without metrics-server there is nothing to show.
 			}
 		};
-		load();
+		void load();
 		const stop = every(REFRESH_MS, load);
 		return () => {
 			stopped = true;

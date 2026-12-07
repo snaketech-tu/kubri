@@ -441,7 +441,7 @@ impl Kubri {
         }
         let subresource = match options.mode {
             TerminalMode::Attach => "attach",
-            _ => "exec",
+            TerminalMode::Shell => "exec",
         };
         session.ensure_may("create", target, subresource).await?;
         let api = session.pod_api(target.namespace.as_deref())?;

@@ -1,6 +1,7 @@
 //! Signing in, with a password or with OpenID Connect. Signing in gives the browser a
 //! session cookie, which every other API request and socket then needs.
 
+use kubri_core::Locked;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -98,7 +99,7 @@ impl Auth {
     /// Signing in with `password` lasts for `ttl`, or until the server restarts.
     pub fn with_password(password: &str, ttl: Duration) -> Self {
         // Comparing HMACs takes the same time however much of a guess is right.
-        let key = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new()).expect("system random");
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &random_bytes::<32>());
         let tag = hmac::sign(&key, password.as_bytes());
         Self::with(Method::Password(Password { key, tag }), ttl)
     }
@@ -129,7 +130,7 @@ impl Auth {
     /// The sessions that have not ended.
     pub fn live_sessions(&self) -> HashSet<String> {
         let now = Instant::now();
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         sessions.retain(|_, s| s.ends > now);
         sessions.keys().cloned().collect()
     }
@@ -154,12 +155,7 @@ impl Auth {
 
     fn session(&self, id: &str) -> Option<Session> {
         let now = Instant::now();
-        self.sessions
-            .lock()
-            .unwrap()
-            .get(id)
-            .filter(|s| s.ends > now)
-            .cloned()
+        self.sessions.locked().get(id).filter(|s| s.ends > now).cloned()
     }
 
     /// The session with a fresh ID token, or `None` when it ended because the token
@@ -179,7 +175,7 @@ impl Auth {
         }
         match oidc.refresh(tokens).await {
             Ok(fresh) => {
-                let mut sessions = self.sessions.lock().unwrap();
+                let mut sessions = self.sessions.locked();
                 let session = sessions.get_mut(id)?;
                 session.tokens = Some(fresh);
                 session.refresh_failed = None;
@@ -187,7 +183,7 @@ impl Auth {
             }
             Err(err) => {
                 tracing::warn!("cannot refresh the ID token of {}: {err}", person_name(&session));
-                if let Some(session) = self.sessions.lock().unwrap().get_mut(id) {
+                if let Some(session) = self.sessions.locked().get_mut(id) {
                     session.refresh_failed = Some(Instant::now());
                 }
                 self.unless_expired(id, session)
@@ -203,7 +199,7 @@ impl Auth {
             .is_some_and(|t| t.expires <= SystemTime::now());
         if expired {
             tracing::info!("the sign-in of {} ended with its ID token", person_name(&session));
-            self.sessions.lock().unwrap().remove(id);
+            self.sessions.locked().remove(id);
             return None;
         }
         Some(session)
@@ -211,7 +207,7 @@ impl Auth {
 
     fn start_session(&self, now: Instant, person: Option<Person>, tokens: Option<Tokens>) -> String {
         let id = random_token();
-        let mut sessions = self.sessions.lock().unwrap();
+        let mut sessions = self.sessions.locked();
         sessions.retain(|_, s| s.ends > now);
         sessions.insert(
             id.clone(),
@@ -227,7 +223,7 @@ impl Auth {
 
     /// How long `client` must wait before trying again, after too many wrong passwords.
     fn wait(&self, client: IpAddr, free: u32, now: Instant) -> Option<Duration> {
-        let failures = *self.failures.lock().unwrap().get(&client)?;
+        let failures = *self.failures.locked().get(&client)?;
         if failures.count < free || now.duration_since(failures.last) > FORGET_AFTER {
             return None;
         }
@@ -239,7 +235,7 @@ impl Auth {
     }
 
     fn failed(&self, client: IpAddr, now: Instant) {
-        let mut failures = self.failures.lock().unwrap();
+        let mut failures = self.failures.locked();
         if failures.len() > 10_000 {
             failures.retain(|_, f| now.duration_since(f.last) <= FORGET_AFTER);
         }
@@ -312,30 +308,37 @@ fn client_key(ip: IpAddr) -> IpAddr {
             Some(v4) => IpAddr::V4(v4),
             None => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !(u64::MAX as u128))),
         },
-        v4 => v4,
+        IpAddr::V4(v4) => IpAddr::V4(v4),
     }
 }
 
 /// A password for when none is set: 24 letters and digits, about 143 bits.
 pub fn generate_password() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let random = SystemRandom::new();
     let mut password = String::with_capacity(24);
     while password.len() < 24 {
-        let mut byte = [0u8];
-        random.fill(&mut byte).expect("system random");
+        let [byte] = random_bytes::<1>();
         // 248 is the largest multiple of 62 below 256, so every character is equally likely.
-        if byte[0] < 248 {
-            password.push(ALPHABET[byte[0] as usize % ALPHABET.len()] as char);
+        if byte < 248 {
+            password.push(ALPHABET[byte as usize % ALPHABET.len()] as char);
         }
     }
     password
 }
 
 pub(crate) fn random_token() -> String {
-    let mut bytes = [0u8; 32];
+    URL_SAFE_NO_PAD.encode(random_bytes::<32>())
+}
+
+/// Random bytes from the operating system.
+#[expect(
+    clippy::expect_used,
+    reason = "sign-in cannot be safe without the system's random numbers"
+)]
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
     SystemRandom::new().fill(&mut bytes).expect("system random");
-    URL_SAFE_NO_PAD.encode(bytes)
+    bytes
 }
 
 fn session_cookie(headers: &HeaderMap) -> Option<&str> {
@@ -485,7 +488,7 @@ async fn login(State(auth): State<Arc<Auth>>, request: Request) -> Response {
         return error(StatusCode::UNAUTHORIZED, "Wrong password");
     }
     for (ip, _) in &counted {
-        auth.failures.lock().unwrap().remove(ip);
+        auth.failures.locked().remove(ip);
     }
     let id = auth.start_session(now, None, None);
     (
@@ -497,7 +500,7 @@ async fn login(State(auth): State<Arc<Auth>>, request: Request) -> Response {
 
 async fn logout(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response {
     if let Some(id) = session_cookie(&headers)
-        && let Some(session) = auth.sessions.lock().unwrap().remove(id)
+        && let Some(session) = auth.sessions.locked().remove(id)
         && session.person.is_some()
     {
         tracing::info!("{} signed out", person_name(&session));

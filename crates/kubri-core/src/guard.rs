@@ -1,5 +1,6 @@
 //! Whether Kubri may change the connected cluster: read-only modes, locked contexts and AI-agent rules.
 
+use crate::Locked;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -29,7 +30,7 @@ pub struct Guard {
 }
 impl Kubri {
     pub(crate) fn unlocks_map(&self) -> std::sync::MutexGuard<'_, HashMap<String, std::time::Instant>> {
-        self.unlocks.lock().unwrap_or_else(|e| e.into_inner())
+        self.unlocks.locked()
     }
 
     /// Seconds until `context` locks again, if it is unlocked now.

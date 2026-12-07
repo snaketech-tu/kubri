@@ -41,7 +41,7 @@ export async function openTool(id: IntegrationId, path: string | Promise<string>
 		const url = (await backend.integrationUrl(id)) + where;
 		if (pending) pending.location.href = url;
 		else await backend.openUrl(url);
-		app.refreshForwards();
+		void app.refreshForwards();
 	} catch (err) {
 		pending?.close();
 		app.toast(errorMessage(err), 'bad');

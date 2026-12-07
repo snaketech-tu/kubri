@@ -1,5 +1,6 @@
 //! Whether a newer Kubri is out, from the latest release on GitHub.
 
+use crate::Locked;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -47,7 +48,7 @@ static LAST: Mutex<Option<(Instant, LatestRelease)>> = Mutex::new(None);
 /// The latest release of Kubri, and whether it is newer than this one. Only this asks GitHub,
 /// and only when the app asks, which it does once a start unless turned off in the settings.
 pub async fn latest_release() -> Result<LatestRelease> {
-    if let Some((at, release)) = LAST.lock().expect("release lock").clone()
+    if let Some((at, release)) = LAST.locked().clone()
         && at.elapsed() < KEEP
     {
         return Ok(release);
@@ -66,7 +67,7 @@ pub async fn latest_release() -> Result<LatestRelease> {
         .await
         .map_err(fail)?;
     let release = compare(&found.tag_name, &found.html_url, env!("CARGO_PKG_VERSION"));
-    *LAST.lock().expect("release lock") = Some((Instant::now(), release.clone()));
+    *LAST.locked() = Some((Instant::now(), release.clone()));
     Ok(release)
 }
 

@@ -60,7 +60,7 @@
 	$effect(() => {
 		const section = app.configSection;
 		if (!section || !config) return;
-		tick().then(() => scroller?.querySelector(`#config-${section}`)?.scrollIntoView({ block: 'start' }));
+		void tick().then(() => scroller?.querySelector(`#config-${section}`)?.scrollIntoView({ block: 'start' }));
 	});
 
 	/** The section in view, marked in the list on the left: the last one whose heading is near the top. */
@@ -79,7 +79,7 @@
 	}
 	$effect(() => {
 		void sectionList;
-		tick().then(spy);
+		void tick().then(spy);
 	});
 
 	async function reload() {
@@ -111,7 +111,7 @@
 		if (app.overlayOpen || forControl(e)) return;
 		if (e.key === 'R' && !e.ctrlKey && !e.metaKey && !e.altKey) {
 			e.preventDefault();
-			reload();
+			void reload();
 		}
 	}
 
@@ -238,7 +238,7 @@
 						value={app.prefs.settings.history.keepDays}
 						onchange={(e) => {
 							const days = Math.round(Number(e.currentTarget.value));
-							if (days >= 1) app.prefs.setHistorySettings({ ...app.prefs.settings.history, keepDays: Math.min(days, 365) });
+							if (days >= 1) void app.prefs.setHistorySettings({ ...app.prefs.settings.history, keepDays: Math.min(days, 365) });
 						}}
 					/>
 					{t('days')}
@@ -254,7 +254,7 @@
 						value={app.prefs.settings.history.maxMb}
 						onchange={(e) => {
 							const mb = Math.round(Number(e.currentTarget.value));
-							if (mb >= 10) app.prefs.setHistorySettings({ ...app.prefs.settings.history, maxMb: Math.min(mb, 10000) });
+							if (mb >= 10) void app.prefs.setHistorySettings({ ...app.prefs.settings.history, maxMb: Math.min(mb, 10000) });
 						}}
 					/>
 					MB
@@ -303,7 +303,7 @@
 						value={app.prefs.settings.connections?.keepRecent ?? 3}
 						onchange={(e) => {
 							const count = Math.round(Number(e.currentTarget.value));
-							if (count >= 0) app.prefs.setConnectionSettings({ keepRecent: Math.min(count, 5) });
+							if (count >= 0) void app.prefs.setConnectionSettings({ keepRecent: Math.min(count, 5) });
 						}}
 					/>
 					{t('contexts connected (0 turns it off)')}
@@ -369,7 +369,7 @@
 							value={terminal.fontSize}
 							onchange={(e) => {
 								const size = Math.round(Number(e.currentTarget.value));
-								if (size >= 8 && size <= 32) app.prefs.setTerminalSettings({ ...terminal, fontSize: size });
+								if (size >= 8 && size <= 32) void app.prefs.setTerminalSettings({ ...terminal, fontSize: size });
 							}}
 						/>
 						{t('px, for terminals opened next')}
@@ -402,7 +402,7 @@
 						aria-checked={app.appearance.scheme === option.value}
 						onclick={() => {
 							app.appearance.setScheme(option.value);
-							if (app.appearance.skin) app.appearance.setSkin(null);
+							if (app.appearance.skin) void app.appearance.setSkin(null);
 						}}
 					>
 						{@render swatch(option.theme)}

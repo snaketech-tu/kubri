@@ -85,7 +85,7 @@
 	<figcaption>
 		<strong>{coreText(chart.title)}</strong>
 		{#if single && latest(chart.series[0]) !== undefined}
-			<span class="now">{t('{value} now', { value: formatValue(chart.unit, latest(chart.series[0])!) })}</span>
+			<span class="now">{t('{value} now', { value: formatValue(chart.unit, latest(chart.series[0])) })}</span>
 		{/if}
 	</figcaption>
 	<div class="plot" bind:clientWidth={width}>

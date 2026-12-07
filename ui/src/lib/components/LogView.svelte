@@ -168,7 +168,7 @@
 				// Without a change history there are no markers.
 			}
 		};
-		untrack(load);
+		void untrack(load);
 		const timer = setInterval(() => document.hidden || load(), 30_000);
 		return () => {
 			cancelled = true;
@@ -303,7 +303,7 @@
 					for (const l of found.lines) push({ ...l, text: stripAnsi(l.text), kind: 'line' });
 					status = 'ended';
 				},
-				(err) => {
+				(err: unknown) => {
 					if (cancelled) return;
 					push({ source: null, text: errorMessage(err), kind: 'error' });
 					status = 'ended';
@@ -323,7 +323,7 @@
 
 	$effect(() => {
 		void visible;
-		if (stick) tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
+		if (stick) void tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
 	});
 
 	function onscroll() {
@@ -355,7 +355,7 @@
 	/** Brings a row into view, without autoscroll pulling it away again. */
 	function reveal(id: number) {
 		stick = autoscroll = false;
-		tick().then(() =>
+		void tick().then(() =>
 			scroller?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' })
 		);
 	}
@@ -377,11 +377,11 @@
 	});
 
 	function save() {
-		saveFile(`${target.name}${container ? `-${container}` : ''}.log`, shownLines().join('\n') + '\n');
+		void saveFile(`${target.name}${container ? `-${container}` : ''}.log`, shownLines().join('\n') + '\n');
 	}
 
 	function copy() {
-		copyLines(shownLines(), (n) => t('Copied {n} lines', { n }));
+		void copyLines(shownLines(), (n) => t('Copied {n} lines', { n }));
 	}
 
 	/** Asks the model about the selected lines, or else the last 200 shown. */

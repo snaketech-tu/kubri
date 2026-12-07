@@ -5,6 +5,7 @@
 //! `latest.json` for the package matching this install (AppImage, .deb, .rpm, .msi, setup.exe or
 //! the macOS app) and its signature.
 
+use kubri_core::Locked;
 use std::sync::{Arc, Mutex};
 
 use kubri_core::LatestRelease;
@@ -125,7 +126,7 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Comman
         }
     };
     let installable = update.is_some();
-    *pending.0.lock().unwrap() = update;
+    *pending.0.locked() = update;
     Ok(UpdateCheck {
         release,
         installable,
@@ -158,8 +159,7 @@ pub async fn update_install(
 ) -> CommandResult<()> {
     let update = pending
         .0
-        .lock()
-        .unwrap()
+        .locked()
         .clone()
         .ok_or("There is no update to install; check again.")?;
     let mut done = 0u64;

@@ -26,7 +26,7 @@
 		if (!hasUsers(resource)) return;
 		const looked = targets.slice(0, 20);
 		let current = true;
-		Promise.all(
+		void Promise.all(
 			looked.map((t) =>
 				backend
 					.usedBy(t)

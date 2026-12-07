@@ -45,3 +45,22 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 axum = { version = "0.8", features = ["ws"] }
 tower-http = { version = "0.7", features = ["fs", "trace"] }
 clap = { version = "4", features = ["derive", "env"] }
+
+# Lints for every crate. CI turns warnings into errors. They keep functions short and flat,
+# modes as enums instead of bool flags, errors as `Result` instead of panics, and every
+# exception named with `#[expect(..., reason = "...")]`, which fails once it silences nothing.
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+cognitive_complexity = "warn"
+dbg_macro = "warn"
+expect_used = "warn"
+fn_params_excessive_bools = "warn"
+let_underscore_future = "warn"
+match_bool = "warn"
+match_wildcard_for_single_variants = "warn"
+struct_excessive_bools = "warn"
+todo = "warn"
+too_many_lines = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"

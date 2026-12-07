@@ -44,7 +44,7 @@ export class Appearance {
 
 	setZoom(zoom: number) {
 		this.zoom = zoom;
-		applyZoom(zoom).catch((err) => this.#app.toast(t('Could not zoom: {error}', { error: errorMessage(err) }), 'bad'));
+		applyZoom(zoom).catch((err: unknown) => this.#app.toast(t('Could not zoom: {error}', { error: errorMessage(err) }), 'bad'));
 	}
 
 	/** Puts on the skin picked for `context`, or its k9s skin, after its k9s files are read. */

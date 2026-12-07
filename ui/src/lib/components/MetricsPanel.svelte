@@ -48,14 +48,14 @@
 		void seconds;
 		lastRange = seconds;
 		if (!prometheus) return;
-		load();
+		void load();
 		return every(REFRESH, load);
 	});
 
 	function copy(query: string) {
 		navigator.clipboard.writeText(query).then(
 			() => app.toast(t('Copied the PromQL query')),
-			(err) => app.toast(errorMessage(err), 'bad')
+			(err: unknown) => app.toast(errorMessage(err), 'bad')
 		);
 	}
 

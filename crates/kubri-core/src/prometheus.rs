@@ -216,6 +216,10 @@ fn sum(by: Option<&str>) -> String {
 
 /// The charts to draw for `subject`. `requests` and `limits` are per line (per pod of a
 /// workload, or the one container of a pod), in millicores and bytes.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 fn plans(subject: &Subject, window: &str, requests: Limits, limits: Limits) -> Vec<Plan> {
     let pods = subject.pods();
     let by = subject.by();

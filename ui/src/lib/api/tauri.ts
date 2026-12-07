@@ -36,7 +36,7 @@ function terminalChannel(
 				input.start();
 			}
 		},
-		(err) => {
+		(err: unknown) => {
 			input.close();
 			if (state === 'closed' || state === 'exited') return;
 			state = 'exited';
@@ -79,25 +79,25 @@ export const tauriBackend: Backend = {
 	watchTable(resource, namespace, scope, onEvent) {
 		const channel = new Channel<TableEvent>();
 		channel.onmessage = onEvent;
-		const id = invoke<number>('watch_table', { resource, namespace, scope, onEvent: channel }).catch((err) => {
+		const id = invoke<number>('watch_table', { resource, namespace, scope, onEvent: channel }).catch((err: unknown) => {
 			onEvent({ type: 'error', message: String(err) });
 			return null;
 		});
 		return () => {
-			id.then((id) => id !== null && invoke('unwatch', { id }));
+			void id.then((id) => id !== null && invoke('unwatch', { id }));
 		};
 	},
 
 	streamLogs(target, options, onEvent) {
 		const channel = new Channel<LogEvent>();
 		channel.onmessage = onEvent;
-		const id = invoke<number>('logs', { target, options, onEvent: channel }).catch((err) => {
+		const id = invoke<number>('logs', { target, options, onEvent: channel }).catch((err: unknown) => {
 			onEvent({ type: 'error', source: null, message: String(err) });
 			onEvent({ type: 'end' });
 			return null;
 		});
 		return () => {
-			id.then((id) => id !== null && invoke('unwatch', { id }));
+			void id.then((id) => id !== null && invoke('unwatch', { id }));
 		};
 	},
 

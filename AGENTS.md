@@ -33,6 +33,7 @@ Prerequisites: stable Rust, Node.js 26, pnpm 10 (`packageManager` in `ui/package
 ```sh
 cd ui && pnpm install --frozen-lockfile
 pnpm check            # svelte-check + types
+pnpm lint             # ESLint (eslint.config.js)
 pnpm test             # vitest
 pnpm build            # writes ui/build
 
@@ -51,6 +52,8 @@ These are exactly what CI (`.github/workflows/ci.yml`) runs. Notes:
 - CI uses the newest stable Rust, whose clippy can have lints an older local toolchain lacks. Run `rustup update stable` before clippy, or a change that passes locally can fail CI.
 - The UI has no formatter config. Do not run Prettier or similar on `ui/`; it would rewrite every file. Match the surrounding style (tabs, single quotes).
 - Rust formatting: `rustfmt.toml` sets `max_width = 110`.
+- Lints are errors in CI: Clippy's set is `[workspace.lints]` in `Cargo.toml` (limits in `clippy.toml`), the UI's is `ui/eslint.config.js`. They ask for short, flat functions (Rust: 100 lines, cognitive complexity 25; UI: complexity 15, depth 4, 4 parameters), no `any`, no `unwrap`/`expect` outside tests, every promise awaited or marked `void`, and every case of a union handled. Fix a finding instead of silencing it. Where an exception is right, write `#[expect(lint, reason = "...")]` in Rust (never `#[allow]`) or `// eslint-disable-next-line rule -- reason` in the UI.
+- `ui/eslint-suppressions.json` lists findings older than the lint rules. It may only shrink: when you fix one, `pnpm lint` fails until you run `pnpm exec eslint . --prune-suppressions`. Never add to it. The `#[expect(clippy::too_many_lines, ...)]` attributes that say "split it with the next change here" are the same for Rust.
 - A newly published advisory can fail the Dependencies job on any PR. Update the crate or package; only if no fix exists, add the advisory to `ignore` in `deny.toml` with a comment saying why Kubri is not affected. A new dependency needs a license from the `allow` list there.
 
 Running it:

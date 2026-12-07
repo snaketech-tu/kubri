@@ -135,7 +135,7 @@ function argoStatus(object: unknown): ToolStatus {
 	add(t('Destination'), [destination.name ?? destination.server, destination.namespace].filter(Boolean).join(' · ') || null);
 	const automated = get(object, 'spec.syncPolicy.automated') as Json | null | undefined;
 	const autoOn = !!automated && automated.enabled !== false;
-	const options = autoOn ? ['selfHeal', 'prune'].filter((k) => automated![k]).map((k) => (k === 'selfHeal' ? 'self-heal' : k)) : [];
+	const options = autoOn ? ['selfHeal', 'prune'].filter((k) => automated[k]).map((k) => (k === 'selfHeal' ? 'self-heal' : k)) : [];
 	add(t('Auto-sync'), autoOn ? `${t('On')}${options.length ? ` (${options.join(', ')})` : ''}` : t('Off'));
 	if (phase) add(t('Last sync'), phase);
 	add(t('Synced at'), text(object, 'status.operationState.finishedAt'), true);

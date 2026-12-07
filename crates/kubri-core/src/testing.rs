@@ -1,5 +1,6 @@
 //! A fake API server for unit tests.
 
+use crate::Locked;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
@@ -29,7 +30,7 @@ where
             uri: req.uri().to_string(),
         };
         let (status, body) = respond(&recorded);
-        recorder.lock().unwrap().push(recorded);
+        recorder.locked().push(recorded);
         async move {
             let mut response = Response::new(Body::from(body.into_bytes()));
             *response.status_mut() = StatusCode::from_u16(status).unwrap();

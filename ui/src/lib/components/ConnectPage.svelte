@@ -66,7 +66,7 @@
 				class="primary"
 				onclick={() => {
 					app.contextMenuOpen = true;
-					app.reloadContexts(true);
+					void app.reloadContexts(true);
 				}}
 			>
 				{t('Choose context')} <Icon name="arrow" size={16} />

@@ -98,7 +98,7 @@ export class FavoriteForwards {
 			return;
 		}
 		if (!results.length) return;
-		this.#app.refreshForwards();
+		void this.#app.refreshForwards();
 		const failed = results.filter((r) => r.error);
 		const started = results.length - failed.length;
 		if (started) this.#app.toast(plural(started, 'Started {n} favorite port-forward', 'Started {n} favorite port-forwards'));

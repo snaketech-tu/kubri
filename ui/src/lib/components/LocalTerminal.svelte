@@ -61,7 +61,7 @@
 					{ fontSize, fontFamily }
 				);
 			},
-			(err) => {
+			(err: unknown) => {
 				if (cancelled) return;
 				info = null;
 				status = 'refused';

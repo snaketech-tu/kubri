@@ -4,7 +4,7 @@ import { filterFindings, gradeTone, initialExpanded, sanitizerRows, scoreTone, s
 
 function finding(name: string, levels: Finding['level'][]): Finding {
 	const order = { info: 0, warning: 1, error: 2 };
-	const level = levels.reduce((a, b) => (order[b] > order[a] ? b : a), 'info' as Finding['level']);
+	const level = levels.reduce<Finding['level']>((a, b) => (order[b] > order[a] ? b : a), 'info');
 	return {
 		namespace: 'shop',
 		name,

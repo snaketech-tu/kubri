@@ -28,14 +28,14 @@
 		void menu;
 		active = 0;
 		open = new Set();
-		tick().then(() => element?.querySelector<HTMLButtonElement>('button')?.focus());
+		void tick().then(() => element?.querySelector<HTMLButtonElement>('button')?.focus());
 	});
 
 	// Opens at the point, moved back in where it would run off the window, also after a fold opens.
 	$effect(() => {
 		void menu;
 		void open;
-		tick().then(() => {
+		void tick().then(() => {
 			if (!element) return;
 			const { width, height } = element.getBoundingClientRect();
 			const left = menu.align === 'right' ? menu.x - width : menu.x;

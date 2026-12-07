@@ -347,7 +347,10 @@ pub(crate) async fn ask(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| model_error(format!("cannot run {}: {e}", program.display())))?;
-    let mut input = child.stdin.take().expect("stdin is piped");
+    let mut input = child
+        .stdin
+        .take()
+        .ok_or_else(|| model_error(format!("cannot write to {}", program.display())))?;
     let prompt = stdin(provider, text);
     // Written beside the wait, so a tool that prints before it has read everything cannot block.
     let write = async move {

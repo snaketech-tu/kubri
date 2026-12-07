@@ -446,6 +446,10 @@ fn speaks_tls(port: &ServicePort) -> bool {
 }
 
 /// How well a Service fits a tool: higher is better, `None` is not it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 fn score(tool: Tool, service: &Service) -> Option<(i32, ServicePort)> {
     let name = service.metadata.name.as_deref().unwrap_or_default();
     let labels = service.metadata.labels.clone().unwrap_or_default();
@@ -706,7 +710,7 @@ pub(crate) async fn detect(
                     let behind = behind_ingress(&url, &ingresses, &services).map(Box::new);
                     Endpoint::Url { url, behind }
                 }
-                service => service,
+                service @ Endpoint::Service { .. } => service,
             });
             (endpoint, "settings")
         } else {
@@ -1526,6 +1530,7 @@ impl crate::Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Locked;
 
     fn service(
         namespace: &str,
@@ -1549,6 +1554,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     fn finds_kube_prometheus_stack() {
         let services = vec![
             service(
@@ -1843,7 +1852,7 @@ mod tests {
         let (text, scheme) = endpoint.fetch(&client, "/api/health", None).await.unwrap();
         assert_eq!(scheme, Some(true));
         assert!(text.contains("11.3.0"));
-        assert_eq!(log.lock().unwrap().len(), 2);
+        assert_eq!(log.locked().len(), 2);
 
         let mut found = Integrations {
             items: vec![Integration {
@@ -1886,7 +1895,7 @@ mod tests {
         let (text, scheme) = endpoint.fetch(&client, "/api/health", None).await.unwrap();
         assert_eq!(scheme, Some(false));
         assert!(text.contains("11.3.0"));
-        assert_eq!(log.lock().unwrap().len(), 2);
+        assert_eq!(log.locked().len(), 2);
 
         let mut found = Integrations {
             items: vec![Integration {
@@ -1931,7 +1940,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("parse error"), "{err}");
         assert!(!err.to_string().contains("TLS"), "{err}");
-        assert_eq!(log.lock().unwrap().len(), 2);
+        assert_eq!(log.locked().len(), 2);
     }
 
     #[tokio::test]
@@ -1956,7 +1965,7 @@ mod tests {
             err.to_string(),
             "ops/grafana:80 asks for a client certificate, which Kubri does not send; your browser can still open it"
         );
-        assert_eq!(log.lock().unwrap().len(), 2);
+        assert_eq!(log.locked().len(), 2);
     }
 
     /// A server that answers every request as nginx does without a client certificate.
@@ -2014,6 +2023,6 @@ mod tests {
         };
         let text = behind.get(&client, "/api/health", None).await.unwrap();
         assert!(text.contains("11.3.0"));
-        assert_eq!(log.lock().unwrap().len(), 1);
+        assert_eq!(log.locked().len(), 1);
     }
 }

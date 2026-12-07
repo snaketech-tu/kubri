@@ -6,6 +6,7 @@
 //! a change made while Kubri was closed is found when it starts again. Watched spans are kept as
 //! sessions, so the timeline can show when Kubri was not watching.
 
+use crate::Locked;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -322,7 +323,7 @@ impl Store {
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+        self.conn.locked()
     }
 
     /// The key for fingerprints of ConfigMap and Secret values, made once per database.
@@ -807,6 +808,10 @@ fn fingerprint(key: &[u8], value: &Value, base64: bool) -> String {
 
 /// What kind of change turns `before` into `after`, both as [`stored`] keeps them, and a line
 /// saying what changed. `None` when nothing worth recording did.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) fn describe(kind: &str, before: &Value, after: &Value) -> Option<(ChangeKind, String)> {
     if before == after {
         return None;
@@ -1126,7 +1131,7 @@ impl Kubri {
                 Err(err) => tracing::warn!("cannot record changes: {err}"),
             }
         }
-        let mut recorder = self.recorder.lock().unwrap_or_else(|e| e.into_inner());
+        let mut recorder = self.recorder.locked();
         // Stop first, so the new recorder can claim the context at once.
         *recorder = None;
         if let Some((store, namespaces)) = start {
@@ -1156,8 +1161,7 @@ impl Kubri {
             .is_some_and(|c| c.snapshot.is_some() && c.context == context);
         let recorder = self
             .recorder
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .locked()
             .as_ref()
             .filter(|r| r.context() == context)
             .map(|r| r.status())
@@ -1291,6 +1295,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     fn store_keeps_changes_and_watched_spans() {
         let store = Store::in_memory().unwrap();
         let resource = ResourceRef {

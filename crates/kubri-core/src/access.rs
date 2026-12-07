@@ -4,6 +4,7 @@
 //! The UI greys out what is not allowed and says why; the core checks again before it changes
 //! anything, so every caller gets the same answer.
 
+use crate::Locked;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -93,7 +94,7 @@ pub(crate) struct AccessCache {
 
 impl AccessCache {
     fn get(&self, check: &AccessCheck) -> Option<bool> {
-        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = self.entries.locked();
         entries
             .get(check)
             .filter(|(_, at)| at.elapsed() < TTL)
@@ -101,14 +102,14 @@ impl AccessCache {
     }
 
     fn put(&self, check: AccessCheck, allowed: bool) {
-        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut entries = self.entries.locked();
         entries.retain(|_, (_, at)| at.elapsed() < TTL);
         entries.insert(check, (allowed, Instant::now()));
     }
 
     /// Forgets every answer, after a role may have changed.
     pub(crate) fn clear(&self) {
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.entries.locked().clear();
     }
 }
 
@@ -245,7 +246,7 @@ mod tests {
         assert_eq!(cache.get(&check), None);
         cache.put(check.clone(), true);
         assert_eq!(cache.get(&check), Some(true));
-        cache.entries.lock().unwrap().get_mut(&check).unwrap().1 = Instant::now() - TTL;
+        cache.entries.locked().get_mut(&check).unwrap().1 = Instant::now() - TTL;
         assert_eq!(cache.get(&check), None);
         cache.put(check.clone(), false);
         cache.clear();

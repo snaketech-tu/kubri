@@ -339,7 +339,7 @@ async fn list_and_watch(
     listed: &mut bool,
 ) -> Result<(), Failure> {
     let full = extra.full();
-    let request = with_table_accept(Request::new(url).list(&scope.list_params()), full);
+    let request = with_table_accept(Request::new(url).list(&scope.list_params()), full)?;
     // Read as text and then into lean rows, which skips `managedFields` instead of holding a
     // JSON tree of the whole list; for 10,000 pods that is a few hundred megabytes less.
     let text = client.request_text(request).await?;
@@ -353,7 +353,7 @@ async fn list_and_watch(
     *listed = true;
 
     loop {
-        let request = with_table_accept(Request::new(url).watch(&scope.watch_params(), &version), full);
+        let request = with_table_accept(Request::new(url).watch(&scope.watch_params(), &version), full)?;
         let events = client.request_events::<Value>(request).await?;
         let mut events = std::pin::pin!(events);
         while let Some(event) = events.next().await {
@@ -387,9 +387,8 @@ async fn list_and_watch(
 fn with_table_accept(
     request: Result<http::Request<Vec<u8>>, kube::core::request::Error>,
     full: bool,
-) -> http::Request<Vec<u8>> {
-    // Building a GET for a valid path cannot fail.
-    let mut request = request.expect("valid list/watch request");
+) -> Result<http::Request<Vec<u8>>, kube::Error> {
+    let mut request = request.map_err(kube::Error::BuildRequest)?;
     if full {
         let uri = request.uri().to_string();
         let joined = format!(
@@ -403,7 +402,7 @@ fn with_table_accept(
     request
         .headers_mut()
         .insert(http::header::ACCEPT, http::HeaderValue::from_static(TABLE_ACCEPT));
-    request
+    Ok(request)
 }
 
 fn is_table(value: &Value) -> bool {

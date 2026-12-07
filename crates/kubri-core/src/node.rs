@@ -241,6 +241,7 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Locked;
     use serde_json::{Value, json};
 
     fn pod(extra: Value) -> Pod {
@@ -358,7 +359,7 @@ mod tests {
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].pod, "shop/db-0");
         assert!(report.failed[0].reason.contains("PodDisruptionBudget"));
-        let requests = requests.lock().unwrap();
+        let requests = requests.locked();
         assert!(
             requests
                 .iter()

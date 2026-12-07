@@ -90,13 +90,13 @@
 			return;
 		}
 		let stale = false;
-		Promise.all(
+		void Promise.all(
 			names.map((name) =>
 				backend
 					.getObject({ ...target, resource: { group: '', version: 'v1', plural: 'secrets' }, name })
 					.then(
 						() => ({ name, exists: true as boolean | null }),
-						(err) => ({ name, exists: /not ?found|404/i.test(errorMessage(err)) ? false : null })
+						(err: unknown) => ({ name, exists: /not ?found|404/i.test(errorMessage(err)) ? false : null })
 					)
 			)
 		).then((found) => {

@@ -161,7 +161,7 @@
 
 	// `:ctx` offers contexts added to the kubeconfig since Kubri started.
 	onMount(() => {
-		app.reloadContexts(true);
+		void app.reloadContexts(true);
 	});
 
 	function close() {
@@ -172,7 +172,7 @@
 		// Such as a namespace that does not exist: the reason shows beside it.
 		if (!s || s.refused) return;
 		close();
-		app.run(s.action);
+		void app.run(s.action);
 	}
 
 	function onkeydown(e: KeyboardEvent) {

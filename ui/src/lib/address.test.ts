@@ -22,10 +22,10 @@ describe('addresses of views', () => {
 
 	it('leaves out what a view does not have', () => {
 		const pods = { group: '', version: 'v1', plural: 'pods' };
-		const hash = toHash({ context: 'lab', page: 'xray' as Page, resource: null, namespace: '', scope: null, xray: pods });
+		const hash = toHash({ context: 'lab', page: 'xray', resource: null, namespace: '', scope: null, xray: pods });
 		expect(hash).toBe('#/lab/xray?xray=pods.v1');
 		expect(fromHash(hash, pages)).toEqual({ context: 'lab', page: 'xray', resource: null, namespace: '', scope: null, xray: pods });
-		expect(toHash({ context: 'lab', page: 'pulses' as Page, resource: null, namespace: '', scope: null, xray: null })).toBe('#/lab/pulses');
+		expect(toHash({ context: 'lab', page: 'pulses', resource: null, namespace: '', scope: null, xray: null })).toBe('#/lab/pulses');
 	});
 
 	it('ignores addresses it did not write', () => {

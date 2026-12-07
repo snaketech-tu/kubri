@@ -139,7 +139,7 @@ export const httpBackend: Backend = {
 		let stopped = false;
 		const socket = new WebSocket(socketUrl(`/table?${params}`));
 		socket.onmessage = (msg) => onEvent(JSON.parse(msg.data));
-		socket.onclose = (e) => {
+		socket.onclose = () => {
 			if (!stopped) {
 				onEvent({ type: 'error', message: 'Lost connection to kubri-server' });
 			}

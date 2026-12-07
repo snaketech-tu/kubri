@@ -32,7 +32,7 @@
 				containers = (spec.containers ?? []).map((c) => c.name);
 				container ||= containers[0] ?? '';
 			},
-			(err) => (error = errorMessage(err))
+			(err: unknown) => (error = errorMessage(err))
 		);
 	});
 

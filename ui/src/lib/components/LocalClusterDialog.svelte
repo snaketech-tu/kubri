@@ -34,7 +34,7 @@
 				info = found;
 				tool = found.tools.find((t) => t.found)?.tool ?? null;
 			},
-			(err) => (problem = errorMessage(err))
+			(err: unknown) => (problem = errorMessage(err))
 		);
 	});
 
@@ -56,7 +56,7 @@
 							break;
 						case 'exit':
 							if (event.message === null) {
-								connect();
+								void connect();
 							} else {
 								status = 'failed';
 								term.write(`\r\n\x1b[2m[${event.message}]\x1b[0m\r\n`);

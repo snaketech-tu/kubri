@@ -6,6 +6,7 @@ mod explain;
 mod shell_env;
 mod update;
 
+use kubri_core::Locked;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,7 +38,7 @@ impl Streams {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let registry = Arc::clone(self);
         // Hold the lock while spawning so the task cannot remove itself before it is added.
-        let mut tasks = self.tasks.lock().unwrap();
+        let mut tasks = self.tasks.locked();
         let task = tauri::async_runtime::spawn(async move {
             let mut events = std::pin::pin!(events);
             while let Some(event) = events.next().await {
@@ -45,7 +46,7 @@ impl Streams {
                     break;
                 }
             }
-            registry.tasks.lock().unwrap().remove(&id);
+            registry.tasks.locked().remove(&id);
         });
         tasks.insert(id, task);
         id
@@ -66,7 +67,7 @@ struct TerminalSession {
 
 impl Terminals {
     fn input(&self, id: u32) -> CommandResult<Arc<tokio::sync::Mutex<TerminalInput>>> {
-        let sessions = self.sessions.lock().unwrap();
+        let sessions = self.sessions.locked();
         let session = sessions.get(&id).ok_or("the terminal is closed")?;
         Ok(Arc::clone(&session.input))
     }
@@ -221,7 +222,7 @@ async fn logs(
 /// Stops a table watch or log stream.
 #[tauri::command]
 fn unwatch(streams: State<'_, Arc<Streams>>, id: u32) {
-    if let Some(task) = streams.tasks.lock().unwrap().remove(&id) {
+    if let Some(task) = streams.tasks.locked().remove(&id) {
         task.abort();
     }
 }
@@ -295,7 +296,7 @@ fn register(terminals: &Arc<Terminals>, terminal: Terminal, on_event: Channel<In
     } = terminal;
     let id = terminals.next_id.fetch_add(1, Ordering::Relaxed);
     let registry = Arc::clone(terminals);
-    let mut sessions = terminals.sessions.lock().unwrap();
+    let mut sessions = terminals.sessions.locked();
     let task = tauri::async_runtime::spawn(async move {
         let ready = serde_json::json!({ "type": "ready", "container": container });
         let _ = on_event.send(InvokeResponseBody::Json(ready.to_string()));
@@ -310,7 +311,7 @@ fn register(terminals: &Arc<Terminals>, terminal: Terminal, on_event: Channel<In
                 break;
             }
         }
-        registry.sessions.lock().unwrap().remove(&id);
+        registry.sessions.locked().remove(&id);
     });
     sessions.insert(
         id,
@@ -343,7 +344,7 @@ async fn terminal_resize(
 
 #[tauri::command]
 fn terminal_close(terminals: State<'_, Arc<Terminals>>, id: u32) {
-    if let Some(session) = terminals.sessions.lock().unwrap().remove(&id) {
+    if let Some(session) = terminals.sessions.locked().remove(&id) {
         session.task.abort();
     }
 }
@@ -533,7 +534,12 @@ pub fn run() {
             save_text,
         ])
         .run(tauri::generate_context!())
-        .expect("failed to start Kubri");
+        .unwrap_or_else(|err| failed(&err));
+}
+
+fn failed(err: &tauri::Error) -> ! {
+    eprintln!("Kubri could not start: {err}");
+    std::process::exit(1)
 }
 
 /// A release build on Windows has no console of its own; a command writes to the one it was

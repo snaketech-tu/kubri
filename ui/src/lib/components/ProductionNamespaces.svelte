@@ -82,7 +82,7 @@
 						<label class:on={!!rule}>
 							<input type="checkbox" checked={!!rule} disabled={byRule} onchange={(e) => mark(ns, e.currentTarget.checked)} />
 							<span class="name">{ns}</span>
-							{#if byRule}<span class="via" title={t('Production by the rule {rule}', { rule: rule!.rule })}>{rule!.rule}</span>{/if}
+							{#if byRule}<span class="via" title={t('Production by the rule {rule}', { rule: rule.rule })}>{rule.rule}</span>{/if}
 						</label>
 					</li>
 				{:else}

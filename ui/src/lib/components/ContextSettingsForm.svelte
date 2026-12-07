@@ -25,7 +25,7 @@
 	let custom = $state('');
 
 	function save(change: Partial<ContextSettings>) {
-		app.prefs.setContextSettings(context, { ...current, ...change });
+		void app.prefs.setContextSettings(context, { ...current, ...change });
 	}
 
 	function text(field: 'displayName' | 'label' | 'namespace') {

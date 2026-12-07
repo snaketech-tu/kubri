@@ -154,7 +154,7 @@ export class Preferences {
 	/** How many contexts stay connected; the switcher's marks follow. */
 	async setConnectionSettings(connections: Settings['connections']): Promise<boolean> {
 		const saved = await this.#save(() => backend.setConnectionSettings(connections));
-		if (saved) this.#app.refreshWarm();
+		if (saved) void this.#app.refreshWarm();
 		return saved;
 	}
 

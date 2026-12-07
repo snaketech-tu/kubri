@@ -76,10 +76,10 @@
 		void details.target;
 		object = null;
 		events = [];
-		load();
+		void load();
 		return every(REFRESH, () => {
-			if (details.editing) watchServer();
-			else if (['describe', 'events', 'yaml'].includes(details.tab)) load();
+			if (details.editing) void watchServer();
+			else if (['describe', 'events', 'yaml'].includes(details.tab)) void load();
 		});
 	});
 
@@ -93,7 +93,7 @@
 		backend
 			.usedBy(target)
 			.then((refs) => current && (usedBy = refs))
-			.catch((err) => current && (usedBy = { error: errorMessage(err) }));
+			.catch((err: unknown) => current && (usedBy = { error: errorMessage(err) }));
 		return () => {
 			current = false;
 		};
@@ -224,7 +224,7 @@
 		if (!schemas.has(key)) schemas.set(key, backend.schema(resource).catch(() => null));
 		let current = true;
 		schema = null;
-		schemas.get(key)?.then((found) => current && (schema = found));
+		void schemas.get(key)?.then((found) => current && (schema = found));
 		return () => {
 			current = false;
 		};
@@ -275,7 +275,7 @@
 		}
 		const base = $state.snapshot(object);
 		const theirs = $state.snapshot(latest);
-		if (!showManaged) delete (theirs as KubeObject).metadata.managedFields;
+		if (!showManaged) delete theirs.metadata.managedFields;
 		const { merged, conflicts } = threeWay(base, mine, theirs);
 		review = null;
 		compare = { mine, merged, conflicts };
@@ -356,7 +356,7 @@
 			review = null;
 			drafts.dirty = false;
 			details.editing = false;
-			load();
+			void load();
 		} else {
 			saveError = t('Saving failed. Your draft is still here. Review the error before retrying.');
 		}

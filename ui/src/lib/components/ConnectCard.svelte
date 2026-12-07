@@ -50,7 +50,7 @@
 
 	function chooseAnother() {
 		app.contextMenuOpen = true;
-		app.reloadContexts(true);
+		void app.reloadContexts(true);
 	}
 
 	function onkeydown(e: KeyboardEvent) {

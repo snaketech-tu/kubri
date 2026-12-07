@@ -148,6 +148,10 @@ pub struct NamespaceShare {
 
 /// Lists everything the overview needs at once. Kinds that cannot be listed are reported
 /// in [`KindPulse::error`] instead of failing the whole overview.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) async fn gather(
     client: Client,
     namespace: Option<&str>,

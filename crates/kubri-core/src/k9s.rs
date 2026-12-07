@@ -186,6 +186,10 @@ pub struct Hotkey {
     pub override_: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the fields of a plugin in k9s' own format"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

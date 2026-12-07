@@ -98,9 +98,9 @@
 					error = null;
 					now = Date.now();
 				},
-				(err) => !cancelled && (error = errorMessage(err))
+				(err: unknown) => !cancelled && (error = errorMessage(err))
 			);
-		load();
+		void load();
 		const stop = every(REFRESH_MS, load);
 		return () => {
 			cancelled = true;
@@ -117,7 +117,7 @@
 		detailsError = null;
 		backend.helmRelease(target.namespace, target.name, rev ?? undefined).then(
 			(d) => !cancelled && (details = d),
-			(err) => !cancelled && (detailsError = errorMessage(err))
+			(err: unknown) => !cancelled && (detailsError = errorMessage(err))
 		);
 		backend.helmHistory(target.namespace, target.name).then(
 			(h) => !cancelled && (history = h),
@@ -142,7 +142,7 @@
 		compareError = null;
 		backend.helmRelease(target.namespace, target.name, rev).then(
 			(d) => !cancelled && (compared = d),
-			(err) => !cancelled && (compareError = errorMessage(err))
+			(err: unknown) => !cancelled && (compareError = errorMessage(err))
 		);
 		return () => (cancelled = true);
 	});
@@ -163,7 +163,7 @@
 			})
 			.then(
 				(items) => drift?.key === key && (drift = { key, items, error: null }),
-				(err) => drift?.key === key && (drift = { key, items: null, error: errorMessage(err) })
+				(err: unknown) => drift?.key === key && (drift = { key, items: null, error: errorMessage(err) })
 			);
 	});
 	const drifted = $derived(drift?.items?.filter((i) => i.outcome !== 'unchanged') ?? []);
@@ -214,7 +214,7 @@
 	$effect(() => {
 		void cursorKey;
 		void historyCursor;
-		tick().then(() => {
+		void tick().then(() => {
 			const row = scroller?.querySelector<HTMLElement>('tr.cursor');
 			follow(row, row?.parentElement);
 		});
@@ -272,7 +272,7 @@
 		history = [];
 		app.details = null;
 		app.layout.maximized = false;
-		tick().then(() => {
+		void tick().then(() => {
 			const row = scroller?.querySelector<HTMLElement>('tr.cursor');
 			follow(row, row?.parentElement);
 		});
@@ -421,7 +421,7 @@
 				}
 				case 'r':
 					// The revision on screen, or else the previous one, like `helm rollback` without a revision.
-					rollback(release, opened ? (tab === 'history' ? history[historyCursor]?.revision : (revision ?? undefined)) : undefined);
+					void rollback(release, opened ? (tab === 'history' ? history[historyCursor]?.revision : (revision ?? undefined)) : undefined);
 					return true;
 				case '/':
 					if (opened) return false;

@@ -368,6 +368,11 @@ fn controller(meta: &ObjectMeta) -> Option<(&str, &str)> {
         .map(|o| (o.kind.as_str(), o.uid.as_str()))
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) fn build(inv: &Inventory) -> Graph {
     let mut b = Builder {
         nodes: Vec::new(),
@@ -756,6 +761,10 @@ fn step(id: Option<String>, kind: &str, name: &str, status: Status) -> PathStep 
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 fn request_path(
     inv: &Inventory,
     ingress: &str,

@@ -134,25 +134,20 @@ fn free_name(pod: &Pod) -> String {
 /// sleeping container, and nothing restarts it.
 pub(crate) fn copy_of(pod: &Pod, container: &str) -> Result<Value> {
     let name = pod.metadata.name.clone().unwrap_or_default();
-    let mut spec = serde_json::to_value(pod.spec.clone().unwrap_or_default())?;
-    let containers = spec
-        .get_mut("containers")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| Error::Unsupported(format!("pod {name} has no containers")))?;
-    let target = containers
+    let mut spec = pod.spec.clone().unwrap_or_default();
+    let sleeper = spec
+        .containers
         .iter_mut()
-        .find(|c| c.get("name").and_then(Value::as_str) == Some(container))
+        .find(|c| c.name == container)
         .ok_or_else(|| Error::Unsupported(format!("pod {name} has no container {container}")))?;
-    let fields = target.as_object_mut().expect("a container is an object");
-    for probe in ["livenessProbe", "readinessProbe", "startupProbe", "args"] {
-        fields.remove(probe);
-    }
-    fields.insert("command".into(), json!(["sleep", "infinity"]));
-    let spec_fields = spec.as_object_mut().expect("a pod spec is an object");
-    for field in ["nodeName", "ephemeralContainers"] {
-        spec_fields.remove(field);
-    }
-    spec_fields.insert("restartPolicy".into(), "Never".into());
+    sleeper.liveness_probe = None;
+    sleeper.readiness_probe = None;
+    sleeper.startup_probe = None;
+    sleeper.args = None;
+    sleeper.command = Some(vec!["sleep".into(), "infinity".into()]);
+    spec.node_name = None;
+    spec.ephemeral_containers = None;
+    spec.restart_policy = Some("Never".into());
     // Names end up in labels, which allow 63 characters.
     let prefix: String = name.chars().take(48).collect();
     Ok(json!({
@@ -337,6 +332,10 @@ fn generated_name(created: &Pod) -> String {
 
 impl Kubri {
     /// Starts a debug container and says where to connect to it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     pub async fn debug(&self, request: DebugRequest) -> Result<DebugSession> {
         let namespace = match &request {
             DebugRequest::Ephemeral { target, .. } | DebugRequest::Copy { target, .. } => {

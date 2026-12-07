@@ -294,6 +294,10 @@ fn check_cluster(name: &str, cluster: &Cluster, errors: &mut Vec<String>) {
 
 /// client-go's `validateAuthInfo`, plus the checks it makes when it sets up the exec plugin
 /// or auth provider.
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 fn check_user(name: &str, user: &AuthInfo, errors: &mut Vec<String>) {
     let mut methods = Vec::new();
     if user.token.is_some() {

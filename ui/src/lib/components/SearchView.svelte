@@ -67,7 +67,7 @@
 		if (query === searched) return;
 		untrack(() => {
 			text = query;
-			search(query);
+			void search(query);
 		});
 	});
 	$effect(() => {
@@ -112,7 +112,7 @@
 		class="query"
 		onsubmit={(e) => {
 			e.preventDefault();
-			search();
+			void search();
 		}}
 	>
 		<SearchField bind:value={text} bind:input label={t('Search objects')} placeholder={t('web kind:deploy,svc ns:shop -l tier=front status.phase!=Running ctx:*')} key={text.trim() && text !== searched ? '↵ Enter' : ''} />
@@ -123,7 +123,7 @@
 			class="naming"
 			onsubmit={(e) => {
 				e.preventDefault();
-				save();
+				void save();
 			}}
 		>
 			<label>

@@ -1,0 +1,7 @@
+# Limits for the lints in `[workspace.lints]` (Cargo.toml).
+too-many-lines-threshold = 100
+cognitive-complexity-threshold = 25
+max-fn-params-bools = 2
+max-struct-bools = 3
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

@@ -43,7 +43,7 @@
 				loading = false;
 			}
 		};
-		load();
+		void load();
 		const stop = every(REFRESH_MS, load);
 		return () => {
 			cancelled = true;

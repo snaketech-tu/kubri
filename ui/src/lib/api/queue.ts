@@ -13,7 +13,7 @@ export function writeQueue(send: (data: string) => Promise<unknown>, onError: (e
 		pending = '';
 		busy = true;
 		send(data)
-			.catch((err) => {
+			.catch((err: unknown) => {
 				if (state !== 'closed') onError(err);
 			})
 			.finally(() => {

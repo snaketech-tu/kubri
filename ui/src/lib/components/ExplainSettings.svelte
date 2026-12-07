@@ -85,7 +85,7 @@
 	});
 
 	$effect(() => {
-		untrack(check);
+		void untrack(check);
 	});
 
 	async function check() {
@@ -100,7 +100,7 @@
 	}
 
 	function update(change: Partial<ExplainSettings>) {
-		app.prefs.setExplainSettings({ ...explain, ...change });
+		void app.prefs.setExplainSettings({ ...explain, ...change });
 	}
 
 	async function saveKey(value: string | null) {
@@ -228,7 +228,7 @@
 				class="key"
 				onsubmit={(e) => {
 					e.preventDefault();
-					if (key.trim()) saveKey(key);
+					if (key.trim()) void saveKey(key);
 				}}
 			>
 				<span>{t('API key')}</span>

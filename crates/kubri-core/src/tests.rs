@@ -1,5 +1,6 @@
 //! Tests of `Kubri` against the fake API server in `testing`.
 
+use crate::Locked;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -207,7 +208,7 @@ async fn agents_leave_namespaces_alone_by_their_labels() {
         .unwrap_err();
     assert!(err.to_string().contains("production namespace"), "{err}");
     kubri.patch(&config("web"), patch).await.unwrap();
-    let sent = requests.lock().unwrap();
+    let sent = requests.locked();
     let patched: Vec<_> = sent
         .iter()
         .filter(|r| r.method == "PATCH")
@@ -270,7 +271,7 @@ async fn agents_leave_production_namespaces_alone() {
         .to_string();
     assert!(err.contains("production namespace"), "{err}");
     kubri.patch(&config("web"), patch).await.unwrap();
-    let sent = requests.lock().unwrap();
+    let sent = requests.locked();
     assert_eq!(
         sent.iter()
             .filter(|r| r.uri.contains("/namespaces/shop/"))
@@ -357,7 +358,7 @@ async fn switching_back_resumes_a_kept_connection() {
     let info = kubri.switch_context("b").await.unwrap();
     assert!(info.resumed);
     assert_eq!(current_context(&kubri).await, "b");
-    assert_eq!(b_requests.lock().unwrap().len(), 1, "one version check");
+    assert_eq!(b_requests.locked().len(), 1, "one version check");
     assert_eq!(kubri.warm_contexts().await, ["a"]);
 
     let info = kubri.switch_context("a").await.unwrap();
@@ -461,6 +462,10 @@ fn terminal_fonts_are_names_only() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 async fn grafana_shows_the_logs_of_the_object_picked() {
     let kubri = Kubri::from_kubeconfig(Kubeconfig::default());
     let (client, _) = testing::client(|_| {
@@ -738,7 +743,7 @@ async fn drain_checks_evictions_before_cordoning() {
         "{err}"
     );
     assert!(
-        !requests.lock().unwrap().iter().any(|r| r.method == "PATCH"),
+        !requests.locked().iter().any(|r| r.method == "PATCH"),
         "the node must not be cordoned"
     );
 }
@@ -773,7 +778,7 @@ async fn rejects_objects_bound_to_a_different_context() {
         Err(Error::ContextChanged(_))
     ));
     assert!(kubri.port_forwards().is_empty());
-    assert!(requests.lock().unwrap().is_empty());
+    assert!(requests.locked().is_empty());
 }
 
 #[tokio::test]
@@ -845,8 +850,7 @@ async fn xray_builds_trees_from_listed_objects() {
     );
     // Everything is listed from the API server's cache.
     let cached = requests
-        .lock()
-        .unwrap()
+        .locked()
         .iter()
         .all(|r| r.uri.contains("resourceVersion=0"));
     assert!(cached);
