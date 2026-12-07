@@ -74,9 +74,9 @@
 			(app) => {
 				const automated = (app.spec as { syncPolicy?: { automated?: Record<string, unknown> | null } } | undefined)?.syncPolicy?.automated;
 				const on = !!automated && automated.enabled !== false;
-				autoSync = { on, options: on ? ['selfHeal', 'prune'].filter((k) => automated![k]) : [] };
+				autoSync = { on, options: on ? ['selfHeal', 'prune'].filter((k) => automated[k]) : [] };
 			},
-			(err) => (error = errorMessage(err))
+			(err: unknown) => (error = errorMessage(err))
 		);
 	});
 	let error = $state<string | null>(null);
@@ -179,10 +179,10 @@
 						input?.select();
 					});
 				})
-				.catch((err) => (error = errorMessage(err)));
+				.catch((err: unknown) => (error = errorMessage(err)));
 			backend.call('capacity', { target }).then(
 				(found) => (capacity = found),
-				(err) => (capacityError = errorMessage(err))
+				(err: unknown) => (capacityError = errorMessage(err))
 			);
 		} else if (dialog.kind === 'benchmark' || dialog.kind === 'memory') {
 			queueMicrotask(() => firstField?.focus());
@@ -220,7 +220,7 @@
 						const hpa = app.resources.find(
 							(r) => r.group === 'autoscaling' && r.plural === 'horizontalpodautoscalers'
 						);
-						autoscalerFor(scaled, dialog.resource.kind, hpa && refOf(hpa)).then((found) => {
+						void autoscalerFor(scaled, dialog.resource.kind, hpa && refOf(hpa)).then((found) => {
 							if (dialog.kind === 'scale' && dialog.target === scaled) autoscaler = found;
 						});
 					} else if (dialog.kind === 'portforward') {
@@ -244,7 +244,7 @@
 						if (firstField instanceof HTMLInputElement && firstField.type === 'number') firstField.select();
 					});
 				})
-				.catch((err) => (error = errorMessage(err)))
+				.catch((err: unknown) => (error = errorMessage(err)))
 				.finally(() => (loadingReplicas = false));
 		} else {
 			// Where a word must be typed first, its field; Enter there does nothing until it matches.
@@ -433,7 +433,7 @@
 		}
 		if (ok) close();
 		// The button was disabled while working, which moved focus out of the dialog.
-		else tick().then(() => confirmButton?.focus());
+		else void tick().then(() => confirmButton?.focus());
 	}
 
 	// Dry run
@@ -477,7 +477,7 @@
 			}
 			if (e.target instanceof HTMLButtonElement && e.target !== confirmButton) return;
 			e.preventDefault();
-			confirm();
+			void confirm();
 		} else {
 			return;
 		}
@@ -633,7 +633,7 @@
 				strong={{ name: targetName(dialog.release) }}
 			/>
 		</p>
-		{#await Promise.all([backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: null }), backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: dialog.revision ?? null })])}
+		{#await Promise.all([backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: null }), backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: dialog.revision })])}
 			<p class="muted">{t('Comparing the revisions…')}</p>
 		{:then [now, then]}
 			<div class="rollback-diff">

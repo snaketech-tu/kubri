@@ -292,7 +292,7 @@ function readFile(text: string): { entries: ForwardEntry[]; problems: ImportProb
 			problem(t('{port} is not a port', { port: String(f.localPort) }));
 			return;
 		}
-		const text = (key: string) => (typeof f[key] === 'string' ? (f[key] as string).trim() : '');
+		const text = (key: string) => (typeof f[key] === 'string' ? (f[key]).trim() : '');
 		entries.push(
 			entry(kind, name, remote, {
 				namespace: text('namespace') || null,

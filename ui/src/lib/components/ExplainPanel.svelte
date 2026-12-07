@@ -26,7 +26,7 @@
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
 		box?.showModal();
-		untrack(gather);
+		void untrack(gather);
 		return () => {
 			open = false;
 			previous?.focus();
@@ -66,7 +66,7 @@
 		if (!answer) return;
 		navigator.clipboard.writeText(answer.text).then(
 			() => app.toast(t('Copied the answer')),
-			(err) => app.toast(errorMessage(err), 'bad')
+			(err: unknown) => app.toast(errorMessage(err), 'bad')
 		);
 	}
 

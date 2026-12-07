@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Kubri, Result, SettingsFile, TerminalSettings};
 
 /// What Kubri remembers about one context.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, one per setting"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
@@ -302,6 +306,7 @@ impl ColumnSettings {
 }
 
 /// Which actions show a server-side dry-run diff before they run. YAML edits always do.
+#[expect(clippy::struct_excessive_bools, reason = "one switch per action")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]

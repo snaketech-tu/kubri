@@ -1,3 +1,4 @@
+use crate::Locked;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -144,10 +145,7 @@ impl Kubri {
         };
         self.others.lock().await.retain(|context, _| same(context));
         self.warm.lock().await.retain(|(_, s)| same(&s.info.context));
-        self.fleet
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|context, _| same(context));
+        self.fleet.locked().retain(|context, _| same(context));
         self.contexts().await
     }
 
@@ -258,6 +256,10 @@ impl Kubri {
     ///
     /// A context used a moment ago is taken from the connections kept warm, after a quick
     /// check that it still answers; switching to the current context always connects afresh.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     pub async fn switch_context(&self, context: &str) -> Result<ClusterInfo> {
         let ticket = self.switches.fetch_add(1, Ordering::SeqCst) + 1;
         let current = self.session.read().await.clone();

@@ -3,6 +3,7 @@
 //! Only the local end of a port-forward can be targeted, so a benchmark always hits a pod
 //! the user forwarded to, never an arbitrary host.
 
+use crate::Locked;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -223,7 +224,7 @@ fn not_found(id: u32) -> Error {
 }
 
 fn snapshot(shared: &Shared) -> BenchInfo {
-    let mut info = shared.info.lock().unwrap().clone();
+    let mut info = shared.info.locked().clone();
     if info.state == BenchState::Running {
         info.completed = shared.completed.load(Ordering::Relaxed);
         info.elapsed = shared.started.elapsed().as_secs_f64();
@@ -246,9 +247,13 @@ struct Plan {
 fn plan(request: &BenchRequest, forward: &PortForwardInfo) -> Result<Plan> {
     let invalid = |message: String| Error::Unsupported(message);
     let method = match request.method.to_ascii_uppercase().as_str() {
-        m @ ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") => {
-            Method::from_bytes(m.as_bytes()).unwrap()
-        }
+        "GET" => Method::GET,
+        "HEAD" => Method::HEAD,
+        "POST" => Method::POST,
+        "PUT" => Method::PUT,
+        "PATCH" => Method::PATCH,
+        "DELETE" => Method::DELETE,
+        "OPTIONS" => Method::OPTIONS,
         other => return Err(invalid(format!("unsupported method {other}"))),
     };
     if !request.path.starts_with('/') {
@@ -267,8 +272,9 @@ fn plan(request: &BenchRequest, forward: &PortForwardInfo) -> Result<Plan> {
         headers.push((name, value));
     }
     if !headers.iter().any(|(n, _)| n == http::header::HOST) {
-        let value = HeaderValue::from_str(&format!("localhost:{}", forward.local_port)).unwrap();
-        headers.push((http::header::HOST, value));
+        let host = HeaderValue::try_from(format!("localhost:{}", forward.local_port))
+            .map_err(|_| invalid(format!("invalid port {}", forward.local_port)))?;
+        headers.push((http::header::HOST, host));
     }
     let body = request.body.clone().unwrap_or_default();
     if body.len() > MAX_BODY {
@@ -325,7 +331,7 @@ pub(crate) fn start(
     forward: &PortForwardInfo,
 ) -> Result<BenchInfo> {
     let plan = plan(request, forward)?;
-    let mut guard = benchmarks.lock().unwrap();
+    let mut guard = benchmarks.locked();
     guard.next_id += 1;
     let info = BenchInfo {
         id: guard.next_id,
@@ -364,7 +370,7 @@ pub(crate) fn start(
         let Some(i) = guard
             .runs
             .iter()
-            .position(|r| r.shared.info.lock().unwrap().state != BenchState::Running)
+            .position(|r| r.shared.info.locked().state != BenchState::Running)
         else {
             break;
         };
@@ -422,7 +428,7 @@ async fn run(shared: Arc<Shared>, plan: Plan) {
     }
     let duration = shared.started.elapsed().as_secs_f64();
     let stopped = *shared.stop.borrow();
-    let mut info = shared.info.lock().unwrap();
+    let mut info = shared.info.locked();
     info.completed = shared.completed.load(Ordering::Relaxed);
     info.elapsed = duration;
     info.state = if stopped {
@@ -458,11 +464,10 @@ async fn worker(
         for (name, value) in &plan.headers {
             request = request.header(name, value);
         }
-        let request = request
-            .body(Full::new(plan.body.clone()))
-            .expect("checked when planned");
+        let request = request.body(Full::new(plan.body.clone()));
         let began = Instant::now();
         let exchange = async {
+            let request = request.map_err(|e| e.to_string())?;
             let response = client.request(request).await.map_err(describe)?;
             let code = response.status().as_u16();
             // Counted as it arrives, so a large response is not held in memory.
@@ -595,7 +600,7 @@ fn histogram(sorted: &[f64]) -> Vec<Bucket> {
 impl Kubri {
     /// HTTP benchmarks, newest first, with live progress while they run.
     pub fn benchmarks(&self) -> Vec<BenchInfo> {
-        self.benchmarks.lock().unwrap().list()
+        self.benchmarks.locked().list()
     }
 
     /// Starts an HTTP benchmark through a running port-forward, like k9s does with `hey`.
@@ -610,11 +615,11 @@ impl Kubri {
 
     /// Stops a running benchmark early; it keeps the results of what finished.
     pub fn stop_benchmark(&self, id: u32) -> Result<()> {
-        self.benchmarks.lock().unwrap().stop(id)
+        self.benchmarks.locked().stop(id)
     }
 
     pub fn remove_benchmark(&self, id: u32) -> Result<()> {
-        self.benchmarks.lock().unwrap().remove(id)
+        self.benchmarks.locked().remove(id)
     }
 }
 
@@ -771,7 +776,7 @@ mod tests {
         .unwrap();
         assert_eq!(info.state, BenchState::Running);
         let finished = loop {
-            let list = benchmarks.lock().unwrap().list();
+            let list = benchmarks.locked().list();
             if list[0].state != BenchState::Running {
                 break list[0].clone();
             }
@@ -796,7 +801,7 @@ mod tests {
         )
         .unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
-        benchmarks.lock().unwrap().remove(info.id).unwrap();
+        benchmarks.locked().remove(info.id).unwrap();
         // Let requests that were already on the wire land.
         tokio::time::sleep(Duration::from_millis(50)).await;
         let after = hits.load(Ordering::Relaxed);
@@ -825,7 +830,7 @@ mod tests {
         // actual completed attempt before stopping, rather than racing the OS.
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if benchmarks.lock().unwrap().list()[0].completed > 0 {
+                if benchmarks.locked().list()[0].completed > 0 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -833,9 +838,9 @@ mod tests {
         })
         .await
         .expect("the refused connection did not finish within five seconds");
-        benchmarks.lock().unwrap().stop(info.id).unwrap();
+        benchmarks.locked().stop(info.id).unwrap();
         let finished = loop {
-            let list = benchmarks.lock().unwrap().list();
+            let list = benchmarks.locked().list();
             if list[0].state != BenchState::Running {
                 break list[0].clone();
             }
@@ -855,7 +860,7 @@ mod tests {
             "{:?}",
             results.errors
         );
-        benchmarks.lock().unwrap().remove(info.id).unwrap();
-        assert!(benchmarks.lock().unwrap().list().is_empty());
+        benchmarks.locked().remove(info.id).unwrap();
+        assert!(benchmarks.locked().list().is_empty());
     }
 }

@@ -491,6 +491,11 @@ async fn open(client: &Client, index: usize, source: &LogSource, params: LogPara
     }
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 async fn run(
     client: Client,
     mut sources: Vec<LogSource>,
@@ -750,6 +755,7 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Locked;
     use serde_json::json;
 
     fn pod(value: serde_json::Value) -> Pod {
@@ -921,7 +927,7 @@ mod tests {
             message: "container \"app\" is waiting to start".into()
         }));
 
-        let uris: Vec<_> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        let uris: Vec<_> = requests.locked().iter().map(|r| r.uri.clone()).collect();
         assert!(
             uris.contains(&"/api/v1/namespaces/shop/pods/web-1/log?&container=app&follow=true&tailLines=10&timestamps=true".to_owned()),
             "{uris:?}"

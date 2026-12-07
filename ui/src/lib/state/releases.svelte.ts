@@ -17,7 +17,7 @@ export class Releases {
 	setChecks(on: boolean) {
 		this.checks = on;
 		setReleaseChecks(on);
-		if (on) this.check();
+		if (on) void this.check();
 		else this.latest = null;
 	}
 

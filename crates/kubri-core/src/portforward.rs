@@ -21,6 +21,7 @@
 //! reset a connection that never signs in, and that reset is not reported as the forward's
 //! error when its client is gone anyway.
 
+use crate::Locked;
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
@@ -130,11 +131,7 @@ pub(crate) struct Forwards {
 
 impl Forwards {
     pub(crate) fn list(&self) -> Vec<PortForwardInfo> {
-        let mut list: Vec<_> = self
-            .active
-            .values()
-            .map(|f| f.info.lock().unwrap().clone())
-            .collect();
+        let mut list: Vec<_> = self.active.values().map(|f| f.info.locked().clone()).collect();
         list.sort_by_key(|f| f.id);
         list
     }
@@ -180,7 +177,7 @@ pub(crate) async fn start(
     let listeners = listen(&address, request.local_port.unwrap_or(0)).await?;
     let local_port = listeners[0].local_addr()?.port();
 
-    let mut guard = forwards.lock().unwrap();
+    let mut guard = forwards.locked();
     guard.next_id += 1;
     let id = guard.next_id;
     let info = Arc::new(Mutex::new(PortForwardInfo {
@@ -199,7 +196,7 @@ pub(crate) async fn start(
         last_end: None,
     }));
     let task = tokio::spawn(serve(listeners, destination, Arc::clone(&info)));
-    let snapshot = info.lock().unwrap().clone();
+    let snapshot = info.locked().clone();
     guard.active.insert(id, Forward { info, task });
     tracing::info!(id, pod = %snapshot.pod, port = snapshot.pod_port, local_port, "port-forward started");
     Ok(snapshot)
@@ -251,7 +248,7 @@ async fn serve(listeners: Vec<TcpListener>, destination: Destination, info: Arc<
                     let info = Arc::clone(&info);
                     connections.spawn(async move {
                         let (pod, port) = {
-                            let mut info = info.lock().unwrap();
+                            let mut info = info.locked();
                             info.connections += 1;
                             (info.pod.clone(), info.pod_port)
                         };
@@ -262,7 +259,7 @@ async fn serve(listeners: Vec<TcpListener>, destination: Destination, info: Arc<
                                 Ok((pod, port)) => {
                                     tracing::info!(%err, pod, port, "port-forward moves to another pod");
                                     {
-                                        let mut info = info.lock().unwrap();
+                                        let mut info = info.locked();
                                         info.pod = pod.clone();
                                         info.pod_port = port;
                                     }
@@ -271,7 +268,7 @@ async fn serve(listeners: Vec<TcpListener>, destination: Destination, info: Arc<
                                 Err(again) => result = Err(Failure::Open(format!("{err}; no other pod: {again}"))),
                             }
                         }
-                        let mut info = info.lock().unwrap();
+                        let mut info = info.locked();
                         info.connections -= 1;
                         let by = match &result {
                             Ok(by) => *by,
@@ -289,7 +286,7 @@ async fn serve(listeners: Vec<TcpListener>, destination: Destination, info: Arc<
                 }
                 Err(err) => {
                     tracing::warn!(%err, "port-forward accept failed");
-                    info.lock().unwrap().error = Some(err.to_string());
+                    info.locked().error = Some(err.to_string());
                     // Out of file handles, say: wait instead of spinning while they are gone.
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
@@ -523,7 +520,7 @@ pub(crate) fn validate_address(address: Option<&str>) -> Result<()> {
 impl Kubri {
     /// Running port-forwards, of every context.
     pub fn port_forwards(&self) -> Vec<PortForwardInfo> {
-        self.forwards.lock().unwrap().list()
+        self.forwards.locked().list()
     }
 
     /// Forwards a local port to a pod. For a Service or workload a ready pod is picked, and a
@@ -599,7 +596,7 @@ impl Kubri {
     }
 
     pub fn stop_port_forward(&self, id: u32) -> Result<()> {
-        self.forwards.lock().unwrap().stop(id)
+        self.forwards.locked().stop(id)
     }
 
     /// Which of `ports` something already listens on at `address` (127.0.0.1 when left out),
@@ -929,26 +926,23 @@ mod tests {
         assert_eq!(info.id, 1);
         assert_eq!(info.address, "127.0.0.1");
         assert_ne!(info.local_port, 0);
-        assert_eq!(forwards.lock().unwrap().list(), std::slice::from_ref(&info));
+        assert_eq!(forwards.locked().list(), std::slice::from_ref(&info));
 
         // A connection reaches the forward; the fake cluster refuses the stream, and its reason
         // is what the forward shows.
         let _socket = TcpStream::connect(("127.0.0.1", info.local_port)).await.unwrap();
         for _ in 0..100 {
-            if forwards.lock().unwrap().list()[0].error.is_some() {
+            if forwards.locked().list()[0].error.is_some() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        let failed = forwards.lock().unwrap().list().remove(0);
+        let failed = forwards.locked().list().remove(0);
         assert_eq!(failed.error.as_deref(), Some("no upgrade"));
         assert_eq!(failed.connections, 0);
 
-        forwards.lock().unwrap().stop(info.id).unwrap();
-        assert!(forwards.lock().unwrap().list().is_empty());
-        assert!(matches!(
-            forwards.lock().unwrap().stop(info.id),
-            Err(Error::NotFound(_))
-        ));
+        forwards.locked().stop(info.id).unwrap();
+        assert!(forwards.locked().list().is_empty());
+        assert!(matches!(forwards.locked().stop(info.id), Err(Error::NotFound(_))));
     }
 }

@@ -385,7 +385,7 @@
 			ondrop={(e) => {
 				e.preventDefault();
 				dragging = false;
-				read(e.dataTransfer?.files[0]);
+				void read(e.dataTransfer?.files[0]);
 			}}
 		>
 			<span>{t('Drop a script or favorites file here, or')}</span>

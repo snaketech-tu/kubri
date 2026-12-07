@@ -367,6 +367,10 @@ impl Kubri {
     }
 
     /// Gathers what Explain would send about `subject`. Nothing leaves Kubri here.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     pub async fn explain_prompt(&self, subject: &ExplainSubject) -> Result<ExplainPrompt> {
         let mut sections = Vec::new();
         let (title, question) = match subject {

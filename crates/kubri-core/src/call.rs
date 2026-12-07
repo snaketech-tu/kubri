@@ -46,7 +46,7 @@ macro_rules! calls {
         }
 
         /// What each call answers, by its name. Only its type is used, by the UI.
-        #[allow(dead_code, non_snake_case)]
+        #[expect(non_snake_case, reason = "each field is named like its call")]
         #[derive(ts_rs::TS)]
         #[ts(export, rename_all = "camelCase")]
         pub struct Responses {

@@ -233,6 +233,11 @@ async fn established(client: &Client, name: &str) -> bool {
 impl Kubri {
     /// Applies `request.objects` in dependency order, or with `dry_run` shows what would
     /// change. Each object gets its own result; one that fails does not stop the others.
+    #[expect(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     pub async fn apply(&self, request: ApplyRequest) -> Result<Vec<ApplyItem>> {
         let current = self.cluster().await.map(|c| c.context);
         let elsewhere = request

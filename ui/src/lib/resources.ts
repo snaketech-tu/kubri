@@ -88,7 +88,7 @@ interface Container {
 /** The pod template's spec, or a pod's own. */
 function podSpec(object: KubeObject): { containers?: Container[]; initContainers?: Container[] } {
 	const spec = object.spec as { template?: { spec?: object }; containers?: Container[] } | undefined;
-	return (spec?.template?.spec ?? spec ?? {}) as { containers?: Container[]; initContainers?: Container[] };
+	return (spec?.template?.spec ?? spec ?? {});
 }
 
 /** A row for each of the object's containers. */
@@ -208,7 +208,7 @@ export function podLimits(rows: ResourceRow[], before: boolean): Record<Measure,
 		const values = before ? row.was : row;
 		for (const m of MEASURES) {
 			const q = parseQuantity(values.limits[m]);
-			out[m] = q === null || out[m] === null ? null : out[m]! + q;
+			out[m] = q === null || out[m] === null ? null : out[m] + q;
 		}
 	}
 	return out;

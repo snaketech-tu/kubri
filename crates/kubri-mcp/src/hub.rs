@@ -1,6 +1,7 @@
 //! What the Kubri window and the MCP server share: changes waiting for a person to allow them,
 //! and the log of tool calls.
 
+use kubri_core::Locked;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -108,7 +109,7 @@ impl Hub {
 
     /// Changes waiting for a person. Asking counts as the window being open.
     pub fn pending(&self) -> Vec<ConfirmRequest> {
-        *self.window_seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        *self.window_seen.locked() = Some(Instant::now());
         self.pending_list().iter().map(|p| p.request.clone()).collect()
     }
 
@@ -122,7 +123,7 @@ impl Hub {
     }
 
     fn pending_list(&self) -> std::sync::MutexGuard<'_, Vec<Pending>> {
-        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = self.pending.locked();
         // Dropping a caller cancels its confirmation future. Such requests must no
         // longer appear in the window or accept an answer.
         pending.retain(|p| !p.reply.is_closed());
@@ -131,8 +132,7 @@ impl Hub {
 
     fn window_open(&self) -> bool {
         self.window_seen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .locked()
             .is_some_and(|seen| seen.elapsed() < WINDOW_SEEN)
     }
 
@@ -176,7 +176,7 @@ impl Hub {
         let Some(path) = &self.log_path else {
             return;
         };
-        let _lock = self.log_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = self.log_lock.locked();
         if let Err(err) = append(path, &record) {
             tracing::warn!("cannot log the tool call: {err}");
         }

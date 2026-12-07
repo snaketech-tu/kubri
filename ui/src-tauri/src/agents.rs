@@ -1,6 +1,7 @@
 //! AI agents: Kubri's MCP endpoint on localhost while the settings turn it on, and the
 //! commands the settings page and the confirmation dialog use.
 
+use kubri_core::Locked;
 use std::sync::{Arc, Mutex};
 
 use kubri_core::Kubri;
@@ -65,7 +66,7 @@ impl Agents {
             let _ = old.stop.send(());
             let _ = old.task.await;
         }
-        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.error.locked() = None;
         if wanted.http && running.is_none() {
             match kubri_mcp::http::serve(wanted.port, self.http.clone()).await {
                 Ok((stop, task)) => {
@@ -79,7 +80,7 @@ impl Agents {
                 Err(err) => {
                     let message = format!("cannot listen on port {}: {err}", wanted.port);
                     tracing::warn!("{message}");
-                    *self.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
+                    *self.error.locked() = Some(message);
                 }
             }
         }
@@ -90,7 +91,7 @@ impl Agents {
         let token = self.http.token.read().unwrap_or_else(|e| e.into_inner()).clone();
         Connection {
             url: port.map(|p| format!("http://127.0.0.1:{p}/mcp")),
-            error: self.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            error: self.error.locked().clone(),
             token: (!token.is_empty()).then_some(token),
             command: kubri_mcp::stdio_command(),
         }

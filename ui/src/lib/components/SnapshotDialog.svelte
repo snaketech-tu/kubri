@@ -31,13 +31,13 @@
 
 	function save() {
 		close();
-		app.takeSnapshot(scope === 'cluster' ? null : namespace);
+		void app.takeSnapshot(scope === 'cluster' ? null : namespace);
 	}
 
 	function open(file: File | undefined) {
 		if (!file) return;
 		close();
-		app.openSnapshot(file);
+		void app.openSnapshot(file);
 	}
 </script>
 

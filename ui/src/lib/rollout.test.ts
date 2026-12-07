@@ -7,7 +7,7 @@ const rs = (name: string, revision: string | undefined, image: string): KubeObje
 		metadata: { name, annotations: revision ? { 'deployment.kubernetes.io/revision': revision } : {}, creationTimestamp: '2026-01-01T00:00:00Z' },
 		spec: { template: { spec: { containers: [{ image }] } } },
 		status: { replicas: 1 }
-	}) as KubeObject;
+	});
 
 describe('revisionsOf', () => {
 	it('lists revisions newest first and marks the current one', () => {
@@ -23,7 +23,7 @@ const cr = (name: string, revision: number, image: string): KubeObject =>
 		metadata: { name, creationTimestamp: '2026-01-01T00:00:00Z' },
 		revision,
 		data: { spec: { template: { spec: { containers: [{ image }] } } } }
-	}) as unknown as KubeObject;
+	});
 
 describe('controllerRevisionsOf', () => {
 	it('marks the revision a StatefulSet runs', () => {

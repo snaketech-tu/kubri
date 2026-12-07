@@ -213,14 +213,14 @@
 									class:ruled={byRule}
 									aria-pressed={!!rule}
 									title={byRule
-										? t('Production by the rule {rule}. Change it in the context settings.', { rule: rule!.rule })
+										? t('Production by the rule {rule}. Change it in the context settings.', { rule: rule.rule })
 										: rule
 											? t('Production: a red marker, typed names before deleting, and no changes by AI agents. Click to unmark.')
 											: t('Mark {name} as production', { name: row.name })}
 									onclick={(e) => {
 										e.stopPropagation();
 										if (byRule) {
-											app.toast(t('Production by the rule {rule}. Change it in the context settings.', { rule: rule!.rule }));
+											app.toast(t('Production by the rule {rule}. Change it in the context settings.', { rule: rule.rule }));
 											return;
 										}
 										const names = selection.has(row.key) && selection.size > 1 ? rows.filter((r) => selection.has(r.key)).map((r) => r.name) : [row.name];

@@ -75,7 +75,7 @@
 
 	$effect(() => {
 		const cached = scans.get(scanKey);
-		untrack(() => (cached ? show(cached.report, cached.at) : scan()));
+		void untrack(() => (cached ? show(cached.report, cached.at) : scan()));
 	});
 
 	$effect(() => {
@@ -93,7 +93,7 @@
 
 	$effect(() => {
 		void cursorId;
-		tick().then(() => scroller?.querySelector('.row.cursor')?.scrollIntoView({ block: 'nearest' }));
+		void tick().then(() => scroller?.querySelector('.row.cursor')?.scrollIntoView({ block: 'nearest' }));
 	});
 
 	function move(delta: number) {
@@ -199,7 +199,7 @@
 					else openDetails(row);
 					return true;
 				case 'R':
-					scan();
+					void scan();
 					return true;
 				case '/':
 					filterInput?.focus();

@@ -343,7 +343,7 @@ export class AppState {
 	}
 
 	async load() {
-		this.releases.check(true);
+		void this.releases.check(true);
 		try {
 			await this.prefs.load();
 			let list: ContextList;
@@ -453,7 +453,7 @@ export class AppState {
 	leaveSnapshot() {
 		const from = this.snapshot?.context;
 		const back = this.contexts.find((c) => c.name === from) ?? this.contexts.find((c) => c.isDefault) ?? this.contexts[0];
-		if (back) this.switchContext(back.name);
+		if (back) void this.switchContext(back.name);
 		else this.contextMenuOpen = true;
 	}
 
@@ -477,7 +477,7 @@ export class AppState {
 			if (attempt !== this.#connectAttempt) return;
 			reach.connected(name, cluster.server);
 			await this.connected(cluster);
-			this.refreshWarm();
+			void this.refreshWarm();
 		} catch (err) {
 			if (attempt !== this.#connectAttempt) return;
 			const server = this.contexts.find((c) => c.name === name)?.server ?? null;
@@ -767,19 +767,19 @@ export class AppState {
 				break;
 			}
 			case 'changes':
-				return this.showChanges();
+				{ this.showChanges(); return; }
 			case 'helm':
-				return this.showHelm();
+				{ this.showHelm(); return; }
 			case 'portforwards':
-				return this.showPortForwards();
+				{ this.showPortForwards(); return; }
 			case 'rbac':
-				return this.showRbac();
+				{ this.showRbac(); return; }
 			case 'sanitizer':
-				return this.showSanitizer();
+				{ this.showSanitizer(); return; }
 			case 'rightsizing':
-				return this.showRightSizing();
+				{ this.showRightSizing(); return; }
 			case 'benchmarks':
-				return this.showBenchmarks();
+				{ this.showBenchmarks(); return; }
 		}
 	}
 
@@ -820,7 +820,7 @@ export class AppState {
 		if (!this.#show('create', () => this.showCreate(resource, params))) return;
 		if (resource) {
 			const namespace = params.namespace ?? (resource.namespaced && this.namespace ? this.namespace : undefined);
-			creating.start(resource, { ...params, namespace });
+			void creating.start(resource, { ...params, namespace });
 		}
 	}
 
@@ -838,7 +838,7 @@ export class AppState {
 	showBenchmarks(id?: number) {
 		if (!this.#show('benchmarks', () => this.showBenchmarks(id))) return;
 		if (id !== undefined) this.benchmarkId = id;
-		this.refreshBenchmarks();
+		void this.refreshBenchmarks();
 	}
 
 	async refreshBenchmarks() {
@@ -863,7 +863,7 @@ export class AppState {
 			if (this.cluster?.context !== context) return;
 			this.k9s = config;
 			// The k9s files can turn read-only on or off.
-			this.rails.refresh();
+			void this.rails.refresh();
 			// k9s opens its `defaultView` when it starts.
 			const start = this.#startup && config.defaultView;
 			this.#startup = false;
@@ -882,7 +882,7 @@ export class AppState {
 
 	showPortForwards() {
 		if (!this.#show('portforwards', () => this.showPortForwards())) return;
-		this.refreshForwards();
+		void this.refreshForwards();
 	}
 
 	async refreshForwards() {
@@ -989,12 +989,12 @@ export class AppState {
 		}
 		this.#addressed = null;
 		// Hotkeys, plugins and skins can differ per context.
-		this.loadK9s();
-		this.favorites.startAll();
+		void this.loadK9s();
+		void this.favorites.startAll();
 		this.integrations.found = null;
-		this.integrations.load(false);
-		this.views.load();
-		if (cluster.resumed) this.refreshResources(cluster.context);
+		void this.integrations.load(false);
+		void this.views.load();
+		if (cluster.resumed) void this.refreshResources(cluster.context);
 	}
 
 	/**

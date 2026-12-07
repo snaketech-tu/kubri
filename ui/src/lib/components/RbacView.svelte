@@ -46,11 +46,11 @@
 		meError = null;
 		backend.call('rbac', { namespace: ns }).then(
 			(r) => !cancelled && (rbac = r),
-			(err) => !cancelled && (error = errorMessage(err))
+			(err: unknown) => !cancelled && (error = errorMessage(err))
 		);
 		backend.call('permissions', { namespace: ns }).then(
 			(p) => !cancelled && (me = p),
-			(err) => !cancelled && (meError = errorMessage(err))
+			(err: unknown) => !cancelled && (meError = errorMessage(err))
 		);
 		return () => (cancelled = true);
 	});
@@ -62,7 +62,7 @@
 
 	$effect(() => {
 		void selectedKey;
-		tick().then(() => follow(list?.querySelector<HTMLElement>('.item.active'), list));
+		void tick().then(() => follow(list?.querySelector<HTMLElement>('.item.active'), list));
 	});
 
 	function move(delta: number) {

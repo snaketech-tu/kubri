@@ -1,5 +1,6 @@
 //! The fleet home page: every context at once, how to reach it and how healthy it is.
 
+use crate::Locked;
 use std::time::{Duration, Instant};
 
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
@@ -101,10 +102,7 @@ impl Kubri {
         .await;
         if cluster.version.is_none() {
             // Signing in again may be what helps, as after credentials changed.
-            self.fleet
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(context);
+            self.fleet.locked().remove(context);
         }
         match reached {
             Ok(Ok(())) => {}
@@ -120,12 +118,7 @@ impl Kubri {
 
     /// The page's client for `context`: the one it made before, while it is fresh.
     async fn fleet_client(&self, kubeconfig: &kube::config::Kubeconfig, context: &str) -> Result<Kept> {
-        let kept = self
-            .fleet
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(context)
-            .cloned();
+        let kept = self.fleet.locked().get(context).cloned();
         if let Some(kept) = kept.filter(|k| k.made.elapsed() < KEEP_CLIENT_FOR) {
             return Ok(kept);
         }
@@ -135,10 +128,7 @@ impl Kubri {
             server: config.cluster_url.to_string().trim_end_matches('/').to_owned(),
             client: Client::try_from(config)?,
         };
-        self.fleet
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(context.to_owned(), kept.clone());
+        self.fleet.locked().insert(context.to_owned(), kept.clone());
         Ok(kept)
     }
 }
@@ -180,7 +170,7 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
             server: "https://far.example:6443".into(),
             client,
         };
-        kubri.fleet.lock().unwrap().insert("far".into(), kept);
+        kubri.fleet.locked().insert("far".into(), kept);
     }
 
     #[tokio::test]
@@ -191,7 +181,7 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         assert_eq!(far.error, None);
         assert_eq!(far.version.as_deref(), Some("v1.36.0"));
         assert_eq!(far.server.as_deref(), Some("https://far.example:6443"));
-        assert!(kubri.fleet.lock().unwrap().contains_key("far"));
+        assert!(kubri.fleet.locked().contains_key("far"));
     }
 
     #[tokio::test]
@@ -201,6 +191,6 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         let far = kubri.fleet_cluster("far").await.unwrap();
         assert_eq!(far.version, None);
         assert!(far.error.is_some());
-        assert!(!kubri.fleet.lock().unwrap().contains_key("far"));
+        assert!(!kubri.fleet.locked().contains_key("far"));
     }
 }

@@ -161,7 +161,7 @@ describe('remotePortOf', () => {
 		const selectorless = { ...service, spec: { ports: service.spec!.ports } } as unknown as KubeObject;
 		expect(remotePortOf({ kind: 'services', remote: 80 }, selectorless)).toBe('selects no pods to forward to');
 		// A pod may listen on a port it does not declare.
-		expect(remotePortOf({ kind: 'pods', remote: 81 }, { kind: 'Pod', metadata: { name: 'p' }, spec: {} } as unknown as KubeObject)).toBe(81);
+		expect(remotePortOf({ kind: 'pods', remote: 81 }, { kind: 'Pod', metadata: { name: 'p' }, spec: {} })).toBe(81);
 	});
 });
 

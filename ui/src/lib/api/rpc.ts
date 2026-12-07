@@ -28,7 +28,7 @@ export type CallArgs<C extends CallName> = C extends keyof Typed
 export type Answer<C extends CallName> = C extends keyof Typed
 	? Typed[C]['answer']
 	: Responses[C] extends null
-		? void
+		? undefined
 		: Responses[C];
 
 /** Makes a call by name, with its arguments; calls without arguments take none. */

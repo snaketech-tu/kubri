@@ -2,7 +2,9 @@
 //! its own, which acts for the person who signed in. Nothing of one person's connection,
 //! caches or watches reaches another.
 
+use kubri_core::Locked;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,12 +80,11 @@ impl Team {
     /// The router of `session`'s Kubri, made on its first request.
     fn router(&self, session: &str, person: &Person, token: Option<&Arc<str>>) -> Result<Router, String> {
         self.prune();
-        let mut members = self.members.lock().unwrap_or_else(|e| e.into_inner());
-        if !members.contains_key(session) {
-            let member = self.join(person)?;
-            members.insert(session.to_owned(), member);
-        }
-        let member = members.get_mut(session).expect("just added");
+        let mut members = self.members.locked();
+        let member = match members.entry(session.to_owned()) {
+            Entry::Occupied(member) => member.into_mut(),
+            Entry::Vacant(place) => place.insert(self.join(person)?),
+        };
         if let (Some(dir), Some(token)) = (&member.dir, token)
             && member.token.as_ref() != Some(token)
         {
@@ -125,14 +126,14 @@ impl Team {
     /// Lets go of the Kubris of sessions that ended, and of their tokens.
     fn prune(&self) {
         {
-            let mut pruned = self.pruned.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pruned = self.pruned.locked();
             if pruned.elapsed() < PRUNE_EVERY {
                 return;
             }
             *pruned = Instant::now();
         }
         let live = self.auth.live_sessions();
-        let mut members = self.members.lock().unwrap_or_else(|e| e.into_inner());
+        let mut members = self.members.locked();
         members.retain(|session, member| {
             let keep = live.contains(session);
             if !keep && let Some(dir) = &member.dir {
@@ -245,7 +246,7 @@ mod tests {
             token: None,
         };
         call_as(&app, "contexts", Some(bob)).await;
-        assert_eq!(team.members.lock().unwrap().len(), 2);
+        assert_eq!(team.members.locked().len(), 2);
     }
 
     #[tokio::test]
@@ -258,7 +259,7 @@ mod tests {
             token: Some(Arc::from("token-1")),
         };
         call_as(&app, "contexts", Some(alice.clone())).await;
-        let dir = team.members.lock().unwrap()["s1"].dir.clone().unwrap();
+        let dir = team.members.locked()["s1"].dir.clone().unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("token")).unwrap(), "token-1");
         #[cfg(unix)]
         {
@@ -273,9 +274,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("token")).unwrap(), "token-2");
 
         // Ended sessions let go of their Kubri and token.
-        *team.pruned.lock().unwrap() = Instant::now() - PRUNE_EVERY;
+        *team.pruned.locked() = Instant::now() - PRUNE_EVERY;
         team.prune();
-        assert!(team.members.lock().unwrap().is_empty());
+        assert!(team.members.locked().is_empty());
         assert!(!dir.exists());
         let base = team.dir.clone().unwrap();
         drop(app);

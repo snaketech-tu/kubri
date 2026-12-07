@@ -542,7 +542,7 @@ function builtins(
 	if (NAMESPACE_COMMANDS.includes(cmd) && (rest.length > 0 || input.endsWith(' '))) {
 		const all: Suggestion = { label: 'ns all', detail: t('All namespaces'), action: { type: 'namespace', name: '' } };
 		const matches = (arg ? completions(arg, namespaces, PREFERRED_NAMESPACES) : namespaces)
-			.map((n) => ({ label: `ns ${n}`, detail: t('Namespace'), action: { type: 'namespace', name: n } }) as Suggestion);
+			.map((n): Suggestion => ({ label: `ns ${n}`, detail: t('Namespace'), action: { type: 'namespace', name: n } }));
 		return 'all'.startsWith(arg) ? [all, ...matches] : matches;
 	}
 

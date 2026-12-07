@@ -426,6 +426,10 @@ fn locate(path: &std::ffi::OsStr, dirs: &[PathBuf]) -> PathBuf {
 
 /// The installed Helm version, if the `helm` command is available. A helm that starts but
 /// does not say its version still counts, so its own error shows when it is used.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) async fn cli_version() -> Option<String> {
     let program = program();
     let child = tokio::process::Command::new(&program)
@@ -1003,6 +1007,7 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Locked;
     use serde_json::json;
     use std::io::Write;
 
@@ -1229,7 +1234,7 @@ mod tests {
             (releases[0].revision, releases[0].status.as_str()),
             (2, "deployed")
         );
-        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        let uris: Vec<String> = requests.locked().iter().map(|r| r.uri.clone()).collect();
         assert!(uris[0].contains("labelSelector=owner%3Dhelm"), "{uris:?}");
         // Only the latest revision of each release is read in full.
         assert_eq!(uris.len(), 3);

@@ -188,7 +188,7 @@ function socketClass(recording: Promise<Replay>) {
 			super();
 			this.url = String(url);
 			this.#path = apiPath(new URL(this.url)) ?? '';
-			recording.then((r) => {
+			void recording.then((r) => {
 				if (this.readyState !== 0) return;
 				this.readyState = 1;
 				this.#emit('open', new Event('open'));
@@ -203,7 +203,7 @@ function socketClass(recording: Promise<Replay>) {
 			if (this.#started || this.readyState !== 1) return;
 			this.#started = true;
 			const text = typeof data === 'string' ? data : null;
-			recording.then((r) => this.#play(r.sockets.get(socketKey(this.#path, text)) ?? missingSocket(this.#path)));
+			void recording.then((r) => this.#play(r.sockets.get(socketKey(this.#path, text)) ?? missingSocket(this.#path)));
 		}
 
 		close() {

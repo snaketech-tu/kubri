@@ -73,7 +73,7 @@
 	}
 	$effect(() => {
 		void context;
-		check();
+		void check();
 	});
 
 	async function save(e: SubmitEvent) {

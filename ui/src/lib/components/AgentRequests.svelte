@@ -27,7 +27,7 @@
 				// The next poll tries again.
 			}
 		};
-		poll();
+		void poll();
 		const timer = setInterval(poll, 2000);
 		return () => {
 			stopped = true;
@@ -55,7 +55,7 @@
 			requests = requests.filter((r) => r.id !== id);
 		}
 		app.toast(allow ? t('Allowed the change') : t('Refused the change'));
-		if (allow) app.rails.refresh();
+		if (allow) void app.rails.refresh();
 	}
 </script>
 
@@ -66,7 +66,7 @@
 	bind:this={box}
 	oncancel={(e) => {
 		e.preventDefault();
-		answer(false);
+		void answer(false);
 	}}
 >
 	{#if request}

@@ -51,7 +51,13 @@
 	let open = $state(false);
 	let active = $state(-1);
 	let query = $state('');
-	let place = $state({ left: 0, top: 0 as number | null, bottom: null as number | null, minWidth: 0, maxHeight: 320 });
+	let place = $state<{ left: number; top: number | null; bottom: number | null; minWidth: number; maxHeight: number }>({
+		left: 0,
+		top: 0,
+		bottom: null,
+		minWidth: 0,
+		maxHeight: 320
+	});
 
 	const withFilter = $derived(searchable ?? options.length > 12);
 	const selected = $derived(options.findIndex((o) => o.value === value));
@@ -79,7 +85,7 @@
 		if (canPopover) popup.showPopover();
 		position();
 		if (withFilter) filterInput?.focus();
-		reveal(true);
+		void reveal(true);
 	}
 
 	function hide(refocus = true) {
@@ -132,7 +138,7 @@
 	function move(to: number) {
 		if (to < 0) return;
 		active = to;
-		reveal();
+		void reveal();
 	}
 
 	/** Moves to the option the typed letters name; returns it, or -1. */
@@ -185,9 +191,9 @@
 		if (disabled) return;
 		let handled = true;
 		if (!open) {
-			if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') show();
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') void show();
 			else if (printable(e)) {
-				if (withFilter) show(e.key);
+				if (withFilter) void show(e.key);
 				else {
 					// Like a native select: typing picks the option without opening the list.
 					const i = seek(e.key, selected);
@@ -215,7 +221,7 @@
 	function onfilter() {
 		const first = edge(options, shown, false);
 		if (!shown.includes(active) || options[active]?.disabled) active = first;
-		reveal();
+		void reveal();
 	}
 
 	// Close on a press anywhere else, follow the box when the page scrolls, and close when the window

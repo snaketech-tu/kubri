@@ -244,7 +244,7 @@ function dropKeys(parent: Record<string, any> | undefined, key: string, keys: st
 	const map = parent?.[key];
 	if (!map || typeof map !== 'object') return;
 	for (const k of keys) delete map[k];
-	if (!Object.keys(map).length) delete parent![key];
+	if (!Object.keys(map).length) delete parent[key];
 }
 
 /**

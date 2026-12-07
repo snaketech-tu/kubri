@@ -112,7 +112,7 @@
 		ondrop={(e) => {
 			e.preventDefault();
 			dragging = false;
-			read(e.dataTransfer?.files[0]);
+			void read(e.dataTransfer?.files[0]);
 		}}
 	>
 		<span>{t('Drop a kubeconfig file here, or')}</span>

@@ -27,7 +27,7 @@ function source(usage: Partial<Usage> | null = null, extra: Partial<CellSource> 
 		resource: pods,
 		columns,
 		metricsKind: 'pods',
-		usage: () => (usage ? ({ namespace: 'shop', name: 'api', cpu: 0, memory: 0, ...usage } as Usage) : undefined),
+		usage: () => (usage ? ({ namespace: 'shop', name: 'api', cpu: 0, memory: 0, ...usage }) : undefined),
 		trail: () => undefined,
 		now,
 		taken: null,

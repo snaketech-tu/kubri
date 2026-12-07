@@ -44,7 +44,7 @@ export function relative(timestamp: string | null | undefined, now: number): str
 
 /** CPU in millicores, like `kubectl top`: 250m, 1.5. */
 export function cpu(millicores: number): string {
-	if (millicores >= 10_000) return `${(millicores / 1000).toFixed(1)}`;
+	if (millicores >= 10_000) return (millicores / 1000).toFixed(1);
 	return `${Math.round(millicores)}m`;
 }
 

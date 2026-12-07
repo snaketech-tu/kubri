@@ -2,6 +2,7 @@
 //! object, and whether it worked. Written as JSON lines to a file or to stdout with
 //! `KUBRI_AUDIT_LOG`, and kept in memory for the Activity panel.
 
+use kubri_core::Locked;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::SocketAddr;
@@ -131,12 +132,12 @@ impl AuditLog {
         if let Some(out) = &self.out
             && let Ok(line) = serde_json::to_string(&entry)
         {
-            let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+            let mut out = out.locked();
             if let Err(err) = writeln!(out, "{line}").and_then(|()| out.flush()) {
                 tracing::error!("cannot write the audit log: {err}");
             }
         }
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let mut recent = self.recent.locked();
         if recent.len() == KEEP {
             recent.pop_back();
         }
@@ -146,7 +147,7 @@ impl AuditLog {
     /// The changes `caller` may see, newest first: everyone's where nobody signs in by
     /// name or the caller is in a reader group, otherwise their own.
     pub fn visible_to(&self, caller: &Caller) -> Vec<Entry> {
-        let recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let recent = self.recent.locked();
         match &caller.person {
             None => recent.iter().cloned().collect(),
             Some(person) if person.groups.iter().any(|g| self.readers.contains(g)) => {

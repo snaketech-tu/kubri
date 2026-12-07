@@ -55,7 +55,7 @@ async function runAction(success: string, action: () => Promise<unknown>, undo?:
 }
 
 export async function deleteObjects(resource: ResourceInfo, targets: ObjectRef[], options: DeleteOptions) {
-	const results = await Promise.allSettled(targets.map((t) => backend.call('deleteObject', { target: t, options: options ?? null })));
+	const results = await Promise.allSettled(targets.map((t) => backend.call('deleteObject', { target: t, options })));
 	const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 	const what = targets.length === 1 ? label(targets[0]) : t('{n} {kind} objects', { n: targets.length, kind: resource.kind });
 	const failures = t('{failed} of {n} deletes failed', { failed: failed.length, n: targets.length });
@@ -178,7 +178,7 @@ export function copyLines(lines: string[], many?: (n: number) => string): Promis
 			app.toast(lines.length > 1 && many ? many(lines.length) : t('Copied {text}', { text: lines.join(' ') }));
 			return true;
 		},
-		(err) => {
+		(err: unknown) => {
 			app.toast(errorMessage(err), 'bad');
 			return false;
 		}
@@ -253,7 +253,7 @@ export async function portForward(resource: ResourceInfo, target: ObjectRef) {
 
 export async function stopPortForward(id: number) {
 	const ok = await runAction(t('Stopped the port-forward'), () => backend.call('stopPortForward', { id }));
-	app.refreshForwards();
+	void app.refreshForwards();
 	return ok;
 }
 
@@ -282,7 +282,7 @@ export function startPlugin(plugin: Plugin) {
 		app.dialog = { kind: 'plugin', plugin, run, variables: focusVariables(focus, contextInfo()) };
 		return;
 	}
-	launchPlugin(plugin, run);
+	void launchPlugin(plugin, run);
 }
 
 /** The plugin's command as it will run, for its confirmation. */
@@ -301,7 +301,7 @@ export async function launchPlugin(plugin: Plugin, run: PluginRun) {
 /** Runs a command as if typed after `:`; false if nothing matches it. */
 export function runCommand(command: string): boolean {
 	const [first] = suggest(command, app.resources, app.contexts, app.namespaces, app.paletteConfig);
-	if (first) app.run(first.action);
+	if (first) void app.run(first.action);
 	return !!first;
 }
 

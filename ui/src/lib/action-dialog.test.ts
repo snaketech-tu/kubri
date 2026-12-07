@@ -15,7 +15,7 @@ import {
 	type ActionDialogSpec,
 	type ActionFields
 } from './action-dialog';
-import type { DiffSettings, DrainReport, ObjectRef, ResourceInfo } from './api';
+import type { DiffSettings, ObjectRef, ResourceInfo } from './api';
 
 const deployments = { group: 'apps', version: 'v1', plural: 'deployments', kind: 'Deployment', namespaced: true } as ResourceInfo;
 const namespaces = { group: '', version: 'v1', plural: 'namespaces', kind: 'Namespace', namespaced: false } as ResourceInfo;
@@ -59,7 +59,7 @@ describe('confirming destructive actions', () => {
 		expect(isDangerous({ kind: 'scale', resource: deployments, target: web }, null)).toBe(false);
 		// Once a drain has run, the button only closes its report.
 		expect(isDangerous(drain, null)).toBe(true);
-		expect(isDangerous(drain, { evicted: [], failed: [], skipped: [] } as DrainReport)).toBe(false);
+		expect(isDangerous(drain, { evicted: [], failed: [], skipped: [] })).toBe(false);
 	});
 
 	it('asks for a word only where the button is not enough', () => {

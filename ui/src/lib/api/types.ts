@@ -1,7 +1,6 @@
 // Mirrors the serialized types of the kubri-core crate. Types in ./generated are written from
 // the Rust types by `cargo test` (ts-rs); move a type there instead of copying it here.
 
-import type { KindSchema } from '../schema';
 import type { Call } from './rpc';
 import type { AccessCheck } from './generated/AccessCheck';
 import type { AgentCall } from './generated/AgentCall';

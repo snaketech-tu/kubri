@@ -97,8 +97,8 @@
 			}
 		};
 		stored = null;
-		load();
-		loadHistory();
+		void load();
+		void loadHistory();
 		const stopRefresh = every(REFRESH_MS, load);
 		const stopHistory = every(60_000, loadHistory);
 		const clock = setInterval(() => (now = Date.now()), 1000);
@@ -156,7 +156,7 @@
 			const key = logKey(item);
 			if (!container || item.event.objectKind !== 'Pod' || asked.has(key)) continue;
 			asked.add(key);
-			lastLogLine({ ...item.event.object, context: app.cluster?.context }, container).then((line) => {
+			void lastLogLine({ ...item.event.object, context: app.cluster?.context }, container).then((line) => {
 				if (line) lastLines[key] = line;
 			});
 		}
@@ -211,7 +211,7 @@
 	function move(delta: number) {
 		keyboard = true;
 		cursor = Math.max(0, Math.min(tiles.length - 1, cursor + delta));
-		tick().then(() => body?.querySelector<HTMLElement>(`[data-tile="${cursor}"]`)?.focus());
+		void tick().then(() => body?.querySelector<HTMLElement>(`[data-tile="${cursor}"]`)?.focus());
 	}
 
 	/** Down or up to the nearest tile in the next row, as the tiles sit on the page. */

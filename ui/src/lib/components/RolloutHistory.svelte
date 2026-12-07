@@ -27,7 +27,7 @@
 		if (!holderResource) return;
 		let current = true;
 		let stop: () => void = () => {};
-		(async () => {
+		void (async () => {
 			try {
 				const object = await backend.call('getObject', { target: owner });
 				const uid = object.metadata.uid;

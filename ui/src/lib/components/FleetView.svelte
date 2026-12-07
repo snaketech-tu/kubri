@@ -66,7 +66,7 @@
 		if (!contextList) return;
 		// Untracked: check() reads and sets `checking`, which would start the next round as soon as
 		// one ends, asking every cluster again and again.
-		untrack(check);
+		void untrack(check);
 		const stop = every(REFRESH_MS, check);
 		const clock = setInterval(() => (now = Date.now()), 10_000);
 		return () => {
@@ -208,7 +208,7 @@
 	<AddContextsDialog
 		onclose={(names) => {
 			adding = false;
-			if (names.length) check();
+			if (names.length) void check();
 		}}
 	/>
 {/if}

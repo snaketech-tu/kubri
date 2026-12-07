@@ -96,13 +96,13 @@ export async function run(app: AppState, action: Action) {
 			app.showConfig(action.section);
 			break;
 		case 'skin':
-			app.appearance.setSkin(action.name);
+			void app.appearance.setSkin(action.name);
 			break;
 		case 'help':
 			app.helpOpen = true;
 			break;
 		case 'feedback':
-			backend.openUrl(feedbackLink(action.kind, backend.desktop)).catch((err) => app.toast(errorMessage(err), 'bad'));
+			backend.openUrl(feedbackLink(action.kind, backend.desktop)).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
 			break;
 		case 'call':
 			action.run();

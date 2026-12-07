@@ -42,10 +42,10 @@
 					team = activity;
 					teamError = null;
 				})
-				.catch((err) => {
+				.catch((err: unknown) => {
 					if (!stopped) teamError = errorMessage(err);
 				});
-		load();
+		void load();
 		const timer = setInterval(load, 10_000);
 		return () => {
 			stopped = true;

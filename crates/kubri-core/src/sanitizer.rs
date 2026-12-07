@@ -427,6 +427,10 @@ impl<'a> Index<'a> {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "longer than the limit; split it with the next change here"
+)]
 pub(crate) fn report(inventory: &Inventory) -> SanitizerReport {
     let index = Index::new(inventory);
     let uses = index.uses.as_ref();

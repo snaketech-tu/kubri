@@ -4,6 +4,7 @@
 //! autoscalers, nodes and warning events. When it starts, it compares what it lists with what
 //! it knew, so a change made while Kubri was closed shows up marked as such.
 
+use crate::Locked;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,7 +87,7 @@ impl Recorder {
                 None => {}
             }
         }
-        status.lock().unwrap_or_else(|e| e.into_inner()).skipped = skipped;
+        status.locked().skipped = skipped;
         let run = Run {
             shared: shared.clone(),
             status: status.clone(),
@@ -108,14 +109,14 @@ impl Recorder {
     }
 
     pub(crate) fn status(&self) -> RecorderStatus {
-        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.status.locked().clone()
     }
 }
 
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.task.abort();
-        let session = *self.shared.session.lock().unwrap_or_else(|e| e.into_inner());
+        let session = *self.shared.session.locked();
         if let Some(session) = session {
             let _ = self.shared.store.beat(session, now_ms());
         }
@@ -136,7 +137,7 @@ struct Run {
 
 impl Run {
     fn set_status(&self, change: impl FnOnce(&mut RecorderStatus)) {
-        change(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
+        change(&mut self.status.locked());
     }
 
     async fn run(self, kinds: Vec<ResourceInfo>, namespaces: Option<Vec<String>>) {
@@ -249,19 +250,23 @@ impl Watching {
                 if let Err(err) = self.store().beat(session, now_ms()) {
                     tracing::warn!("cannot record changes: {err}");
                 }
-                *self.run.shared.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+                *self.run.shared.session.locked() = Some(session);
             }
             Err(err) => tracing::warn!("cannot record changes: {err}"),
         }
     }
 
     /// Keeps the claim on the context and the watched span up to date, and prunes old changes.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     async fn beat(self: Arc<Self>) {
         let mut pruned = std::time::Instant::now();
         loop {
             tokio::time::sleep(BEAT).await;
             let now = now_ms();
-            let session = *self.run.shared.session.lock().unwrap_or_else(|e| e.into_inner());
+            let session = *self.run.shared.session.locked();
             if let Some(session) = session
                 && let Err(err) = self.store().beat(session, now)
             {
@@ -282,6 +287,10 @@ impl Watching {
         }
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     async fn watch(self: Arc<Self>, info: ResourceInfo, namespace: Option<String>) {
         let api_resource: ApiResource = info.api_resource();
         let api: Api<DynamicObject> = match &namespace {
@@ -529,7 +538,7 @@ impl Watching {
             .unwrap_or_else(now_ms);
         let now = now_ms();
         {
-            let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
+            let mut warnings = self.warnings.locked();
             match warnings.get(uid) {
                 Some(&(seen, recorded)) if count <= seen || now - recorded < REPEAT_WARNING_MS => {
                     warnings.insert(uid.to_owned(), (count.max(seen), recorded));

@@ -62,7 +62,7 @@
 				if (!cancelled) loaded = true;
 			}
 		};
-		load();
+		void load();
 		const stop = every(REFRESH_MS, load);
 		return () => {
 			cancelled = true;
@@ -80,7 +80,7 @@
 
 	$effect(() => {
 		void cursorId;
-		tick().then(() => scroller?.querySelector('.row.cursor')?.scrollIntoView({ block: 'nearest' }));
+		void tick().then(() => scroller?.querySelector('.row.cursor')?.scrollIntoView({ block: 'nearest' }));
 	});
 
 	function toggle(row: TreeRow) {

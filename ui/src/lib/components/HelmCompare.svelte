@@ -18,9 +18,9 @@
 
 	const changes = $derived(manifestChanges(before.manifest, after.manifest, namespace));
 	const counts = $derived(
-		changes.reduce(
+		changes.reduce<Record<ManifestChangeKind, number>>(
 			(n, c) => ({ ...n, [c.change]: n[c.change] + 1 }),
-			{ changed: 0, added: 0, removed: 0, unchanged: 0 } as Record<ManifestChangeKind, number>
+			{ changed: 0, added: 0, removed: 0, unchanged: 0 }
 		)
 	);
 	const differ = $derived(valuesDiffer(before.values, after.values));

@@ -93,7 +93,7 @@
 				}
 				if (!options.length && result.problems.length) listError = coreText(result.problems[0].message);
 			})
-			.catch((err) => {
+			.catch((err: unknown) => {
 				if (ns !== namespace) return;
 				options = [];
 				listError = errorMessage(err);
@@ -126,7 +126,7 @@
 					if (localField instanceof HTMLInputElement) localField.select();
 				});
 			})
-			.catch((err) => {
+			.catch((err: unknown) => {
 				if (target !== chosen) return;
 				ports = [];
 				error = errorMessage(err);

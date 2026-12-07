@@ -2,6 +2,7 @@
 //! flow with PKCE, a nonce and a state bound to the browser. The ID token's signature,
 //! issuer, audience, expiry and nonce are all checked before anyone is let in.
 
+use kubri_core::Locked;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -206,7 +207,7 @@ impl Oidc {
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256");
         let now = Instant::now();
-        let mut pending = self.pending.lock().unwrap();
+        let mut pending = self.pending.locked();
         pending.retain(|_, p| now.duration_since(p.started) < LOGIN_FOR);
         if pending.len() >= MAX_PENDING {
             return Err("too many sign-ins at once, try again in a few minutes".into());
@@ -247,8 +248,7 @@ impl Oidc {
     pub async fn finish(&self, code: &str, state: &str) -> Result<SignedIn, String> {
         let pending = self
             .pending
-            .lock()
-            .unwrap()
+            .locked()
             .remove(state)
             .filter(|p| p.started.elapsed() < LOGIN_FOR)
             .ok_or("this sign-in took too long or was already used, sign in again")?;
@@ -396,7 +396,7 @@ impl Oidc {
 
     /// The key `kid` names; without a key id, the only key for `alg`.
     fn key(&self, provider: &Provider, kid: Option<&str>, alg: Algorithm) -> Option<Jwk> {
-        let keys = provider.keys.lock().unwrap();
+        let keys = provider.keys.locked();
         let fits = |jwk: &&Jwk| {
             jwk.common
                 .key_algorithm
@@ -418,11 +418,11 @@ impl Oidc {
     }
 
     async fn fetch_keys(&self, provider: &Provider) -> Result<(), String> {
-        if provider.keys.lock().unwrap().1.elapsed() < KEYS_AGAIN_AFTER {
+        if provider.keys.locked().1.elapsed() < KEYS_AGAIN_AFTER {
             return Ok(());
         }
         let keys: JwkSet = self.get_json(&provider.discovery.jwks_uri).await?;
-        *provider.keys.lock().unwrap() = (keys, Instant::now());
+        *provider.keys.locked() = (keys, Instant::now());
         Ok(())
     }
 
@@ -611,11 +611,11 @@ mod tests {
         }
 
         fn behave(&self, change: impl FnOnce(&mut Behavior)) {
-            change(&mut self.behavior.lock().unwrap());
+            change(&mut self.behavior.locked());
         }
 
         fn id_token(&self, nonce: Option<&str>) -> String {
-            let behavior = self.behavior.lock().unwrap();
+            let behavior = self.behavior.locked();
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
             let n = self.issued.fetch_add(1, Ordering::Relaxed);
             let mut claims = json!({
@@ -644,7 +644,7 @@ mod tests {
     }
 
     async fn discovery(State(fake): State<Arc<Fake>>) -> Json<Value> {
-        let issuer = fake.behavior.lock().unwrap().issuer.clone();
+        let issuer = fake.behavior.locked().issuer.clone();
         Json(json!({
             "issuer": issuer.unwrap_or_else(|| fake.issuer.clone()),
             "authorization_endpoint": format!("{}/auth", fake.issuer),
@@ -673,7 +673,7 @@ mod tests {
         match form.get("grant_type").map(String::as_str) {
             Some("authorization_code") => {
                 let code = form.get("code").cloned().unwrap_or_default();
-                let Some(grant) = fake.codes.lock().unwrap().remove(&code) else {
+                let Some(grant) = fake.codes.locked().remove(&code) else {
                     return refused("invalid_grant");
                 };
                 let verifier = form.get("code_verifier").cloned().unwrap_or_default();
@@ -691,7 +691,7 @@ mod tests {
                 .into_response()
             }
             Some("refresh_token") => {
-                if fake.behavior.lock().unwrap().refuse_refresh || !form.contains_key("refresh_token") {
+                if fake.behavior.locked().refuse_refresh || !form.contains_key("refresh_token") {
                     return refused("invalid_grant");
                 }
                 let n = fake.refreshes.fetch_add(1, Ordering::Relaxed) + 2;
@@ -794,7 +794,7 @@ mod tests {
     /// The provider lets the person in and sends the browser back.
     async fn come_back(app: &Router, fake: &Fake, url: &reqwest::Url, cookie: &str) -> Response {
         let code = format!("code-{}", param(url, "state"));
-        fake.codes.lock().unwrap().insert(
+        fake.codes.locked().insert(
             code.clone(),
             Grant {
                 nonce: param(url, "nonce"),

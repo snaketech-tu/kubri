@@ -26,7 +26,7 @@ export class GuardRails {
 	checking() {
 		this.#request++;
 		this.#apply({ readOnly: true, reason: t('Kubri is still checking whether it may change this cluster'), canUnlock: false, unlockedFor: null, fixed: false });
-		this.refresh();
+		void this.refresh();
 	}
 
 	/** Asks the core for the guard; only the latest answer counts, so a slow one cannot undo an unlock. */
@@ -77,12 +77,12 @@ export class GuardRails {
 		if (!context) return;
 		const settings = this.#app.contextSettings;
 		if (settings.readOnly) {
-			this.#app.prefs.setContextSettings(context, { ...settings, readOnly: false });
+			void this.#app.prefs.setContextSettings(context, { ...settings, readOnly: false });
 		} else if (this.guard.canUnlock) {
-			if (this.guard.readOnly) this.unlock();
-			else this.lock();
+			if (this.guard.readOnly) void this.unlock();
+			else void this.lock();
 		} else {
-			this.#app.prefs.setContextSettings(context, { ...settings, readOnly: true });
+			void this.#app.prefs.setContextSettings(context, { ...settings, readOnly: true });
 		}
 	}
 }

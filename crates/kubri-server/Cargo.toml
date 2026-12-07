@@ -37,3 +37,6 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 kube.workspace = true
 http-body-util = "0.1"
+
+[lints]
+workspace = true

@@ -59,7 +59,7 @@
 
 	// Choosing a kind adds its template at once.
 	$effect(() => {
-		if (kind) untrack(insert);
+		if (kind) void untrack(insert);
 	});
 
 	/** The namespaces to pick from, with the one in use even if the cluster does not list it. */

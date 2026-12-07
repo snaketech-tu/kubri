@@ -21,11 +21,11 @@
 	// Poll fast while something runs, slowly otherwise.
 	$effect(() => {
 		const fast = running;
-		app.refreshBenchmarks();
+		void app.refreshBenchmarks();
 		const timer = setInterval(
 			() => {
 				now = Date.now();
-				app.refreshBenchmarks();
+				void app.refreshBenchmarks();
 			},
 			fast ? 500 : 3000
 		);
@@ -34,7 +34,7 @@
 
 	$effect(() => {
 		void app.benchmarkId;
-		tick().then(() => follow(list?.querySelector<HTMLElement>('.run.active'), list));
+		void tick().then(() => follow(list?.querySelector<HTMLElement>('.run.active'), list));
 	});
 
 	function move(delta: number) {
@@ -49,7 +49,7 @@
 		} catch (err) {
 			app.toast(errorMessage(err), 'bad');
 		}
-		app.refreshBenchmarks();
+		void app.refreshBenchmarks();
 	}
 
 	async function remove(run: BenchInfo) {
@@ -73,7 +73,7 @@
 		const run = selected;
 		const handled = (() => {
 			if ((ctrl && e.key.toLowerCase() === 'd') || (!ctrl && e.key === 'Delete')) {
-				if (run) (run.state === 'running' ? stop : remove)(run);
+				if (run) void (run.state === 'running' ? stop : remove)(run);
 				return true;
 			}
 			if (ctrl || e.altKey) return false;

@@ -141,7 +141,7 @@ export function yamlPathAt(text: string, offset: number): FieldPath {
 			});
 			if (!pair || !isScalar(pair.key)) break;
 			path.push(String(pair.key.value));
-			if (contains(pair.key as Node, offset)) break;
+			if (contains(pair.key, offset)) break;
 			node = pair.value as Node | null;
 		} else if (isSeq(node)) {
 			const i = node.items.findIndex((item) => contains(item as Node, offset));
@@ -174,7 +174,7 @@ export function completionPath(
 	const rest = lineEnd === -1 ? '' : text.slice(lineEnd);
 	const probe = text.slice(0, from) + `${PLACEHOLDER}: x` + rest;
 	const doc = parseDocument(probe);
-	const found = findKey(doc.contents as Node | null, []);
+	const found = findKey(doc.contents, []);
 	return found ? { ...found, from } : null;
 }
 
@@ -238,6 +238,6 @@ export function unknownFields(text: string, schema: KindSchema): SchemaProblem[]
 			node.items.forEach((item, i) => walk(item as Node, [...path, i]));
 		}
 	};
-	walk(doc.contents as Node | null, []);
+	walk(doc.contents, []);
 	return problems;
 }

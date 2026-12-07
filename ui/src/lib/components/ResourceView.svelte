@@ -82,7 +82,7 @@
 		)
 	);
 	$effect(() => {
-		if (metricsKind) return metrics.start(metricsKind, ns);
+		return metricsKind ? metrics.start(metricsKind, ns) : undefined;
 	});
 
 	// A list opened from the sidebar, a tile, the palette or Back takes the keys, so Enter opens
@@ -416,7 +416,7 @@
 		const header = columns.map((c) => c.label);
 		const lines = rows.map((r) => columns.map((c) => cellText(cells, r, c, true)));
 		const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
-		saveFile(`${resource.plural}${ns ? `-${ns}` : ''}-${stamp}.csv`, toCsv(header, lines));
+		void saveFile(`${resource.plural}${ns ? `-${ns}` : ''}-${stamp}.csv`, toCsv(header, lines));
 	}
 
 	function subject(row: Row): Subject {
@@ -559,7 +559,7 @@
 						move(rows.length);
 						return true;
 					case 'Enter':
-						enter(current);
+						void enter(current);
 						return true;
 					case 'f':
 						if (!app.details) return false;

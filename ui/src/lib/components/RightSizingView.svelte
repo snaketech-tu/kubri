@@ -26,7 +26,7 @@
 		}
 	}
 	$effect(() => {
-		load();
+		void load();
 	});
 
 	const amount = (a: SizeAdvice, value: number) =>

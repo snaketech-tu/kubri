@@ -87,7 +87,7 @@
 				loading = false;
 			}
 		};
-		untrack(load);
+		void untrack(load);
 		const timer = setInterval(() => document.hidden || load(), REFRESH_MS);
 		return () => {
 			cancelled = true;
@@ -130,14 +130,14 @@
 	}
 
 	function open(entry: HistoryEntry) {
-		app.openObject({ context: entry.context, resource: entry.resource, namespace: entry.namespace, name: entry.name }, entry.kind);
+		void app.openObject({ context: entry.context, resource: entry.resource, namespace: entry.namespace, name: entry.name }, entry.kind);
 	}
 
 	function showAll() {
 		app.showChanges({ namespace: filter.namespace });
 	}
 
-	const title = $derived(object ? `${object.name}` : t('What changed'));
+	const title = $derived(object ? object.name : t('What changed'));
 	const subtitle = $derived.by(() => {
 		const context = app.cluster?.context ?? t('this context');
 		if (object) return t('Changes to this {kind} that Kubri recorded in {context} while it was running', { kind: object.kind ?? t('object'), context });

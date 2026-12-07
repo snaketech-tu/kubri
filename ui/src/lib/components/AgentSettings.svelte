@@ -34,7 +34,7 @@
 	}
 
 	$effect(() => {
-		refresh();
+		void refresh();
 		const timer = setInterval(refresh, 5000);
 		return () => clearInterval(timer);
 	});
@@ -57,7 +57,7 @@
 	function copy(text: string, done: string) {
 		navigator.clipboard.writeText(text).then(
 			() => app.toast(done),
-			(err) => app.toast(errorMessage(err), 'bad')
+			(err: unknown) => app.toast(errorMessage(err), 'bad')
 		);
 	}
 
@@ -106,7 +106,7 @@
 					value={agents.port}
 					onchange={(e) => {
 						const port = Number(e.currentTarget.value);
-						if (port >= 1024 && port <= 65535) update({ port });
+						if (port >= 1024 && port <= 65535) void update({ port });
 						else app.toast(t('Pick a port from 1024 to 65535'), 'bad');
 					}}
 				/>

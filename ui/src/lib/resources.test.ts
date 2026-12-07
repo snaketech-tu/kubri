@@ -11,7 +11,7 @@ function deployment(containers: object[], initContainers: object[] = []): KubeOb
 		kind: 'Deployment',
 		metadata: { name: 'web', namespace: 'shop' },
 		spec: { template: { spec: { containers, initContainers } } }
-	} as unknown as KubeObject;
+	};
 }
 
 const web = deployment([

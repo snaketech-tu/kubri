@@ -17,10 +17,10 @@
 	let scroller = $state<HTMLDivElement>();
 
 	$effect(() => {
-		app.refreshForwards();
+		void app.refreshForwards();
 		const timer = setInterval(() => {
 			now = Date.now();
-			app.refreshForwards();
+			void app.refreshForwards();
 		}, 2000);
 		return () => clearInterval(timer);
 	});
@@ -34,7 +34,7 @@
 
 	$effect(() => {
 		void cursorId;
-		tick().then(() => {
+		void tick().then(() => {
 			const row = scroller?.querySelector<HTMLElement>('tr.cursor');
 			follow(row, row?.parentElement);
 		});
@@ -56,7 +56,7 @@
 	}
 
 	function open(f: PortForwardInfo) {
-		backend.openUrl(url(f)).catch((err) => app.toast(errorMessage(err), 'bad'));
+		backend.openUrl(url(f)).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
 	}
 
 	function move(delta: number) {
@@ -104,7 +104,7 @@
 	}
 
 	function copy(f: PortForwardInfo) {
-		navigator.clipboard.writeText(url(f)).then(() => app.toast(t('Copied {url}', { url: url(f) })));
+		void navigator.clipboard.writeText(url(f)).then(() => app.toast(t('Copied {url}', { url: url(f) })));
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -113,7 +113,7 @@
 		const ctrl = e.ctrlKey || e.metaKey;
 		const handled = (() => {
 			if (ctrl && e.key.toLowerCase() === 'd') {
-				if (current) stopPortForward(current.id);
+				if (current) void stopPortForward(current.id);
 				return true;
 			}
 			if (ctrl || e.altKey) return false;
@@ -127,7 +127,7 @@
 					move(-1);
 					return true;
 				case 'Delete':
-					if (current) stopPortForward(current.id);
+					if (current) void stopPortForward(current.id);
 					return true;
 				case 'Enter':
 				case 'c':
@@ -140,7 +140,7 @@
 					if (current) app.dialog = { kind: 'benchmark', forward: current };
 					return true;
 				case 's':
-					if (current) app.favorites.toggle(current);
+					if (current) void app.favorites.toggle(current);
 					return true;
 				case 'F':
 					choose();
@@ -265,7 +265,7 @@
 													if (e.key === 'Enter' || e.key === 'Escape') {
 														e.preventDefault();
 														e.stopPropagation();
-														endRename(f, e.currentTarget, e.key === 'Enter');
+														void endRename(f, e.currentTarget, e.key === 'Enter');
 													}
 												}}
 												onblur={(e) => endRename(f, e.currentTarget, true)}

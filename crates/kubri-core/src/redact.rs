@@ -100,32 +100,38 @@ fn hide_env(value: &mut Value) {
 
 /// Private keys and certificates in PEM form.
 static PEM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)")
-        .unwrap()
+    pattern(r"(?s)-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----.*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)")
 });
 /// JSON web tokens, such as service account tokens.
 static JWT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*").unwrap());
+    LazyLock::new(|| pattern(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"));
 /// Credentials after an HTTP authorization scheme.
 static SCHEME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic|token)(\s+)[A-Za-z0-9._~+/=-]{8,}").unwrap());
+    LazyLock::new(|| pattern(r"(?i)\b(bearer|basic|token)(\s+)[A-Za-z0-9._~+/=-]{8,}"));
 /// Keys with a known shape: API keys of model providers, GitHub, Slack, AWS, Google.
 static KNOWN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    pattern(
         r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35})",
     )
-    .unwrap()
 });
 /// Passwords in URLs: `scheme://user:password@host`.
 static URL_PASSWORD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:)[^\s@/]+@").unwrap());
+    LazyLock::new(|| pattern(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:)[^\s@/]+@"));
 /// `name=value`, `name: value` and `"name": "value"` where the name sounds secret.
 static ASSIGNED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    pattern(
         r#"(?i)(["']?[a-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth)[a-z0-9_.-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)"#,
     )
-    .unwrap()
 });
+
+/// A pattern written above, which the tests below run.
+#[expect(
+    clippy::unwrap_used,
+    reason = "the patterns are fixed and every one is tested"
+)]
+fn pattern(regex: &str) -> Regex {
+    Regex::new(regex).unwrap()
+}
 
 /// Hides what looks like a secret in free text, such as log lines or YAML.
 pub fn text(input: &str) -> String {

@@ -75,7 +75,7 @@ fn read(shell: &str, command: &str, timeout: Duration) -> Result<HashMap<String,
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stdout = child.stdout.take().ok_or("the shell has no output")?;
     let reader = std::thread::spawn(move || {
         let mut output = String::new();
         let _ = stdout.read_to_string(&mut output);

@@ -76,7 +76,7 @@
 		// Also after signing in again, when a message from before may still be up.
 		app.error = null;
 		if (!isTauri()) untrack(() => app.readAddress(location.hash));
-		app.load();
+		void app.load();
 	});
 
 	// In the browser, the address follows the view, so a reload opens it again.
@@ -185,11 +185,11 @@
 
 	// Port-forwards and benchmarks outlive context switches; keep the sidebar counts current.
 	$effect(() => {
-		app.refreshForwards();
-		app.refreshBenchmarks();
+		void app.refreshForwards();
+		void app.refreshBenchmarks();
 		const timer = setInterval(() => {
-			app.refreshForwards();
-			app.refreshBenchmarks();
+			void app.refreshForwards();
+			void app.refreshBenchmarks();
 		}, 5000);
 		return () => clearInterval(timer);
 	});
@@ -255,7 +255,7 @@
 
 
 	function signOut() {
-		if (!drafts.block(() => session.signOut())) session.signOut();
+		if (!drafts.block(() => session.signOut())) void session.signOut();
 	}
 
 	// A menu belongs to the view it opened in: going elsewhere, also with Back, closes it.

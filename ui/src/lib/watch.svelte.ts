@@ -152,7 +152,7 @@ export class LiveMetrics {
 				if (!stopped) this.answered = true;
 			}
 		};
-		poll();
+		void poll();
 		const stop = every(METRICS_INTERVAL, poll);
 		return () => {
 			stopped = true;

@@ -260,6 +260,10 @@ fn kinds_for<'a>(session: &'a Session, request: &SearchRequest) -> Vec<&'a Resou
 
 impl Kubri {
     /// Objects whose name, labels and fields match, over kinds and contexts.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "longer than the limit; split it with the next change here"
+    )]
     pub async fn search(&self, request: &SearchRequest) -> Result<SearchResult> {
         let name = Arc::new(NameTest::new(&request.text)?);
         let fields = Arc::new(

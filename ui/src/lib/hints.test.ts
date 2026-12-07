@@ -29,7 +29,7 @@ function state(extra: Partial<HintState> = {}): HintState {
 		pluginView: { kind: 'resource', resource: deployments },
 		layout: { maximized: false },
 		...extra
-	} as HintState;
+	};
 }
 const keys = (hints: [string, string][]) => hints.map(([key]) => key);
 

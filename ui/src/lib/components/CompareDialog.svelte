@@ -43,7 +43,7 @@
 		try {
 			const [a, b] = await Promise.all([
 				backend.call('getObjectElsewhere', { target: left }),
-				backend.call('getObjectElsewhere', { target: right }).catch((err) => {
+				backend.call('getObjectElsewhere', { target: right }).catch((err: unknown) => {
 					throw new Error(`${label(context, right.namespace, right.name)}: ${errorMessage(err)}`);
 				})
 			]);
@@ -57,7 +57,7 @@
 	}
 
 	$effect(() => {
-		untrack(() => compare());
+		void untrack(() => compare());
 	});
 </script>
 

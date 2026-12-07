@@ -22,7 +22,7 @@
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
 		box?.showModal();
-		refresh();
+		void refresh();
 		return () => previous?.focus();
 	});
 
@@ -42,7 +42,7 @@
 	async function done(list: Pick<ContextList, 'contexts'>) {
 		app.contexts = list.contexts;
 		await refresh();
-		if (!app.cluster && !app.connecting && list.contexts.length) app.load();
+		if (!app.cluster && !app.connecting && list.contexts.length) void app.load();
 	}
 
 	async function load(paths: string[]) {
@@ -161,7 +161,7 @@
 				class="load"
 				onsubmit={(e) => {
 					e.preventDefault();
-					load([path]);
+					void load([path]);
 				}}
 			>
 				<input bind:value={path} placeholder={t('~/.kube/lab.yaml')} aria-label={t('Path of a kubeconfig file')} spellcheck="false" disabled={busy} />
@@ -184,7 +184,7 @@
 		onclose={(names) => {
 			copying = false;
 			if (direct) app.kubeconfigFilesOpen = false;
-			if (names.length) done({ contexts: app.contexts });
+			if (names.length) void done({ contexts: app.contexts });
 		}}
 	/>
 {/if}

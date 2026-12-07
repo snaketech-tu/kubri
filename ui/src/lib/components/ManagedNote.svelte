@@ -13,7 +13,7 @@
 		const t = target;
 		let stale = false;
 		manager = null;
-		managerOf(t).then((m) => !stale && (manager = m));
+		void managerOf(t).then((m) => !stale && (manager = m));
 		return () => (stale = true);
 	});
 

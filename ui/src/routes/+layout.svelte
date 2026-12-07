@@ -16,7 +16,7 @@
 	let { children }: LayoutProps = $props();
 
 	$effect(() => {
-		session.check();
+		void session.check();
 	});
 	$effect(() => {
 		document.documentElement.lang = language;
@@ -26,7 +26,7 @@
 		if (!isTauri()) return;
 		let disposed = false;
 		let unlisten: (() => void) | undefined;
-		import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
+		void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
 			const win = getCurrentWindow();
 			const stop = await win.onCloseRequested((event) => {
 				if (drafts.block(() => win.destroy())) event.preventDefault();
@@ -48,7 +48,7 @@
 		const href = externalHref(link?.getAttribute('href'), location.origin);
 		if (!href) return;
 		e.preventDefault();
-		backend.openUrl(href).catch((err) => app.toast(errorMessage(err), 'bad'));
+		backend.openUrl(href).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
 	}
 
 	// The browser can only ask its own question before leaving; it cannot wait for a save.
