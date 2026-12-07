@@ -42,8 +42,8 @@
 		const right: ObjectRef = { ...d.target, context, namespace: d.target.namespace === null ? null : namespace.trim(), name: name.trim() };
 		try {
 			const [a, b] = await Promise.all([
-				backend.getObjectElsewhere(left),
-				backend.getObjectElsewhere(right).catch((err) => {
+				backend.call('getObjectElsewhere', { target: left }),
+				backend.call('getObjectElsewhere', { target: right }).catch((err) => {
 					throw new Error(`${label(context, right.namespace, right.name)}: ${errorMessage(err)}`);
 				})
 			]);

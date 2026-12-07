@@ -169,7 +169,7 @@
 		// Read so that changing the limit asks again.
 		void [app.contextSettings.namespaces, app.contextSettings.namespaceSelector];
 		const context = app.cluster.context;
-		backend.readableNamespaces().then(
+		backend.call('readableNamespaces').then(
 			(names) => {
 				if (app.cluster?.context === context && (limited || !namespaces.rows.length)) app.namespaces = names;
 			},

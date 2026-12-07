@@ -130,7 +130,7 @@ export class LiveMetrics {
 			if (polling) return;
 			polling = true;
 			try {
-				const list = await backend.metrics(kind, namespace);
+				const list = await backend.call('metrics', { kind, namespace });
 				if (stopped) return;
 				this.usage = new Map(list.map((u) => [`${u.namespace ?? ''}/${u.name}`, u]));
 				// Rows that are gone drop their trend.

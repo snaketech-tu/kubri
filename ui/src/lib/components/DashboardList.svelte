@@ -19,7 +19,7 @@
 		let cancelled = false;
 		found = null;
 		error = null;
-		backend.dashboards(current).then(
+		backend.call('dashboards', { target: current }).then(
 			(d) => !cancelled && (found = d),
 			(err) => !cancelled && (error = errorMessage(err))
 		);

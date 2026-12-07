@@ -29,7 +29,7 @@
 		const id = ++request;
 		loading = true;
 		try {
-			const next = await backend.charts(target, { seconds });
+			const next = await backend.call('charts', { target, range: { seconds } });
 			if (id !== request) return;
 			charts = next;
 			error = null;

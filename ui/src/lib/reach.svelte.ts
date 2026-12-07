@@ -75,7 +75,7 @@ class Reach {
 		stale.forEach((name) => this.#checking.add(name));
 		await eachLimited(stale, AT_ONCE, async (name) => {
 			try {
-				this.record(name, await backend.fleetCluster(name));
+				this.record(name, await backend.call('fleetCluster', { context: name }));
 			} catch (err) {
 				this.failed(name, errorMessage(err));
 			} finally {

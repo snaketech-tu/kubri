@@ -55,7 +55,7 @@ async function runAction(success: string, action: () => Promise<unknown>, undo?:
 }
 
 export async function deleteObjects(resource: ResourceInfo, targets: ObjectRef[], options: DeleteOptions) {
-	const results = await Promise.allSettled(targets.map((t) => backend.deleteObject(t, options)));
+	const results = await Promise.allSettled(targets.map((t) => backend.call('deleteObject', { target: t, options: options ?? null })));
 	const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 	const what = targets.length === 1 ? label(targets[0]) : t('{n} {kind} objects', { n: targets.length, kind: resource.kind });
 	const failures = t('{failed} of {n} deletes failed', { failed: failed.length, n: targets.length });
@@ -68,22 +68,22 @@ export async function deleteObjects(resource: ResourceInfo, targets: ObjectRef[]
 export async function scale(target: ObjectRef, replicas: number) {
 	// What it was, for the undo.
 	const before = await backend
-		.getObject(target)
+		.call('getObject', { target })
 		.then((o) => (o.spec as { replicas?: number } | undefined)?.replicas)
 		.catch(() => undefined);
 	return runAction(
 		t('Scaled {name} to {n}', { name: label(target), n: replicas }),
-		() => backend.scale(target, replicas),
-		typeof before === 'number' ? () => backend.scale(target, before) : undefined
+		() => backend.call('scale', { target, replicas }),
+		typeof before === 'number' ? () => backend.call('scale', { target, replicas: before }) : undefined
 	);
 }
 
 export function restart(target: ObjectRef) {
-	return runAction(t('Restarting {name}', { name: label(target) }), () => backend.restart(target));
+	return runAction(t('Restarting {name}', { name: label(target) }), () => backend.call('restart', { target }));
 }
 
 export function save(target: ObjectRef, value: KubeObject) {
-	return runAction(t('Saved {name}', { name: label(target) }), () => backend.replaceObject(target, value));
+	return runAction(t('Saved {name}', { name: label(target) }), () => backend.call('replaceObject', { target, value }));
 }
 
 /** Merge-patches labels and annotations; keys set to null are removed. */
@@ -93,22 +93,22 @@ export function patchMetadata(
 	annotations: Record<string, string | null>
 ) {
 	return runAction(t('Updated {name}', { name: label(target) }), () =>
-		backend.patchObject(target, { metadata: { labels, annotations } })
+		backend.call('patchObject', { target, patch: { metadata: { labels, annotations } } })
 	);
 }
 
 export function cordon(node: string, cordoned: boolean) {
 	return runAction(
 		cordoned ? t('Cordoned {name}', { name: node }) : t('Uncordoned {name}', { name: node }),
-		() => backend.cordon(node, cordoned),
-		() => backend.cordon(node, !cordoned)
+		() => backend.call('cordon', { name: node, cordoned }),
+		() => backend.call('cordon', { name: node, cordoned: !cordoned })
 	);
 }
 
 /** Runs a CronJob now, like k9s `t`. */
 export async function triggerCronJob(target: ObjectRef) {
 	try {
-		const job = await backend.triggerCronJob(target);
+		const job = await backend.call('triggerCronJob', { target });
 		app.toast(t('Started Job {name}', { name: job }));
 		return true;
 	} catch (err) {
@@ -120,8 +120,8 @@ export async function triggerCronJob(target: ObjectRef) {
 export function suspendCronJob(target: ObjectRef, suspend: boolean) {
 	return runAction(
 		suspend ? t('Suspended {name}', { name: label(target) }) : t('Resumed {name}', { name: label(target) }),
-		() => backend.suspendCronJob(target, suspend),
-		() => backend.suspendCronJob(target, !suspend)
+		() => backend.call('suspendCronJob', { target, suspend }),
+		() => backend.call('suspendCronJob', { target, suspend: !suspend })
 	);
 }
 
@@ -139,16 +139,16 @@ const gitopsDone = (action: GitOpsAction, name: string) =>
 
 /** A Flux or Argo CD action, as their CLIs run it. */
 export function runGitOps(target: ObjectRef, action: GitOpsAction) {
-	return runAction(gitopsDone(action, label(target)), () => backend.gitops(target, action));
+	return runAction(gitopsDone(action, label(target)), () => backend.call('gitops', { target, action }));
 }
 
 export function renewCertificate(target: ObjectRef) {
-	return runAction(t('Asked cert-manager to renew {name}', { name: label(target) }), () => backend.renewCertificate(target));
+	return runAction(t('Asked cert-manager to renew {name}', { name: label(target) }), () => backend.call('renewCertificate', { target }));
 }
 
 export function setImages(target: ObjectRef, images: ContainerImage[]) {
 	return runAction(plural(images.length, 'Set the image of {name}', 'Set the images of {name}', { name: label(target) }), () =>
-		backend.setImages(target, images)
+		backend.call('setImages', { target, images })
 	);
 }
 
@@ -158,7 +158,7 @@ export function setImages(target: ObjectRef, images: ContainerImage[]) {
  */
 export async function rollback(target: ObjectRef) {
 	try {
-		const owner = await backend.rollback(target);
+		const owner = await backend.call('rollback', { target });
 		app.toast(t('Rolled {owner} back to {name}', { owner, name: target.name }));
 		return true;
 	} catch (err) {
@@ -218,7 +218,7 @@ export async function saveFile(name: string, text: string) {
 /** Starts a port-forward, and with `keep` also keeps it as a favorite of its context, named `name`. */
 export async function startPortForward(request: PortForwardRequest, keep = false, name = '') {
 	try {
-		const f = await backend.startPortForward(request);
+		const f = await backend.call('startPortForward', request);
 		app.toast(t('Forwarding {local} to {pod}', { local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
 		await app.refreshForwards();
 		if (keep && !app.favorites.of(f)) await app.favorites.toggle(f, name);
@@ -236,7 +236,7 @@ export async function startPortForward(request: PortForwardRequest, keep = false
 export async function portForward(resource: ResourceInfo, target: ObjectRef) {
 	let object: KubeObject | null = null;
 	try {
-		object = await backend.getObject(target);
+		object = await backend.call('getObject', { target });
 	} catch {
 		// The dialog loads it again and says what is wrong.
 	}
@@ -252,7 +252,7 @@ export async function portForward(resource: ResourceInfo, target: ObjectRef) {
 }
 
 export async function stopPortForward(id: number) {
-	const ok = await runAction(t('Stopped the port-forward'), () => backend.stopPortForward(id));
+	const ok = await runAction(t('Stopped the port-forward'), () => backend.call('stopPortForward', { id }));
 	app.refreshForwards();
 	return ok;
 }
@@ -295,7 +295,7 @@ export async function launchPlugin(plugin: Plugin, run: PluginRun) {
 		app.pluginTerminal = { plugin, run };
 		return true;
 	}
-	return await runAction(t('Started {name}', { name: plugin.description || plugin.name }), () => backend.runPlugin(run));
+	return await runAction(t('Started {name}', { name: plugin.description || plugin.name }), () => backend.call('runPlugin', run));
 }
 
 /** Runs a command as if typed after `:`; false if nothing matches it. */
@@ -339,7 +339,7 @@ export async function workloadOf(target: ObjectRef, pod: KubeObject): Promise<Ob
 		const next: ObjectRef = { ...target, resource, name: owner.name };
 		if (owner.kind !== 'ReplicaSet' && owner.kind !== 'Job') return next;
 		try {
-			return await step(next, await backend.getObject(next));
+			return await step(next, await backend.call('getObject', { target: next }));
 		} catch {
 			return next;
 		}
@@ -357,7 +357,7 @@ export async function setImageOf(target: ObjectRef, pod: KubeObject) {
 /** Opens Raise memory limit… on the workload that owns the pod. */
 export async function raiseMemoryOf(target: ObjectRef, container: string) {
 	try {
-		const fix = await backend.memoryFix(target, container);
+		const fix = await backend.call('memoryFix', { target, container });
 		const resource = fix.workload && findResource(app.resources, fix.workload.resource);
 		if (!fix.workload || !resource) {
 			app.toast(t('Nothing owns this pod that Kubri can change; raise the limit where the pod is defined'), 'bad');
@@ -379,7 +379,7 @@ const SIZED = ['deployments', 'statefulsets', 'daemonsets'];
 export async function resourcesOf(target: ObjectRef, pod?: KubeObject | null, extra: Pick<Extract<Dialog, { kind: 'resources' }>, 'fill' | 'note'> = {}) {
 	try {
 		let at = target;
-		if (!target.resource.group && target.resource.plural === 'pods') at = await workloadOf(target, pod ?? (await backend.getObject(target)));
+		if (!target.resource.group && target.resource.plural === 'pods') at = await workloadOf(target, pod ?? (await backend.call('getObject', { target })));
 		const resource = findResource(app.resources, at.resource);
 		if (!resource || at.resource.group !== 'apps' || !SIZED.includes(at.resource.plural)) {
 			app.toast(t('Nothing owns this pod that Kubri can change; set the requests where the pod is defined'), 'bad');

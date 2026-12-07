@@ -69,7 +69,7 @@
 		if (!via) return;
 		let stale = false;
 		backend
-			.getObject({ context: app.cluster?.context, resource: { group: 'apps', version: 'v1', plural: 'replicasets' }, namespace, name: via })
+			.call('getObject', { target: { context: app.cluster?.context, resource: { group: 'apps', version: 'v1', plural: 'replicasets' }, namespace, name: via } })
 			.then((rs) => {
 				const top = (rs.metadata.ownerReferences ?? []).find((o: any) => o.controller);
 				if (!stale && top) workload = { kind: top.kind, name: top.name, apiVersion: top.apiVersion, via };

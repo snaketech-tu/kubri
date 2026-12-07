@@ -25,7 +25,7 @@ export async function autoscalerFor(
 ): Promise<Autoscaler | null> {
 	if (!autoscalers || !SCALABLE.includes(kind)) return null;
 	try {
-		const found = await backend.search({
+		const found = await backend.call('search', {
 			text: '',
 			kinds: [autoscalers],
 			allKinds: false,
@@ -36,7 +36,7 @@ export async function autoscalerFor(
 			limit: 100
 		});
 		for (const hit of found.hits) {
-			const hpa = await backend.getObject(hit.object);
+			const hpa = await backend.call('getObject', { target: hit.object });
 			const match = autoscalerOf(hpa, { kind, name: target.name });
 			if (match) return match;
 		}

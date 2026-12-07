@@ -32,7 +32,7 @@
 
 	async function refresh() {
 		try {
-			files = await backend.kubeconfigFiles();
+			files = await backend.call('kubeconfigFiles');
 		} catch (err) {
 			error = errorMessage(err);
 		}

@@ -16,7 +16,7 @@
 		usage = null;
 		const load = async () => {
 			try {
-				const list = await backend.metrics('pods', namespace ?? null);
+				const list = await backend.call('metrics', { kind: 'pods', namespace: namespace ?? null });
 				if (stopped) return;
 				usage = list.find((u) => u.name === name) ?? null;
 			} catch {

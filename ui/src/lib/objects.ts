@@ -91,7 +91,7 @@ export async function drill(resource: ResourceInfo, target: ObjectRef): Promise<
 	}
 	if (!isPods(resource) && canDrill(resource)) {
 		try {
-			const found = await backend.drill(target);
+			const found = await backend.call('drill', { target });
 			if (found) {
 				app.drill(found, target);
 				return true;
@@ -132,7 +132,7 @@ async function showReplicaSets(target: ObjectRef) {
 	const replicasets = findResource(app.resources, { group: 'apps', version: 'v1', plural: 'replicasets' });
 	if (!replicasets) return;
 	try {
-		const uid = (await backend.getObject(target)).metadata.uid;
+		const uid = (await backend.call('getObject', { target })).metadata.uid;
 		if (!uid) return;
 		app.open(replicasets, target.namespace ?? undefined, '', {
 			title: t('ReplicaSets of Deployment {name}', { name: target.name }),
@@ -422,7 +422,7 @@ export function openObjectMenu(
 /** Opens the Create page with a copy of the object, for another namespace or context. */
 async function cloneTo(target: ObjectRef) {
 	try {
-		creating.clone(await backend.getObject(target), null);
+		creating.clone(await backend.call('getObject', { target }), null);
 		app.showCreate();
 	} catch (err) {
 		app.toast(errorMessage(err), 'bad');

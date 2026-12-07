@@ -70,7 +70,7 @@
 	$effect(() => {
 		if (dialog.kind !== 'gitops' || dialog.action !== 'autoSync') return;
 		const target = dialog.target;
-		backend.getObject(target).then(
+		backend.call('getObject', { target }).then(
 			(app) => {
 				const automated = (app.spec as { syncPolicy?: { automated?: Record<string, unknown> | null } } | undefined)?.syncPolicy?.automated;
 				const on = !!automated && automated.enabled !== false;
@@ -167,7 +167,7 @@
 		if (dialog.kind === 'resources') {
 			const { target, fill } = dialog;
 			backend
-				.getObject(target)
+				.call('getObject', { target })
 				.then((obj) => {
 					const rows = rowsOf(obj);
 					const field = applyFill(rows, fill);
@@ -180,7 +180,7 @@
 					});
 				})
 				.catch((err) => (error = errorMessage(err)));
-			backend.capacity(target).then(
+			backend.call('capacity', { target }).then(
 				(found) => (capacity = found),
 				(err) => (capacityError = errorMessage(err))
 			);
@@ -192,7 +192,7 @@
 			// The first one's count, to start from.
 			loadingReplicas = true;
 			backend
-				.getObject(dialog.targets[0])
+				.call('getObject', { target: dialog.targets[0] })
 				.then((obj) => (replicas = typeof obj.spec?.replicas === 'number' ? obj.spec.replicas : 1))
 				.catch(() => (replicas = 1))
 				.finally(() => {
@@ -210,7 +210,7 @@
 		) {
 			if (dialog.kind === 'scale') loadingReplicas = true;
 			backend
-				.getObject(dialog.target)
+				.call('getObject', { target: dialog.target })
 				.then((obj) => {
 					if (dialog.kind === 'scale') {
 						replicas = typeof obj.spec?.replicas === 'number' ? obj.spec.replicas : 1;
@@ -278,7 +278,7 @@
 		try {
 			// First the dry run, where the settings ask for one; Apply then runs it for real.
 			if (change && 'target' in dialog && JSON.stringify(change) !== previewed) {
-				preview = await backend.preview(dialog.target, change);
+				preview = await backend.call('preview', { target: dialog.target, change });
 				previewed = JSON.stringify(change);
 				return;
 			}
@@ -308,7 +308,7 @@
 					}
 					const results = await Promise.allSettled(
 						many.targets.map((t) =>
-							many.kind === 'scaleMany' ? backend.scale({ ...t, context }, count!) : backend.restart({ ...t, context })
+							many.kind === 'scaleMany' ? backend.call('scale', { target: { ...t, context }, replicas: count! }) : backend.call('restart', { target: { ...t, context } })
 						)
 					);
 					const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -343,18 +343,18 @@
 					break;
 				case 'benchmark': {
 					if (!benchmark) break;
-					const run = await backend.startBenchmark(benchmark.request());
+					const run = await backend.call('startBenchmark', benchmark.request());
 					app.showBenchmarks(run.id);
 					ok = true;
 					break;
 				}
 				case 'helmRollback':
-					helmOutput(await backend.helmRollback(dialog.release.namespace, dialog.release.name, dialog.revision));
+					helmOutput(await backend.call('helmRollback', { namespace: dialog.release.namespace, name: dialog.release.name, revision: dialog.revision }));
 					dialog.done();
 					ok = true;
 					break;
 				case 'helmUninstall':
-					helmOutput(await backend.helmUninstall(dialog.release.namespace, dialog.release.name));
+					helmOutput(await backend.call('helmUninstall', { namespace: dialog.release.namespace, name: dialog.release.name }));
 					dialog.done();
 					ok = true;
 					break;
@@ -387,13 +387,13 @@
 				case 'resources': {
 					if (sizeProblems.length) throw new Error(sizeProblems[0].text);
 					if (!sizeChanges.length) throw new Error(t('Nothing changes'));
-					await backend.setResources(dialog.target, sizeChanges);
+					await backend.call('setResources', { target: dialog.target, containers: sizeChanges });
 					app.toast(t('Set the requests and limits of {name}; new pods start with them', { name: dialog.target.name }));
 					ok = true;
 					break;
 				}
 				case 'memory':
-					await backend.setMemoryLimit(dialog.target, dialog.fix.container, memory.trim());
+					await backend.call('setMemoryLimit', { target: dialog.target, container: dialog.fix.container, memory: memory.trim() });
 					app.toast(
 						t('Set the memory limit of {container} in {name} to {memory}; new pods start with it', {
 							container: dialog.fix.container,
@@ -415,12 +415,12 @@
 						ok = true;
 						break;
 					}
-					report = await backend.drain(dialog.target.name, {
+					report = await backend.call('drain', { name: dialog.target.name, options: {
 						ignoreDaemonsets,
 						deleteEmptydirData,
 						force: forceDrain,
 						gracePeriodSeconds: gracePeriod
-					});
+					} });
 					if (report.failed.length === 0) {
 						app.toast(plural(report.evicted.length, 'Drained {name}: {n} pod evicted', 'Drained {name}: {n} pods evicted', { name: dialog.target.name }));
 					}
@@ -633,7 +633,7 @@
 				strong={{ name: targetName(dialog.release) }}
 			/>
 		</p>
-		{#await Promise.all([backend.helmRelease(dialog.release.namespace, dialog.release.name), backend.helmRelease(dialog.release.namespace, dialog.release.name, dialog.revision)])}
+		{#await Promise.all([backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: null }), backend.call('helmRelease', { namespace: dialog.release.namespace, name: dialog.release.name, revision: dialog.revision ?? null })])}
 			<p class="muted">{t('Comparing the revisions…')}</p>
 		{:then [now, then]}
 			<div class="rollback-diff">

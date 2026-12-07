@@ -44,11 +44,11 @@
 		let cancelled = false;
 		error = null;
 		meError = null;
-		backend.rbac(ns).then(
+		backend.call('rbac', { namespace: ns }).then(
 			(r) => !cancelled && (rbac = r),
 			(err) => !cancelled && (error = errorMessage(err))
 		);
-		backend.permissions(ns).then(
+		backend.call('permissions', { namespace: ns }).then(
 			(p) => !cancelled && (me = p),
 			(err) => !cancelled && (meError = errorMessage(err))
 		);

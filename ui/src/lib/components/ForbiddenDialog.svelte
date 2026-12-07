@@ -24,7 +24,7 @@
 	});
 
 	$effect(() => {
-		backend.whoAmI().then(
+		backend.call('whoAmI').then(
 			(who) => (identity = who),
 			() => (identity = null)
 		);

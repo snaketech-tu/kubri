@@ -38,7 +38,7 @@ class Creating {
 			this.set(toYaml([builtIn]));
 			return;
 		}
-		const schema = await backend.schema(resource).catch(() => null);
+		const schema = await backend.call('schema', { resource }).catch(() => null);
 		this.set(toYaml([skeleton(resource, schema, params)]));
 	}
 }

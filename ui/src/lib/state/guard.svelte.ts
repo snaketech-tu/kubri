@@ -19,7 +19,7 @@ export class GuardRails {
 	}
 
 	async refresh() {
-		await this.#ask(() => backend.guard(), true);
+		await this.#ask(() => backend.call('guard'), true);
 	}
 
 	/** Read-only until the core answers for a context just connected to; an older answer no longer counts. */
@@ -55,12 +55,12 @@ export class GuardRails {
 	/** Unlocks a locked context for 15 minutes. */
 	async unlock() {
 		if (drafts.block(() => this.unlock())) return;
-		if (await this.#ask(() => backend.unlock())) this.#app.toast(t('Unlocked for 15 minutes'));
+		if (await this.#ask(() => backend.call('unlock'))) this.#app.toast(t('Unlocked for 15 minutes'));
 	}
 
 	async lock() {
 		if (drafts.block(() => this.lock())) return;
-		await this.#ask(() => backend.lock());
+		await this.#ask(() => backend.call('lock'));
 	}
 
 	/** Says why an action that changes the cluster did nothing, and how to allow it where that is possible. */
