@@ -2,6 +2,7 @@
 // the Rust types by `cargo test` (ts-rs); move a type there instead of copying it here.
 
 import type { KindSchema } from '../schema';
+import type { Call } from './rpc';
 import type { AccessCheck } from './generated/AccessCheck';
 import type { AgentCall } from './generated/AgentCall';
 import type { AgentConnection } from './generated/AgentConnection';
@@ -372,54 +373,19 @@ export interface UpdateCheck extends LatestRelease {
 export type UpdateProgress = { type: 'download'; done: number; total: number | null } | { type: 'install' };
 
 export interface Backend {
-	contexts(): Promise<ContextList>;
-	reloadContexts(): Promise<ContextList>;
-	/** The contexts of a kubeconfig the user picked, and why any cannot be added. */
-	inspectKubeconfig(text: string): Promise<NewContext[]>;
-	/** Adds contexts from a kubeconfig to Kubri's own list; the user's files stay as they are. */
-	addContexts(text: string, names: string[]): Promise<ContextList>;
-	/** Removes a context added in Kubri. */
-	removeContext(name: string): Promise<ContextList>;
-	/** Every kubeconfig file Kubri reads: your own, then the ones chosen in Kubri. */
-	kubeconfigFiles(): Promise<KubeconfigFile[]>;
+	/** Runs a call of the core's call table (`crates/kubri-core/src/call.rs`) by its name. */
+	call: Call;
 	/** Asks for kubeconfig files in the system's file dialog; null where there is none (the browser). */
 	chooseKubeconfigFiles(): Promise<string[] | null>;
 	/** Reads these kubeconfig files where they are from now on. Desktop only. */
 	addKubeconfigFiles(paths: string[]): Promise<ContextList>;
 	/** Stops reading a file chosen in Kubri. Desktop only. */
 	removeKubeconfigFile(path: string): Promise<ContextList>;
-	switchContext(name: string): Promise<ClusterInfo>;
-	/** Stops waiting for a switch under way; the current connection stays. */
-	cancelSwitch(): Promise<void>;
 	/** Saves a namespace, or the whole cluster for null, to a snapshot file. Returns where the
 	 * desktop app saved it; the browser downloads it and returns null. */
 	takeSnapshot(namespace: string | null): Promise<string | null>;
 	/** Opens a snapshot file in place of a cluster, read-only. */
 	openSnapshot(file: File): Promise<ClusterInfo>;
-	/** Leaves the open snapshot for no context, when there is none to go back to. */
-	closeSnapshot(): Promise<void>;
-	resources(): Promise<ResourceInfo[]>;
-	/** Runs discovery again, after a switch to a kept connection. */
-	refreshResources(): Promise<ResourceInfo[]>;
-	/** Whether each check is allowed; null where the API server cannot say. */
-	access(checks: AccessCheck[], fresh?: boolean): Promise<(boolean | null)[]>;
-	whoAmI(): Promise<Identity | null>;
-	/** All namespaces, or those the kubeconfig and settings name where listing them is not allowed. */
-	readableNamespaces(): Promise<string[]>;
-	settings(): Promise<SettingsReply>;
-	setContextSettings(name: string, settings: ContextSettings): Promise<Settings>;
-	setDiffSettings(settings: DiffSettings): Promise<Settings>;
-	setHistorySettings(settings: HistorySettings): Promise<Settings>;
-	setConnectionSettings(settings: ConnectionSettings): Promise<Settings>;
-	setTerminalSettings(settings: TerminalSettings): Promise<Settings>;
-	setLabelTemplates(templates: LabelTemplate[]): Promise<Settings>;
-	/** What changed, newest first, with the times Kubri was watching. */
-	history(query: HistoryQuery): Promise<HistoryPage>;
-	/** One change with the object before and after it. */
-	historyDetail(id: number): Promise<HistoryDetail>;
-	/** How lists show a kind, by `group/Kind`; the defaults forget it. */
-	setColumnSettings(kind: string, columns: ColumnSettings): Promise<Settings>;
-	setAgentSettings(settings: AgentSettings): Promise<Settings>;
 	agentConnection(): Promise<AgentConnection>;
 	/** Makes a new token; agents with the old one are refused. */
 	newAgentToken(): Promise<AgentConnection>;
@@ -427,9 +393,6 @@ export interface Backend {
 	agentRequests(): Promise<AgentRequest[]>;
 	answerAgent(id: number, allow: boolean): Promise<boolean>;
 	agentCalls(): Promise<AgentCall[]>;
-	setExplainSettings(settings: ExplainSettings): Promise<Settings>;
-	/** Whether Explain can use Claude Code and Codex here, and where they are. */
-	explainClis(): Promise<ExplainClis>;
 	/** Whether an API key of the provider is stored; the key itself never comes back. */
 	explainKey(provider: ExplainProvider): Promise<{ hasKey: boolean }>;
 	/** Stores the provider's key, or removes it with null. Each provider keeps its own. */
@@ -438,10 +401,6 @@ export interface Backend {
 	explainPrompt(subject: ExplainSubject): Promise<ExplainPrompt>;
 	/** Sends the prompt's text to the model in the settings. */
 	explain(text: string): Promise<ExplainAnswer>;
-	guard(): Promise<Guard>;
-	/** Unlocks a locked context for 15 minutes. */
-	unlock(): Promise<Guard>;
-	lock(): Promise<Guard>;
 	/** Starts a live table and returns a function that stops it. */
 	watchTable(
 		resource: ResourceRef,
@@ -449,146 +408,21 @@ export interface Backend {
 		scope: TableScope | null,
 		onEvent: (event: TableEvent) => void
 	): () => void;
-	getObject(target: ObjectRef): Promise<KubeObject>;
-	/** The object in its own context, also one Kubri is not connected to, for Compare. */
-	getObjectElsewhere(target: ObjectRef): Promise<KubeObject>;
-	replaceObject(target: ObjectRef, value: KubeObject): Promise<KubeObject>;
-	/** Runs a change as a dry run, to show what it would do. */
-	preview(target: ObjectRef, change: Change): Promise<Preview>;
-	/** The OpenAPI schema of a resource's kind, or null where the server publishes none. */
-	schema(resource: ResourceRef): Promise<KindSchema | null>;
-	/** JSON merge patch. */
-	patchObject(target: ObjectRef, patch: unknown): Promise<KubeObject>;
-	deleteObject(target: ObjectRef, options?: DeleteOptions): Promise<void>;
-	scale(target: ObjectRef, replicas: number): Promise<void>;
-	restart(target: ObjectRef): Promise<void>;
-	/** Starts a debug container and says where to connect to it. */
-	debug(request: DebugRequest): Promise<DebugSession>;
-	/** A higher memory limit for a container of a pod, on the workload that owns it. */
-	memoryFix(target: ObjectRef, container: string): Promise<MemoryFix>;
-	setMemoryLimit(target: ObjectRef, container: string, memory: string): Promise<void>;
-	/** Why each node would refuse a pending pod. */
-	scheduling(target: ObjectRef): Promise<NodeFit[]>;
-	/** Which pods a Service picks. */
-	serviceCheck(target: ObjectRef): Promise<ServiceCheck>;
-	/** Applies objects in dependency order, or with `dryRun` shows what would change. */
-	apply(request: ApplyRequest): Promise<ApplyItem[]>;
-	/** Reads YAML from an http(s) address. */
-	fetchManifest(url: string): Promise<string>;
-	/** Where Enter leads from an object; null when it has nowhere to go but its details. */
-	drill(target: ObjectRef): Promise<Drill | null>;
-	/** What uses a ConfigMap, Secret, PVC, ServiceAccount or PriorityClass, like k9s `u`. */
-	usedBy(target: ObjectRef): Promise<Reference[]>;
-	/** Runs a CronJob now; returns the Job's name. */
-	triggerCronJob(target: ObjectRef): Promise<string>;
-	suspendCronJob(target: ObjectRef, suspend: boolean): Promise<void>;
-	/** A Flux or Argo CD action, as their CLIs run it. */
-	gitops(target: ObjectRef, action: GitOpsAction): Promise<void>;
-	/** Asks cert-manager to issue a Certificate again now, like `cmctl renew`. */
-	renewCertificate(target: ObjectRef): Promise<void>;
-	/** Objects by name, labels and fields, over kinds and contexts. */
-	search(request: SearchRequest): Promise<SearchResult>;
-	/** Replaces the searches kept in the sidebar. */
-	setSavedSearches(searches: SavedSearch[]): Promise<Settings>;
-	/** How a context is doing, without connecting to it. */
-	fleetCluster(context: string): Promise<FleetCluster>;
-	/** Containers whose requests or limits are far from what they use. */
-	rightSizing(namespace: string | null): Promise<RightSizing>;
-	/** Sets one container's requests and limits in a workload's pod template. */
-	/** Sets requests and limits of containers in a workload's pod template, in one patch; null removes one. */
-	setResources(target: ObjectRef, containers: ContainerResources[]): Promise<void>;
-	/** The room a workload has on its nodes and in its namespace's quotas. */
-	capacity(target: ObjectRef): Promise<Capacity>;
-	/** The Flux or Argo CD object that manages an object, if any. */
-	managedBy(target: ObjectRef): Promise<Manager | null>;
-	/** The views for custom resource kinds, read again from their files. */
-	views(): Promise<ViewSet>;
-	/** The health and sections the kind's view gives `object`; null without a view. */
-	renderView(resource: ResourceRef, object: unknown): Promise<RenderedView | null>;
-	setImages(target: ObjectRef, images: ContainerImage[]): Promise<void>;
-	/** Rolls a ReplicaSet's Deployment, or a ControllerRevision's StatefulSet or DaemonSet, back to it; returns what it rolled back, like `Deployment web`. */
-	rollback(target: ObjectRef): Promise<string>;
-	events(namespace: string | null, uid: string): Promise<EventInfo[]>;
-	metrics(kind: MetricsKind, namespace: string | null): Promise<Usage[]>;
 	/** Streams logs of a pod, workload or Service and returns a function that stops it. */
 	streamLogs(target: ObjectRef, options: LogOptions, onEvent: (event: LogEvent) => void): () => void;
 	/** Opens a shell or attaches to a container. */
 	openTerminal(target: ObjectRef, options: TerminalOptions, onEvent: (event: TerminalEvent) => void): TerminalSession;
-	portForwards(): Promise<PortForwardInfo[]>;
-	startPortForward(request: PortForwardRequest): Promise<PortForwardInfo>;
-	/** Starts the connected context's favorite forwards that are not running. */
-	startFavoriteForwards(): Promise<FavoriteStart[]>;
-	stopPortForward(id: number): Promise<void>;
-	/** Which of the local ports something already listens on, at the address or 127.0.0.1. */
-	portsInUse(address: string | null, ports: number[]): Promise<number[]>;
-	/** Newest first, with live progress while running. */
-	benchmarks(): Promise<BenchInfo[]>;
-	startBenchmark(request: BenchRequest): Promise<BenchInfo>;
-	stopBenchmark(id: number): Promise<void>;
-	removeBenchmark(id: number): Promise<void>;
-	cordon(node: string, cordoned: boolean): Promise<void>;
-	drain(node: string, options: DrainOptions): Promise<DrainReport>;
-	/** The cluster overview; null covers all namespaces. */
-	pulse(namespace: string | null): Promise<Pulse>;
-	/** The tools the cluster runs; `fresh` looks again and asks each whether it answers. */
-	integrations(fresh: boolean): Promise<Integrations>;
-	/** Charts of a pod, workload, node or namespace from Prometheus. */
-	charts(target: ObjectRef, range: ChartRange): Promise<Charts>;
-	/** CPU and memory of a namespace, or the cluster, from Prometheus. */
-	usageHistory(namespace: string | null, seconds: number): Promise<Charts>;
-	/** Grafana dashboards that show an object, its logs in Explore first. */
-	dashboards(target: ObjectRef): Promise<Dashboards>;
-	/** An object's logs in Grafana's Explore: a pod's, a workload's, a Service's, or its namespace's. */
-	grafanaLogs(target: ObjectRef): Promise<DashboardLink>;
-	/** Where the browser reaches a tool; a port-forward for one on a Service. */
-	integrationUrl(id: IntegrationId): Promise<string>;
-	/** Log history from Loki. */
-	lokiLogs(request: LokiRequest): Promise<LokiLogs>;
-	/** The XRay trees of every object of `resource`. */
-	xray(resource: ResourceRef, namespace: string | null): Promise<XrayNode[]>;
-	/** The objects of a namespace, or all, as a graph, with the request paths of its Ingresses. */
-	graph(namespace: string | null): Promise<Graph>;
-	/** Checks the objects of a namespace, or of the whole cluster, like Popeye. */
-	sanitize(namespace: string | null): Promise<SanitizerReport>;
-	rbac(namespace: string | null): Promise<Rbac>;
-	/** The current user's rules; null uses the context's namespace. */
-	permissions(namespace: string | null): Promise<Permissions>;
-	helmReleases(namespace: string | null): Promise<HelmRelease[]>;
-	/** The latest revision unless `revision` is given. */
-	helmRelease(namespace: string, name: string, revision?: number): Promise<HelmReleaseDetails>;
-	helmHistory(namespace: string, name: string): Promise<HelmRelease[]>;
-	/** The installed helm command's version; rollback and uninstall need it. */
-	helmVersion(): Promise<string | null>;
-	/** Asks GitHub for the latest release of Kubri, at most every few hours. */
-	latestRelease(): Promise<LatestRelease>;
 	/** The latest release, and in the desktop app whether it can install it. */
 	checkUpdate(): Promise<UpdateCheck>;
 	/** Installs the update `checkUpdate` found and starts Kubri again. Only in the desktop app. */
 	installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
-	helmRollback(namespace: string, name: string, revision: number): Promise<string>;
-	helmUninstall(namespace: string, name: string): Promise<string>;
-	/** Installs or upgrades a release with helm; with `dryRun`, renders it against the cluster only. */
-	helmChange(change: HelmChange): Promise<HelmOutcome>;
-	/** A chart's default values as YAML. */
-	helmChartValues(chart: HelmChartRef): Promise<string>;
-	/** Charts on Artifact Hub. */
-	helmSearch(query: string): Promise<HubChart[]>;
-	k9sConfig(): Promise<K9sConfig>;
-	/** A skin file as JSON. */
-	k9sSkin(name: string): Promise<unknown>;
-	/** Starts a background plugin. */
-	runPlugin(run: PluginRun): Promise<void>;
 	/** Runs a plugin in a terminal. */
 	openPlugin(run: PluginRun, onEvent: (event: TerminalEvent) => void): TerminalSession;
-	/** The tools that can make a cluster on this computer, and whether Kubri may run them. */
-	localClusters(): Promise<LocalClusters>;
 	/** Makes a cluster on this computer, showing the tool's progress like a terminal. */
 	createLocalCluster(
 		request: { tool: LocalClusterTool; cols: number; rows: number },
 		onEvent: (event: TerminalEvent) => void
 	): TerminalSession;
-	/** Whether a local terminal can be opened for the connected context. */
-	localTerminalInfo(): Promise<LocalTerminalInfo>;
 	/** Opens a shell on this computer, or on the server in the web app. */
 	openLocalTerminal(options: LocalTerminalOptions, onEvent: (event: TerminalEvent) => void): TerminalSession;
 	/** The desktop app, where port-forwards and plugins run on this computer. */

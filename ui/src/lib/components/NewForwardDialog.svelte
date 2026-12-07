@@ -82,7 +82,7 @@
 		options = null;
 		listError = null;
 		backend
-			.search({ text: '', kinds: listed.map(refOf), allKinds: false, namespace: ns, labels: '', fields: [], contexts: [], limit: 2000 })
+			.call('search', { text: '', kinds: listed.map(refOf), allKinds: false, namespace: ns, labels: '', fields: [], contexts: [], limit: 2000 })
 			.then((result) => {
 				if (ns !== namespace) return;
 				options = targetOptions(result.hits, kinds);
@@ -113,7 +113,7 @@
 		if (!chosen) return;
 		if (from) seed = undefined;
 		backend
-			.getObject(chosen)
+			.call('getObject', { target: chosen })
 			.then((obj) => {
 				if (target !== chosen) return;
 				ports = forwardablePorts(obj);

@@ -93,7 +93,7 @@ export class FavoriteForwards {
 	async startAll() {
 		let results: FavoriteStart[];
 		try {
-			results = await backend.startFavoriteForwards();
+			results = await backend.call('startFavoriteForwards');
 		} catch {
 			return;
 		}
@@ -134,10 +134,10 @@ export class FavoriteForwards {
 			await app.refreshForwards();
 			running = this.running(favorite);
 			if (running) {
-				await backend.stopPortForward(running.id);
+				await backend.call('stopPortForward', { id: running.id });
 				app.toast(t('Stopped {name}', { name: favoriteLabel(favorite) }));
 			} else {
-				const f = await backend.startPortForward({
+				const f = await backend.call('startPortForward', {
 					target: { ...favorite.target, context },
 					remotePort: favorite.remotePort,
 					localPort: favorite.localPort,
@@ -199,8 +199,8 @@ export class FavoriteForwards {
 		const saved = this.here.find((f) => favoriteKey(f) === favoriteKey(edited)) ?? edited;
 		this.switching = [...this.switching, saved];
 		try {
-			await backend.stopPortForward(running.id);
-			const f = await backend.startPortForward({
+			await backend.call('stopPortForward', { id: running.id });
+			const f = await backend.call('startPortForward', {
 				target: { ...edited.target, context },
 				remotePort: edited.remotePort,
 				localPort: edited.localPort,
@@ -286,14 +286,14 @@ export class FavoriteForwards {
 			try {
 				const running = this.running(favorite);
 				if (on) {
-					await backend.startPortForward({
+					await backend.call('startPortForward', {
 						target: { ...favorite.target, context },
 						remotePort: favorite.remotePort,
 						localPort: favorite.localPort,
 						address: favorite.address || null
 					});
 				} else if (running) {
-					await backend.stopPortForward(running.id);
+					await backend.call('stopPortForward', { id: running.id });
 				}
 				done++;
 			} catch (err) {

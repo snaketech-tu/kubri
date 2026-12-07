@@ -60,12 +60,12 @@
 
 	async function load() {
 		try {
-			const obj = await backend.getObject(details.target);
+			const obj = await backend.call('getObject', { target: details.target });
 			object = obj;
 			error = null;
 			now = app.now();
 			if (obj.metadata.uid) {
-				events = await backend.events(details.target.namespace, obj.metadata.uid).catch(() => events);
+				events = await backend.call('events', { namespace: details.target.namespace, uid: obj.metadata.uid }).catch(() => events);
 			}
 		} catch (err) {
 			error = errorMessage(err);
@@ -91,7 +91,7 @@
 		if (!hasUsers(details.resource) || details.tab !== 'describe') return;
 		let current = true;
 		backend
-			.usedBy(target)
+			.call('usedBy', { target })
 			.then((refs) => current && (usedBy = refs))
 			.catch((err) => current && (usedBy = { error: errorMessage(err) }));
 		return () => {
@@ -221,7 +221,7 @@
 		if (details.tab !== 'yaml') return;
 		const resource = details.resource;
 		const key = JSON.stringify([app.cluster?.context, resource.group, resource.version, resource.plural]);
-		if (!schemas.has(key)) schemas.set(key, backend.schema(resource).catch(() => null));
+		if (!schemas.has(key)) schemas.set(key, backend.call('schema', { resource }).catch(() => null));
 		let current = true;
 		schema = null;
 		schemas.get(key)?.then((found) => current && (schema = found));
@@ -250,7 +250,7 @@
 	async function watchServer() {
 		if (details.tab !== 'yaml' || saving) return;
 		try {
-			latest = await backend.getObject(details.target);
+			latest = await backend.call('getObject', { target: details.target });
 		} catch {
 			// The save will tell.
 		}
@@ -338,7 +338,7 @@
 			saving = true;
 			saveError = null;
 			try {
-				review = { text, preview: await backend.preview(details.target, { type: 'replace', value }) };
+				review = { text, preview: await backend.call('preview', { target: details.target, change: { type: 'replace', value } }) };
 			} catch (err) {
 				saveError = t('The API server would refuse this: {error}', { error: errorMessage(err) });
 			} finally {

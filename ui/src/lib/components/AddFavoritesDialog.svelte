@@ -92,7 +92,7 @@
 		const found = new Map<string, KubeObject | string>();
 		await fewAtATime(targets, async (target) => {
 			try {
-				found.set(objectKey(target), await backend.getObject({ ...target, context }));
+				found.set(objectKey(target), await backend.call('getObject', { target: { ...target, context } }));
 			} catch (err) {
 				found.set(objectKey(target), errorMessage(err));
 			}
@@ -131,7 +131,7 @@
 		error = null;
 		try {
 			const ns = namespace;
-			const result = await backend.search({ text: '', kinds: [services], allKinds: false, namespace: ns, labels: labels.trim(), fields: [], contexts: [], limit: 2000 });
+			const result = await backend.call('search', { text: '', kinds: [services], allKinds: false, namespace: ns, labels: labels.trim(), fields: [], contexts: [], limit: 2000 });
 			if (ns !== namespace) return;
 			if (!result.hits.length) {
 				busy = null;
@@ -268,7 +268,7 @@
 				inUse.set(address, known);
 				let taken: number[] = [];
 				try {
-					taken = await backend.portsInUse(address || null, list);
+					taken = await backend.call('portsInUse', { address: address || null, ports: list });
 				} catch {
 					// Not knowing is no reason to stop: the port is checked again when it starts.
 				}

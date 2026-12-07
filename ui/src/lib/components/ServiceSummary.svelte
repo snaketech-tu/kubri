@@ -14,7 +14,7 @@
 		void object.metadata?.resourceVersion;
 		const ref = target;
 		let stale = false;
-		backend.serviceCheck(ref).then(
+		backend.call('serviceCheck', { target: ref }).then(
 			(c) => !stale && (check = c),
 			() => !stale && (check = null)
 		);

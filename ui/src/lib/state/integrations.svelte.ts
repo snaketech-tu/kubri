@@ -15,7 +15,7 @@ export class ClusterIntegrations {
 	async load(fresh: boolean) {
 		const context = this.#app.cluster?.context;
 		try {
-			const found = await backend.integrations(fresh);
+			const found = await backend.call('integrations', { fresh });
 			if (this.#app.cluster?.context === context) this.found = found;
 		} catch {
 			// Without them, Kubri works as before.

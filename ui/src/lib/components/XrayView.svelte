@@ -49,7 +49,7 @@
 			if (loading) return;
 			loading = true;
 			try {
-				const next = await backend.xray(ref, ns);
+				const next = await backend.call('xray', { resource: ref, namespace: ns });
 				if (cancelled) return;
 				for (const id of initialExpanded(next)) if (!known.has(id)) expanded.add(id);
 				for (const id of allIds(next)) known.add(id);

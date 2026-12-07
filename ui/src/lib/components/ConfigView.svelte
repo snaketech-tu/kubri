@@ -51,7 +51,7 @@
 			if (requested.has(name)) continue;
 			requested.add(name);
 			backend
-				.k9sSkin(name)
+				.call('k9sSkin', { name })
 				.then((skin) => (previews[name] = skinTheme(skin, resolveColor)))
 				.catch(() => {});
 		}

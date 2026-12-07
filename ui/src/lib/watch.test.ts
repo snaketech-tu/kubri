@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TableEvent, Row } from './api/types';
-const mock = vi.hoisted(() => ({ watchTable: vi.fn(), metrics: vi.fn() }));
+const mock = vi.hoisted(() => ({ watchTable: vi.fn(), call: vi.fn() }));
 vi.mock('./api', () => ({ backend: mock }));
 import { LiveMetrics, LiveTable } from './watch.svelte';
 const resource = { group: '', version: 'v1', plural: 'pods' };
@@ -74,7 +74,7 @@ describe('live resource state', () => {
 	});
 	it('retains the last successful metrics and recovers from temporary failures', async () => {
 		vi.useFakeTimers();
-		mock.metrics
+		mock.call
 			.mockResolvedValueOnce([{ namespace: 'shop', name: 'pod', cpu: 0, memory: 0 }])
 			.mockRejectedValueOnce(new Error('Unavailable'))
 			.mockResolvedValueOnce([]);
@@ -95,7 +95,7 @@ describe('live resource state', () => {
 	it('says when metrics-server answered first, also with an error', async () => {
 		vi.useFakeTimers();
 		let fail!: (err: Error) => void;
-		mock.metrics.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+		mock.call.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
 		const metrics = new LiveMetrics();
 		const stop = metrics.start('pods', 'shop');
 		await vi.advanceTimersByTimeAsync(1);

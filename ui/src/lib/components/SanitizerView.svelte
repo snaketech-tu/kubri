@@ -62,7 +62,7 @@
 		scanning = true;
 		error = null;
 		try {
-			const next = await backend.sanitize(namespace);
+			const next = await backend.call('sanitize', { namespace });
 			const at = Date.now();
 			scans.set(key, { report: next, at });
 			if (key === scanKey) show(next, at);

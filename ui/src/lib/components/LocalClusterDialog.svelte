@@ -29,7 +29,7 @@
 	});
 
 	$effect(() => {
-		backend.localClusters().then(
+		backend.call('localClusters').then(
 			(found) => {
 				info = found;
 				tool = found.tools.find((t) => t.found)?.tool ?? null;

@@ -86,7 +86,7 @@ export class Preferences {
 
 	async load() {
 		try {
-			const reply = await backend.settings();
+			const reply = await backend.call('settings');
 			this.settings = reply.settings;
 			this.error = reply.error;
 			if (!reply.error) await this.#migrateLegacy();
@@ -106,7 +106,7 @@ export class Preferences {
 		const found = legacyContextSettings(keys, stored, this.settings.contexts);
 		for (const [name, settings] of Object.entries(found)) {
 			try {
-				this.settings = await backend.setContextSettings(name, settings);
+				this.settings = await backend.call('setContextSettings', { name, settings });
 			} catch {
 				return;
 			}
@@ -127,50 +127,50 @@ export class Preferences {
 
 	/** Saves the settings of a context; the connected one's guard follows. */
 	async setContextSettings(context: string, settings: ContextSettings): Promise<boolean> {
-		const saved = await this.#save(() => backend.setContextSettings(context, settings));
+		const saved = await this.#save(() => backend.call('setContextSettings', { name: context, settings }));
 		if (saved && context === this.#app.cluster?.context) await this.#app.rails.refresh();
 		return saved;
 	}
 
 	/** Replaces the label templates for logs. */
 	setLabelTemplates(templates: Settings['labelTemplates']): Promise<boolean> {
-		return this.#save(() => backend.setLabelTemplates(templates));
+		return this.#save(() => backend.call('setLabelTemplates', { templates }));
 	}
 
 	/** Replaces the searches kept in the sidebar. */
 	setSavedSearches(searches: SavedSearch[]): Promise<boolean> {
-		return this.#save(() => backend.setSavedSearches(searches));
+		return this.#save(() => backend.call('setSavedSearches', { searches }));
 	}
 
 	/** Saves how lists show a kind. */
 	setColumnSettings(kind: string, columns: ColumnSettings): Promise<boolean> {
-		return this.#save(() => backend.setColumnSettings(kind, columns));
+		return this.#save(() => backend.call('setColumnSettings', { kind, columns }));
 	}
 
 	setDiffSettings(diff: Settings['diff']): Promise<boolean> {
-		return this.#save(() => backend.setDiffSettings(diff));
+		return this.#save(() => backend.call('setDiffSettings', { settings: diff }));
 	}
 
 	/** How many contexts stay connected; the switcher's marks follow. */
 	async setConnectionSettings(connections: Settings['connections']): Promise<boolean> {
-		const saved = await this.#save(() => backend.setConnectionSettings(connections));
+		const saved = await this.#save(() => backend.call('setConnectionSettings', { settings: connections }));
 		if (saved) this.#app.refreshWarm();
 		return saved;
 	}
 
 	setTerminalSettings(terminal: Settings['terminal']): Promise<boolean> {
-		return this.#save(() => backend.setTerminalSettings(terminal));
+		return this.#save(() => backend.call('setTerminalSettings', { settings: terminal }));
 	}
 
 	setHistorySettings(history: Settings['history']): Promise<boolean> {
-		return this.#save(() => backend.setHistorySettings(history));
+		return this.#save(() => backend.call('setHistorySettings', { settings: history }));
 	}
 
 	setAgentSettings(agents: Settings['agents']): Promise<boolean> {
-		return this.#save(() => backend.setAgentSettings(agents));
+		return this.#save(() => backend.call('setAgentSettings', { settings: agents }));
 	}
 
 	setExplainSettings(explain: Settings['explain']): Promise<boolean> {
-		return this.#save(() => backend.setExplainSettings(explain));
+		return this.#save(() => backend.call('setExplainSettings', { settings: explain }));
 	}
 }

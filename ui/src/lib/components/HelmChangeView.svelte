@@ -87,7 +87,7 @@
 		searching = true;
 		error = null;
 		try {
-			found = await backend.helmSearch(query.trim());
+			found = await backend.call('helmSearch', { query: query.trim() });
 		} catch (err) {
 			error = t('Artifact Hub could not be searched: {error}', { error: errorMessage(err) });
 			found = null;
@@ -114,7 +114,7 @@
 		busy = t('Reading the chart…');
 		error = null;
 		try {
-			const text = await backend.helmChartValues(ref);
+			const text = await backend.call('helmChartValues', ref);
 			values = text.endsWith('\n') ? text : `${text}\n`;
 			valuesVersion++;
 		} catch (err) {
@@ -139,7 +139,7 @@
 		}
 		busy = install ? t('Rendering the chart…') : t('Rendering the upgrade…');
 		try {
-			const outcome = await backend.helmChange(change(true, read.text));
+			const outcome = await backend.call('helmChange', change(true, read.text));
 			review = { outcome, values: read.parsed, key: inputs(read.text) };
 		} catch (err) {
 			error = errorMessage(err);
@@ -160,7 +160,7 @@
 		busy = install ? t('Installing…') : t('Upgrading…');
 		error = null;
 		try {
-			const outcome = await backend.helmChange(change(false, text));
+			const outcome = await backend.call('helmChange', change(false, text));
 			app.toast(
 				install
 					? t('Installed {name}, revision {revision}', { name: outcome.name, revision: outcome.revision })

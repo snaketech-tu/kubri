@@ -11,6 +11,7 @@ import {
 	type ClusterInfo,
 	type BenchInfo,
 	type ContextInfo,
+	type ContextList,
 	type Drill,
 	type ExplainSubject,
 	type K9sConfig,
@@ -345,9 +346,9 @@ export class AppState {
 		this.releases.check(true);
 		try {
 			await this.prefs.load();
-			let list: Awaited<ReturnType<typeof backend.contexts>>;
+			let list: ContextList;
 			try {
-				list = await backend.contexts();
+				list = await backend.call('contexts');
 			} catch (err) {
 				// The core's own words: errorMessage would translate them.
 				const message = err instanceof Error ? err.message : String(err);
@@ -383,7 +384,7 @@ export class AppState {
 	/** Reads the kubeconfig again. `quiet` keeps the old list on errors, for refreshes nobody asked for. */
 	async reloadContexts(quiet = false) {
 		try {
-			const list = await backend.reloadContexts();
+			const list = await backend.call('reloadContexts');
 			this.contexts = list.contexts;
 			if (this.contexts.length) this.kubeconfigProblem = null;
 			this.warm = list.warm ?? [];
@@ -472,7 +473,7 @@ export class AppState {
 		this.connectFailure = null;
 		try {
 			await this.#cancelling;
-			const cluster = await backend.switchContext(name);
+			const cluster = await backend.call('switchContext', { name });
 			if (attempt !== this.#connectAttempt) return;
 			reach.connected(name, cluster.server);
 			await this.connected(cluster);
@@ -494,7 +495,7 @@ export class AppState {
 		if (name === null || !this.contexts.some((c) => c.name === name)) return;
 		this.#connectAttempt++;
 		this.connecting = null;
-		const cancelling = backend.cancelSwitch().catch(() => {});
+		const cancelling = backend.call('cancelSwitch').catch(() => {});
 		this.#cancelling = cancelling;
 		void cancelling.then(() => {
 			if (this.#cancelling === cancelling) this.#cancelling = null;
@@ -842,7 +843,7 @@ export class AppState {
 
 	async refreshBenchmarks() {
 		try {
-			this.benchmarks = await backend.benchmarks();
+			this.benchmarks = await backend.call('benchmarks');
 		} catch {
 			// Keep the last list; the next refresh tries again.
 		}
@@ -858,7 +859,7 @@ export class AppState {
 	async loadK9s() {
 		const context = this.cluster?.context;
 		try {
-			const config = await backend.k9sConfig();
+			const config = await backend.call('k9sConfig');
 			if (this.cluster?.context !== context) return;
 			this.k9s = config;
 			// The k9s files can turn read-only on or off.
@@ -886,7 +887,7 @@ export class AppState {
 
 	async refreshForwards() {
 		try {
-			this.forwards = await backend.portForwards();
+			this.forwards = await backend.call('portForwards');
 		} catch {
 			// Keep the last list; the next refresh tries again.
 		}
@@ -916,7 +917,7 @@ export class AppState {
 	/** Asks which contexts the core keeps connected, after a switch changed them. */
 	async refreshWarm() {
 		try {
-			this.warm = (await backend.contexts()).warm ?? [];
+			this.warm = (await backend.call('contexts')).warm ?? [];
 		} catch {
 			// The switcher only shows fewer marks.
 		}
@@ -926,7 +927,7 @@ export class AppState {
 	private askLocalTerminal() {
 		if (this.#localTerminalAsked || backend.desktop) return;
 		this.#localTerminalAsked = true;
-		backend.localTerminalInfo().then(
+		backend.call('localTerminalInfo').then(
 			(info) => (this.localTerminal = info.enabled),
 			() => (this.#localTerminalAsked = false)
 		);
@@ -956,7 +957,7 @@ export class AppState {
 		this.details = null;
 		this.resources = [];
 		this.cluster = null;
-		const resources = await backend.resources();
+		const resources = await backend.call('resources');
 		const previous = this.selected;
 		this.cluster = cluster;
 		this.k9s = null;
@@ -1002,7 +1003,7 @@ export class AppState {
 	 */
 	private async refreshResources(context: string) {
 		try {
-			const fresh = await backend.refreshResources();
+			const fresh = await backend.call('refreshResources');
 			if (this.cluster?.context !== context) return;
 			const same = fresh.length === this.resources.length && fresh.every((r, i) => sameResource(r, this.resources[i]) && r.kind === this.resources[i].kind);
 			if (same) return;

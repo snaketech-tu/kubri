@@ -181,7 +181,7 @@ export function managerOf(target: ObjectRef): Promise<Manager | null> {
 	const key = `${target.context ?? ''}/${target.resource.group}/${target.resource.plural}/${target.namespace ?? ''}/${target.name}`;
 	const known = managers.get(key);
 	if (known && Date.now() - known.at < 30_000) return known.found;
-	const found = backend.managedBy(target).catch(() => null);
+	const found = backend.call('managedBy', { target }).catch(() => null);
 	managers.set(key, { at: Date.now(), found });
 	return found;
 }

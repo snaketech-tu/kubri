@@ -68,7 +68,7 @@ export class Appearance {
 		let error = null;
 		if (name) {
 			try {
-				theme = skinTheme(await backend.k9sSkin(name), resolveColor);
+				theme = skinTheme(await backend.call('k9sSkin', { name }), resolveColor);
 				if (!theme) error = t('The skin {name} sets no colors Kubri can use.', { name });
 			} catch (err) {
 				error = t('Could not load the skin {name}: {error}', { name, error: errorMessage(err) });

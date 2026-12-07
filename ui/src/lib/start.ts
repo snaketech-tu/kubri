@@ -14,7 +14,7 @@ function demoUrl(base: string): URL {
 /** Reads the kubeconfig files again and starts over, as when Kubri found none it could use. */
 export async function retryKubeconfig() {
 	// Reading again is what finds a file made since; load() then shows its contexts, or why not.
-	await backend.reloadContexts().catch(() => {});
+	await backend.call('reloadContexts').catch(() => {});
 	await app.load();
 }
 
@@ -35,7 +35,7 @@ export async function openDemo() {
 /** Leaves a snapshot, like the demo, when the kubeconfig has no context to go to: the start page shows again. */
 export async function closeSnapshot() {
 	try {
-		await backend.closeSnapshot();
+		await backend.call('closeSnapshot');
 	} catch (err) {
 		app.error = errorMessage(err);
 		return;

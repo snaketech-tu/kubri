@@ -97,7 +97,7 @@ class Access {
 		const keys = checks.map(keyOf);
 		for (const key of keys) this.#asking.add(key);
 		try {
-			const answers = await backend.access(checks, fresh);
+			const answers = await backend.call('access', { checks, fresh });
 			if (context !== this.#context) return;
 			keys.forEach((key, i) => this.#answers.set(key, answers[i] ?? null));
 		} catch {

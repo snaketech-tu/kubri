@@ -41,7 +41,7 @@
 		chosen = [];
 		if (!text.trim()) return;
 		try {
-			const contexts = await backend.inspectKubeconfig(text);
+			const contexts = await backend.call('inspectKubeconfig', { text });
 			if (mine !== reading) return;
 			found = contexts;
 			chosen = found.filter((c) => !c.problem).map((c) => c.name);
@@ -73,7 +73,7 @@
 		busy = true;
 		error = null;
 		try {
-			const list = await backend.addContexts(text, chosen);
+			const list = await backend.call('addContexts', { text, names: chosen });
 			app.contexts = list.contexts;
 			app.toast(chosen.length === 1 ? t('Added {name}', { name: chosen[0] }) : t('Added {n} contexts', { n: chosen.length }));
 			onclose(chosen);

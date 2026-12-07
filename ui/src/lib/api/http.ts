@@ -1,6 +1,6 @@
 import { session } from '../session.svelte';
 import type { Request } from './generated/Request';
-import { callBackend, caller } from './rpc';
+import { caller } from './rpc';
 import type { Backend, TerminalEvent, TerminalSession } from './types';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -87,7 +87,7 @@ const send = (call: Request) => request('POST', '/call', call);
 
 /** Talks to kubri-server over HTTP and WebSockets. */
 export const httpBackend: Backend = {
-	...callBackend(send),
+	call: caller(send),
 	chooseKubeconfigFiles: async () => null,
 	addKubeconfigFiles: () => Promise.reject(new Error('In the browser, add contexts from a file instead')),
 	removeKubeconfigFile: () => Promise.reject(new Error('Only the desktop app chooses kubeconfig files')),
