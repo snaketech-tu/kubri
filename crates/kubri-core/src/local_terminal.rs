@@ -353,7 +353,10 @@ impl Kubri {
 
     /// Why a local terminal cannot be opened for the connected context now, if it cannot.
     pub(crate) async fn local_terminal_refusal(&self) -> Option<String> {
-        if self.act_as.is_some() {
+        if self.device().is_some() {
+            return Some(crate::device::NO_LOCAL_TERMINAL.into());
+        }
+        if self.act_as().is_some() {
             return Some(team::NO_LOCAL_TERMINAL.into());
         }
         if !self.local_terminal.load(Ordering::Relaxed) {

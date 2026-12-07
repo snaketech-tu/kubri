@@ -13,6 +13,7 @@ mod certmanager;
 mod chosen;
 mod context;
 mod debug;
+mod device;
 pub mod diagnose;
 mod discovery;
 mod error;
@@ -93,10 +94,11 @@ pub use apply::{ApplyItem, ApplyOutcome, ApplyRequest, fetch_manifest};
 pub use bench::{
     BenchInfo, BenchRequest, BenchResults, BenchState, Bucket, ErrorCount, Percentile, StatusCount,
 };
-pub use call::{Request, Responses, SettingsReply};
+pub use call::{Call, Request, Responses, SettingsReply};
 pub use capacity::{Amounts, Capacity, NodeRoom, QuotaRoom};
 pub use context::{ContextInfo, write_in_cluster_kubeconfig};
 pub use debug::{DebugRequest, DebugSession, DebugSettings};
+pub use device::{Device, DeviceAccess, DeviceContexts, DeviceRights, Effect};
 pub use error::{Error, Result};
 pub use explain::{ExplainAnswer, ExplainPrompt, ExplainSettings, ExplainSubject, Provider};
 pub use explain_cli::{ExplainCli, ExplainClis};
@@ -226,8 +228,9 @@ pub struct Kubri {
     local_terminal: AtomicBool,
     recorder: std::sync::Mutex<Option<recorder::Recorder>>,
     history: std::sync::OnceLock<std::result::Result<Arc<history::Store>, String>>,
-    /// The person this Kubri acts for, on a server shared by a team.
-    act_as: Option<team::ActAs>,
+    /// Whom this Kubri acts for, when not for its own user at this computer: a person on a
+    /// server shared by a team, or a remote device.
+    remote: Option<device::Remote>,
 }
 
 /// The settings and where they are kept.
@@ -333,7 +336,7 @@ impl Kubri {
             local_terminal: AtomicBool::new(false),
             recorder: Default::default(),
             history: Default::default(),
-            act_as: None,
+            remote: None,
         }
     }
 

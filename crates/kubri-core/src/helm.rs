@@ -976,6 +976,9 @@ impl Kubri {
     /// Installs or upgrades a release, on the connected context. A dry run renders it against
     /// the cluster without changing anything, so it is allowed when Kubri may not change it.
     pub async fn helm_change(&self, change: &HelmChange) -> Result<HelmOutcome> {
+        if self.device().is_some() && change.chart.is_some() {
+            return Err(Error::Unsupported(crate::device::NO_NEW_CHART.into()));
+        }
         if !change.dry_run {
             self.ensure_writable_in(Some(&change.namespace)).await?;
         }

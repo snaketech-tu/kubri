@@ -8,7 +8,7 @@ use std::time::Duration;
 use kube::Api;
 use serde::Serialize;
 
-use crate::{Error, Kubri, PRODUCTION_NAMESPACE, Result};
+use crate::{Error, Kubri, Result};
 
 /// How long unlocking a locked context lasts.
 pub const UNLOCK_FOR: Duration = Duration::from_secs(15 * 60);
@@ -82,6 +82,9 @@ impl Kubri {
                 reason: Some("this context is set read-only in Kubri".into()),
                 ..Default::default()
             };
+        }
+        if let Some(guard) = self.device_guard(context, &settings) {
+            return guard;
         }
         if self.agent.load(Ordering::Relaxed) {
             let reason = if settings.production {
@@ -162,12 +165,14 @@ impl Kubri {
         }
     }
 
-    /// As [`Self::ensure_writable`], for a change in `namespace`: AI agents also never change a
-    /// namespace marked as production.
+    /// As [`Self::ensure_writable`], for a change in `namespace`: AI agents and remote devices
+    /// that may not change production also never change a namespace marked as production.
     pub(crate) async fn ensure_writable_in(&self, namespace: Option<&str>) -> Result<()> {
         self.ensure_writable().await?;
-        if self.agent.load(Ordering::Relaxed) && self.production_namespace(namespace).await {
-            return Err(Error::ReadOnly(PRODUCTION_NAMESPACE.into()));
+        if let Some(rule) = self.production_namespace_rule()
+            && self.production_namespace(namespace).await
+        {
+            return Err(Error::ReadOnly(rule.into()));
         }
         Ok(())
     }

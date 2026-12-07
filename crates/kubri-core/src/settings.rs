@@ -596,7 +596,7 @@ impl Kubri {
         let lock = value.locked && !old.locked;
         // On a Kubri shared by a team, the server itself asks a tool given by URL, from its
         // own place in the network and for everyone: a member cannot name a new one.
-        if self.act_as.is_some() {
+        if self.act_as().is_some() {
             let (now, was) = (&value.integrations, &old.integrations);
             for (url, before) in [
                 (&now.prometheus, &was.prometheus),
@@ -634,7 +634,9 @@ impl Kubri {
 
     /// The settings as the UI gets them: secrets such as the Grafana token are left out.
     pub fn shown_settings(&self) -> Settings {
-        self.settings().shown()
+        let mut settings = self.settings().shown();
+        settings.contexts.retain(|context, _| self.sees_context(context));
+        settings
     }
 
     /// Sets what AI agents may do.

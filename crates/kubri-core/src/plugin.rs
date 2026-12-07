@@ -656,7 +656,7 @@ impl Kubri {
     /// Finds the plugin in the configuration on disk, never trusting a command from the
     /// caller, and checks that the target exists and is in the plugin's scope.
     pub(crate) async fn prepare_plugin(&self, run: &PluginRun) -> Result<(Plugin, Prepared)> {
-        self.ensure_not_team(team::NO_PLUGINS)?;
+        self.ensure_local(team::NO_PLUGINS)?;
         let session = self.session().await?;
         let context = self.context_info().await.ok_or(Error::NotConnected)?;
         let config = self.k9s_config().await;

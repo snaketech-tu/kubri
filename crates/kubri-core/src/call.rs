@@ -53,16 +53,43 @@ macro_rules! calls {
             $(pub $name: $reply,)*
         }
 
+        /// Each call without its arguments, for deciding about a call by what it is.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Call {
+            $($name,)*
+        }
+
+        impl Call {
+            /// Every call.
+            pub const ALL: &[Call] = &[$(Call::$name,)*];
+
+            /// The call's name, as the UI sends it.
+            pub fn name(self) -> String {
+                match self {
+                    $(Call::$name => camel(stringify!($name)),)*
+                }
+            }
+        }
+
         impl Request {
             /// Every call's name, as the UI sends it.
             pub fn names() -> Vec<String> {
-                vec![$(camel(stringify!($name)),)*]
+                Call::ALL.iter().map(|call| call.name()).collect()
+            }
+
+            /// Which call this is.
+            pub fn call(&self) -> Call {
+                match self {
+                    $(Request::$name { .. } => Call::$name,)*
+                }
             }
         }
 
         impl Kubri {
-            /// Runs `request` and answers with its value as JSON.
+            /// Runs `request` and answers with its value as JSON. A Kubri acting for a remote
+            /// device refuses what the device may not do before anything runs.
             pub async fn call(&self, request: Request) -> Result<Value> {
+                self.admit(request.call())?;
                 match request {
                     $(
                         Request::$name { $($field),* } => {

@@ -73,6 +73,7 @@ impl Kubri {
     /// How `context` is doing, without connecting Kubri to it. Gives up after ten seconds,
     /// so one cluster that is down does not hold up the others.
     pub async fn fleet_cluster(&self, context: &str) -> Result<FleetCluster> {
+        self.ensure_context_allowed(context)?;
         let kubeconfig = match &*self.kubeconfig.read().await {
             Ok(kubeconfig) => kubeconfig.clone(),
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),
@@ -122,7 +123,7 @@ impl Kubri {
         if let Some(kept) = kept.filter(|k| k.made.elapsed() < KEEP_CLIENT_FOR) {
             return Ok(kept);
         }
-        let config = client_config(kubeconfig, context, self.act_as.as_ref()).await?;
+        let config = client_config(kubeconfig, context, self.act_as()).await?;
         let kept = Kept {
             made: Instant::now(),
             server: config.cluster_url.to_string().trim_end_matches('/').to_owned(),

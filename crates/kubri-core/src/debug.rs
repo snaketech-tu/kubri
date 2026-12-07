@@ -355,6 +355,10 @@ impl Kubri {
                 .unwrap_or_else(|| self.settings().debug.image)
         };
         let remember = |image: &str| {
+            // A remote device does not pick the image this computer debugs with next.
+            if self.device().is_some() {
+                return;
+            }
             let image = image.to_owned();
             // Remembering is a convenience: a broken settings file does not stop debugging.
             let _ = self.update_settings(|s| {

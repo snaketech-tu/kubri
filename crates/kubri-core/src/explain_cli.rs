@@ -167,7 +167,9 @@ fn version_number(text: &str) -> Option<String> {
 impl Kubri {
     /// Why Explain cannot run Claude Code or Codex here, if it cannot.
     pub(crate) fn explain_cli_refusal(&self) -> Option<&'static str> {
-        if self.act_as.is_some() {
+        if self.device().is_some() {
+            Some(crate::device::NO_EXPLAIN_CLI)
+        } else if self.act_as().is_some() {
             Some(OFF_FOR_TEAMS)
         } else if !self.local_terminal.load(Ordering::Relaxed) {
             Some(OFF_ON_SERVER)

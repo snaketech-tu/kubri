@@ -9,6 +9,7 @@ use kube::Config;
 use kube::config::{AuthInfo, Kubeconfig, NamedAuthInfo};
 use serde::Serialize;
 
+use crate::device::Remote;
 use crate::{Error, Kubri, Result};
 
 /// Someone signed in to a Kubri shared by a team.
@@ -149,7 +150,7 @@ impl Kubri {
     /// credentials, or show what others may see.
     pub fn for_person(&self, act_as: ActAs) -> Kubri {
         let mut kubri = Kubri::sharing(self.kubeconfig.clone(), self.settings.clone());
-        kubri.act_as = Some(act_as);
+        kubri.remote = Some(Remote::Person(act_as));
         if self.read_only.load(std::sync::atomic::Ordering::Relaxed) {
             kubri.set_read_only();
         }
@@ -158,14 +159,14 @@ impl Kubri {
 
     /// The person this Kubri acts for, on a server shared by a team.
     pub fn person(&self) -> Option<&Person> {
-        self.act_as.as_ref().map(ActAs::person)
+        self.act_as().map(ActAs::person)
     }
 
-    /// Fails when this Kubri acts for a person on a server shared by a team.
-    pub(crate) fn ensure_not_team(&self, why: &str) -> Result<()> {
-        match self.act_as {
-            Some(_) => Err(Error::Unsupported(why.to_owned())),
-            None => Ok(()),
+    /// How this Kubri acts for a person on a server shared by a team, if it does.
+    pub(crate) fn act_as(&self) -> Option<&ActAs> {
+        match &self.remote {
+            Some(Remote::Person(act_as)) => Some(act_as),
+            Some(Remote::Device(_)) | None => None,
         }
     }
 
@@ -174,7 +175,7 @@ impl Kubri {
             Ok(kubeconfig) => kubeconfig.clone(),
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),
         };
-        helm_access(self.act_as.as_ref(), &kubeconfig)
+        helm_access(self.act_as(), &kubeconfig)
     }
 }
 

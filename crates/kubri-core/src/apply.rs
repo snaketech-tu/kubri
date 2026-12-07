@@ -380,10 +380,10 @@ impl Kubri {
             };
             if !request.dry_run
                 && elsewhere.is_none()
-                && self.agent.load(std::sync::atomic::Ordering::Relaxed)
+                && let Some(rule) = self.production_namespace_rule()
                 && self.production_namespace(target.scope()).await
             {
-                item.message = Some(crate::PRODUCTION_NAMESPACE.into());
+                item.message = Some(rule.into());
                 items.push(item);
                 continue;
             }
