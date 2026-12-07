@@ -394,7 +394,7 @@
 				</button>
 			{/if}
 			<button
-				class="square"
+				class="square scheme"
 				onclick={() => app.appearance.toggleScheme()}
 				title={app.appearance.skin
 					? app.appearance.dark
@@ -562,6 +562,8 @@
 		/* The sidebar can be dragged wider, yet never takes more than a third of the window. */
 		grid-template-columns: max(220px, min(var(--sidebar-width, 220px), 33vw)) minmax(0, 1fr);
 		height: 100dvh;
+		/* Clear of a phone's notch, rounded corners and home bar; nothing on other screens. */
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 	}
 	/* Logs and shells can take the whole window. */
 	.shell.maximized {
@@ -883,6 +885,9 @@
 			font-size: 0;
 			gap: 0;
 		}
+		.shell.inspecting .brand {
+			display: flex;
+		}
 	}
 	/* The inspector takes the place of the list and the sidebar. */
 	@media (max-width: 1100px) {
@@ -891,9 +896,6 @@
 		}
 		.shell.inspecting > :global(nav) {
 			display: none;
-		}
-		.shell.inspecting .brand {
-			display: flex;
 		}
 		main.with-details {
 			grid-template-columns: minmax(0, 1fr);
@@ -942,15 +944,16 @@
 		.area {
 			order: 3;
 		}
+		/* One line, so the page below keeps the height: the context and namespace without
+		   their captions, and light or dark from the system. */
 		header {
-			flex-wrap: wrap;
-			gap: 6px;
+			gap: 4px;
 			min-height: 0;
-			padding: 8px 12px;
+			padding: 6px 8px;
 		}
-		.brand {
-			display: flex;
-			margin-right: auto;
+		.brand,
+		.scheme {
+			display: none;
 		}
 		.help {
 			display: grid;
@@ -959,7 +962,30 @@
 			font-size: 0;
 			gap: 0;
 		}
-		.brand span {
+		header > :global(:is(.switcher, .picker)) {
+			flex: 3 1 0;
+			min-width: 0;
+		}
+		header > :global(.picker) {
+			flex-grow: 2;
+		}
+		header :global(:is(.switcher .current, .picker)) {
+			width: 100%;
+			min-width: 0;
+			max-width: none;
+		}
+		header :global(:is(.switcher .current .meta, .picker > .label)) {
+			display: none;
+		}
+		header :global(.picker .select) {
+			width: 100%;
+			min-width: 0;
+			max-width: none;
+		}
+	}
+	/* Keys and their help mean nothing on a touch screen without a keyboard. */
+	@media (hover: none) and (pointer: coarse) {
+		.help {
 			display: none;
 		}
 	}

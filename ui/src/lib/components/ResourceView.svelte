@@ -726,7 +726,7 @@
 			{/if}
 		</div>
 
-		<div class="actions">
+		<div class="actions" class:marking={selection.size > 0}>
 			{#if selection.size}
 				{@const marked = chosenRows()}
 				<ActionBar actions={markedActions(marked)} marked>{t('{n} marked', { n: marked.length })}</ActionBar>
@@ -962,11 +962,35 @@
 
 	@media (max-width: 720px) {
 		section {
-			padding: 0 12px 12px;
+			padding: 0 8px 8px;
+		}
+		.toolbar {
+			padding: 10px 10px 4px;
 		}
 		.tabs {
 			gap: 14px;
+			padding-inline: 12px;
 			overflow-x: auto;
+		}
+		/* The bar goes under the list, where the thumb is. */
+		.actions {
+			order: 1;
+		}
+		.actions :global(.bar) {
+			border-top: 1px solid var(--border-subtle);
+			border-bottom: none;
+		}
+		.foot {
+			order: 2;
+		}
+		.left-out button {
+			display: none;
+		}
+	}
+	/* On a phone a tap opens a row with its actions, so the bar shows only for marked rows. */
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		.actions:not(.marking) {
+			display: none;
 		}
 	}
 </style>

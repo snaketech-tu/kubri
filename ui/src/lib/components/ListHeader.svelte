@@ -91,7 +91,7 @@
 		<div class="tools">
 			{#if widens}
 				<button
-					class="toggle"
+					class="toggle all"
 					class:on={wide}
 					aria-pressed={wide}
 					onclick={() => (wide = !wide)}
@@ -122,7 +122,7 @@
 					/>
 				{/if}
 			</div>
-			<button class="toggle" onclick={onexport} title={t('Save the list as CSV (Ctrl+S)')}>
+			<button class="toggle csv" onclick={onexport} title={t('Save the list as CSV (Ctrl+S)')}>
 				<Icon name="download" size={15} /> CSV
 			</button>
 		</div>
@@ -222,5 +222,28 @@
 	}
 	.chooser {
 		position: relative;
+	}
+	/* On a phone the title and the column chooser share a line; every column and CSV files
+	   are for a bigger screen. */
+	@media (max-width: 720px) {
+		header {
+			padding: 10px 0 8px;
+		}
+		.heading {
+			flex-wrap: nowrap;
+		}
+		h1 {
+			font-size: 21px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.count {
+			font-size: 15px;
+		}
+		.all,
+		.csv {
+			display: none;
+		}
 	}
 </style>

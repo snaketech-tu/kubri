@@ -159,4 +159,10 @@
 			display: none;
 		}
 	}
+	/* Keys mean nothing on a touch screen without a keyboard. */
+	@media (hover: none) and (pointer: coarse) {
+		.hints {
+			display: none;
+		}
+	}
 </style>

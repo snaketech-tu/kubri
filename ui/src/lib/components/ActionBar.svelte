@@ -233,4 +233,11 @@
 			max-width: 180px;
 		}
 	}
+	/* Room for a finger. */
+	@media (pointer: coarse) {
+		button {
+			min-height: 40px;
+			padding-inline: 14px;
+		}
+	}
 </style>
