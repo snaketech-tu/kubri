@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kubri-core", "crates/kubri-mcp", "crates/kubri-cli", "crates/kubri-server", "ui/src-tauri"]
+members = ["crates/kubri-core", "crates/kubri-mcp", "crates/kubri-cli", "crates/kubri-remote", "crates/kubri-server", "ui/src-tauri"]
 
 [workspace.package]
 version = "1.13.4"

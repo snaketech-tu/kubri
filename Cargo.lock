@@ -2728,6 +2728,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubri-remote"
+version = "1.13.4"
+dependencies = [
+ "futures",
+ "http",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
 name = "kubri-server"
 version = "1.13.4"
 dependencies = [
