@@ -48,7 +48,7 @@
 		try {
 			await eachLimited([...contexts], AT_ONCE, async (name) => {
 				try {
-					found[name] = await backend.fleetCluster(name);
+					found[name] = await backend.call('fleetCluster', { context: name });
 					delete failed[name];
 					reach.record(name, found[name]);
 				} catch (err) {
@@ -87,7 +87,7 @@
 		}
 		removing = null;
 		try {
-			app.contexts = (await backend.removeContext(name)).contexts;
+			app.contexts = (await backend.call('removeContext', { name })).contexts;
 			delete found[name];
 			app.toast(t('Removed {name} from Kubri', { name }));
 		} catch (err) {

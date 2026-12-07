@@ -31,7 +31,7 @@
 				{isTauri() ? t('Load kubeconfig file…') : t('Add contexts from a file…')}
 				<Icon name="arrow" size={16} />
 			</button>
-			{#await backend.localClusters().catch(() => null) then clusters}
+			{#await backend.call('localClusters').catch(() => null) then clusters}
 				{#if clusters?.allowed}<button onclick={() => (localClusterOpen = true)}>{t('Start a cluster…')}</button>{/if}
 			{/await}
 			<button onclick={openDemo}>{t('Open the demo')}</button>

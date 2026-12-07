@@ -30,7 +30,7 @@
 		let cancelled = false;
 		let unmount: (() => void) | null = null;
 		status = 'checking';
-		untrack(() => backend.localTerminalInfo()).then(
+		untrack(() => backend.call('localTerminalInfo')).then(
 			(found) => {
 				if (cancelled) return;
 				info = found;

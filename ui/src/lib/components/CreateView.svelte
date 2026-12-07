@@ -100,7 +100,7 @@
 		busy = true;
 		error = null;
 		try {
-			load(await backend.fetchManifest(url.trim()));
+			load(await backend.call('fetchManifest', { url: url.trim() }));
 			urlOpen = false;
 			url = '';
 		} catch (err) {
@@ -132,7 +132,7 @@
 		reviewedIn = app.cluster?.context ?? null;
 		busy = true;
 		try {
-			results = await backend.apply({ objects, namespace, dryRun: true, context: reviewedIn, into });
+			results = await backend.call('apply', { objects, namespace, dryRun: true, context: reviewedIn, into });
 			applied = false;
 		} catch (err) {
 			error = errorMessage(err);
@@ -145,11 +145,11 @@
 		busy = true;
 		error = null;
 		try {
-			results = await backend.apply({ objects, namespace, dryRun: false, context: reviewedIn, into });
+			results = await backend.call('apply', { objects, namespace, dryRun: false, context: reviewedIn, into });
 			applied = true;
 			// Kinds a new CustomResourceDefinition serves join the sidebar and the palette.
 			if (!elsewhere && results.some((r) => r.kind === 'CustomResourceDefinition' && (r.outcome === 'created' || r.outcome === 'changed'))) {
-				app.resources = await backend.resources();
+				app.resources = await backend.call('resources');
 			}
 			const done = results.filter((r) => r.outcome === 'created' || r.outcome === 'changed').length;
 			const failed = results.filter((r) => r.outcome === 'failed').length;

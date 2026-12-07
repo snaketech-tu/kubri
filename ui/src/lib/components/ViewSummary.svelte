@@ -20,7 +20,7 @@
 			return;
 		}
 		let stale = false;
-		backend.renderView(r, o).then(
+		backend.call('renderView', { resource: r, object: o }).then(
 			(found) => !stale && (rendered = found),
 			() => !stale && (rendered = null)
 		);

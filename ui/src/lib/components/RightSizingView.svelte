@@ -17,7 +17,7 @@
 	async function load() {
 		loading = true;
 		try {
-			found = await backend.rightSizing(namespace);
+			found = await backend.call('rightSizing', { namespace });
 			error = null;
 		} catch (err) {
 			error = errorMessage(err);

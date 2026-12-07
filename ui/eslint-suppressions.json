@@ -105,11 +105,8 @@
     }
   },
   "src/lib/api/rpc.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 2
-    },
     "@typescript-eslint/require-await": {
-      "count": 2
+      "count": 1
     }
   },
   "src/lib/api/terminal-tauri.test.ts": {
@@ -536,7 +533,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1

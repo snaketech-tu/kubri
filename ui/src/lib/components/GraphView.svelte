@@ -32,7 +32,7 @@
 			if (loading) return;
 			loading = true;
 			try {
-				const next = await backend.graph(ns);
+				const next = await backend.call('graph', { namespace: ns });
 				if (!cancelled) {
 					graph = next;
 					error = null;

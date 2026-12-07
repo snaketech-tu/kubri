@@ -45,7 +45,7 @@
 		busy = true;
 		error = null;
 		try {
-			const result = await backend.search(req);
+			const result = await backend.call('search', req);
 			if (mine === request) {
 				found = result;
 				contexts = Math.max(1, req.contexts.length);

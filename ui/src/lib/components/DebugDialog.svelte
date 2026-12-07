@@ -26,7 +26,7 @@
 
 	$effect(() => {
 		if (d.on !== 'pod') return;
-		backend.getObject(d.target).then(
+		backend.call('getObject', { target: d.target }).then(
 			(pod) => {
 				const spec = (pod.spec ?? {}) as { containers?: { name: string }[] };
 				containers = (spec.containers ?? []).map((c) => c.name);
@@ -61,7 +61,7 @@
 		busy = true;
 		error = null;
 		try {
-			const session = await backend.debug(request());
+			const session = await backend.call('debug', request());
 			if (d.on === 'node' || way === 'ephemeral') app.prefs.settings.debug.image = image.trim();
 			const pods = findResource(app.resources, { group: '', version: 'v1', plural: 'pods' });
 			app.dialog = null;

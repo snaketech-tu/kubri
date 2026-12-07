@@ -7,7 +7,7 @@ export class KindViews {
 	/** Reads the view files again, so an edited one shows on the next connect or reload. */
 	async load() {
 		try {
-			this.loaded = await backend.views();
+			this.loaded = await backend.call('views');
 		} catch {
 			// Without them, custom resources show the server's columns.
 		}

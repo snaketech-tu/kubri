@@ -155,7 +155,7 @@
 		let cancelled = false;
 		const load = async () => {
 			try {
-				const page = await backend.history({
+				const page = await backend.call('history', {
 					namespace: t.namespace ?? undefined,
 					// A pod's own changes are its workload's; a workload has its own.
 					...(kind === 'Pod' ? {} : { kind, name: t.name }),
@@ -287,7 +287,7 @@
 		if (loki) {
 			let cancelled = false;
 			const request = { target, query: ranLogql.trim() || null, container: container || null, seconds: lokiSeconds };
-			backend.lokiLogs(request).then(
+			backend.call('lokiLogs', request).then(
 				(found) => {
 					if (cancelled) return;
 					sources = found.sources;

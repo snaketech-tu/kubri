@@ -12,7 +12,7 @@ export function openDashboard(link: DashboardLink) {
 export function openGrafanaLogs(target: ObjectRef) {
 	return openTool(
 		'grafana',
-		backend.grafanaLogs(target).then((link) => link.path)
+		backend.call('grafanaLogs', { target }).then((link) => link.path)
 	);
 }
 
@@ -20,7 +20,7 @@ export function openGrafanaLogs(target: ObjectRef) {
 export async function copyDashboard(link: DashboardLink) {
 	try {
 		// A Grafana in the cluster needs its address, which may start a port-forward.
-		const url = (await backend.integrationUrl('grafana')) + link.path;
+		const url = (await backend.call('integrationUrl', { id: 'grafana' })) + link.path;
 		await navigator.clipboard.writeText(url);
 		app.toast(t('Copied {url}', { url }));
 	} catch (err) {
@@ -38,7 +38,7 @@ export async function openTool(id: IntegrationId, path: string | Promise<string>
 	if (pending) pending.opener = null;
 	try {
 		const where = await path;
-		const url = (await backend.integrationUrl(id)) + where;
+		const url = (await backend.call('integrationUrl', { id })) + where;
 		if (pending) pending.location.href = url;
 		else await backend.openUrl(url);
 		void app.refreshForwards();

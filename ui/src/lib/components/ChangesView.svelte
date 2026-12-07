@@ -74,7 +74,7 @@
 			loading = true;
 			now = Date.now();
 			try {
-				const next = await backend.history({ ...asked, since: since() });
+				const next = await backend.call('history', { ...asked, since: since() });
 				if (!cancelled) {
 					page = next;
 					recorder = next.recorder;
@@ -100,7 +100,7 @@
 		const last = all[all.length - 1];
 		if (!last) return;
 		try {
-			const next = await backend.history({ ...query, since: since(), before: last.id });
+			const next = await backend.call('history', { ...query, since: since(), before: last.id });
 			older = [...older, ...next.entries];
 			more = next.more;
 		} catch (err) {
@@ -122,7 +122,7 @@
 		}
 		details.set(entry.id, null);
 		try {
-			details.set(entry.id, await backend.historyDetail(entry.id));
+			details.set(entry.id, await backend.call('historyDetail', { id: entry.id }));
 		} catch (err) {
 			details.delete(entry.id);
 			app.toast(errorMessage(err), 'bad');

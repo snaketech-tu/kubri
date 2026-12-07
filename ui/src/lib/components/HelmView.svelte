@@ -77,7 +77,7 @@
 	$effect(() => {
 		void reloads;
 		let cancelled = false;
-		backend.helmVersion().then(
+		backend.call('helmVersion').then(
 			(v) => !cancelled && (helm = v),
 			() => !cancelled && (helm = null)
 		);
@@ -91,7 +91,7 @@
 		const ns = namespace;
 		let cancelled = false;
 		const load = () =>
-			backend.helmReleases(ns).then(
+			backend.call('helmReleases', { namespace: ns }).then(
 				(r) => {
 					if (cancelled) return;
 					releases = r;
@@ -115,11 +115,11 @@
 		if (!target) return;
 		let cancelled = false;
 		detailsError = null;
-		backend.helmRelease(target.namespace, target.name, rev ?? undefined).then(
+		backend.call('helmRelease', { namespace: target.namespace, name: target.name, revision: rev ?? null }).then(
 			(d) => !cancelled && (details = d),
 			(err: unknown) => !cancelled && (detailsError = errorMessage(err))
 		);
-		backend.helmHistory(target.namespace, target.name).then(
+		backend.call('helmHistory', { namespace: target.namespace, name: target.name }).then(
 			(h) => !cancelled && (history = h),
 			() => !cancelled && (history = [])
 		);
@@ -140,7 +140,7 @@
 		if (!target || tab !== 'compare' || rev === null) return;
 		let cancelled = false;
 		compareError = null;
-		backend.helmRelease(target.namespace, target.name, rev).then(
+		backend.call('helmRelease', { namespace: target.namespace, name: target.name, revision: rev }).then(
 			(d) => !cancelled && (compared = d),
 			(err: unknown) => !cancelled && (compareError = errorMessage(err))
 		);
@@ -155,7 +155,7 @@
 		if (drift?.key === key) return;
 		drift = { key, items: null, error: null };
 		backend
-			.apply({
+			.call('apply', {
 				objects: manifestDocuments(d.manifest),
 				namespace: d.namespace,
 				dryRun: true,
@@ -295,7 +295,7 @@
 		let target = to;
 		if (target === undefined) {
 			const known = opened && releaseKey(opened) === releaseKey(release) && history.length;
-			const revisions = known ? history : await backend.helmHistory(release.namespace, release.name).catch(() => []);
+			const revisions = known ? history : await backend.call('helmHistory', { namespace: release.namespace, name: release.name }).catch(() => []);
 			target = previousRevision(revisions, release.revision) ?? undefined;
 		}
 		if (!target || target === release.revision) {
@@ -613,7 +613,7 @@
 									{t('to revision {revision}', { revision: shown.revision })}
 								</label>
 								{#if compareTo !== null && canRollBack(compareTo)}
-									<button class="btn small" onclick={() => rollback(latest, compareTo ?? undefined)}>{t('Roll back to {compareTo}', { compareTo })}</button>
+									<button class="btn small" onclick={() => rollback(latest, compareTo)}>{t('Roll back to {compareTo}', { compareTo })}</button>
 								{/if}
 							</div>
 							{#if compareError}

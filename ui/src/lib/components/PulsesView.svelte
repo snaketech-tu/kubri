@@ -69,7 +69,7 @@
 			if (loading) return;
 			loading = true;
 			try {
-				const next = await backend.pulse(ns);
+				const next = await backend.call('pulse', { namespace: ns });
 				if (cancelled) return;
 				const at = Date.now();
 				pulse = next;
@@ -87,7 +87,7 @@
 		const loadHistory = async () => {
 			if (!app.integrations.has('prometheus')) return;
 			try {
-				const history = await backend.usageHistory(ns, HOUR / 1000);
+				const history = await backend.call('usageHistory', { namespace: ns, seconds: HOUR / 1000 });
 				if (cancelled) return;
 				const samples = (id: string) =>
 					(history.charts.find((c) => c.id === id)?.series[0]?.points ?? []).map(([at, value]) => ({ at: at * 1000, value }));

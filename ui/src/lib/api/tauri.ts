@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { writeQueue } from './queue';
-import { callBackend } from './rpc';
+import { caller } from './rpc';
 import type { Backend, LogEvent, TableEvent, TerminalEvent, TerminalSession, UpdateProgress } from './types';
 
 /** Opens a terminal with `command`; all terminals share the write, resize and close commands. */
@@ -59,7 +59,7 @@ function terminalChannel(
 
 /** Talks to the Rust side of the desktop app through Tauri commands. */
 export const tauriBackend: Backend = {
-	...callBackend((request) => invoke('call', { request })),
+	call: caller((request) => invoke('call', { request })),
 	chooseKubeconfigFiles: () => invoke('choose_kubeconfig_files'),
 	addKubeconfigFiles: (paths) => invoke('add_kubeconfig_files', { paths }),
 	removeKubeconfigFile: (path) => invoke('remove_kubeconfig_file', { path }),

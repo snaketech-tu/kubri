@@ -29,7 +29,7 @@
 		let stop: () => void = () => {};
 		void (async () => {
 			try {
-				const object = await backend.getObject(owner);
+				const object = await backend.call('getObject', { target: owner });
 				const uid = object.metadata.uid;
 				const names = await new Promise<string[]>((resolve, reject) => {
 					stop = backend.watchTable(holderResource, owner.namespace, null, (event) => {
@@ -38,7 +38,7 @@
 					});
 				});
 				stop();
-				const objects = await Promise.all(names.map((name) => backend.getObject({ ...owner, resource: holderResource, name })));
+				const objects = await Promise.all(names.map((name) => backend.call('getObject', { target: { ...owner, resource: holderResource, name } })));
 				const all = ofDeployment ? revisionsOf(object, objects) : controllerRevisionsOf(object, objects);
 				if (current) revisions = all.slice(0, MAX);
 			} catch (err) {

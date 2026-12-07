@@ -51,7 +51,7 @@
 		if (!text || !app.cluster) return;
 		const timer = setTimeout(async () => {
 			try {
-				const result = await backend.search({ text, kinds: [], allKinds: false, namespace: null, labels: '', fields: [], contexts: [], limit: 8 });
+				const result = await backend.call('search', { text, kinds: [], allKinds: false, namespace: null, labels: '', fields: [], contexts: [], limit: 8 });
 				if (mine === asked) hits = result.hits;
 			} catch {
 				// The palette still offers commands.

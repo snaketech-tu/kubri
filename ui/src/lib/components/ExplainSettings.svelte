@@ -91,7 +91,7 @@
 	async function check() {
 		checking = true;
 		try {
-			clis = await backend.explainClis();
+			clis = await backend.call('explainClis');
 		} catch {
 			clis = null;
 		} finally {

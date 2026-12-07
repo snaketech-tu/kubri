@@ -14,7 +14,7 @@
 	let containers = $state<string[]>([]);
 	$effect(() => {
 		if (s.kind === 'local') return;
-		backend.getObject(s.target).then(
+		backend.call('getObject', { target: s.target }).then(
 			(object) => (containers = containerNames(object)),
 			() => {}
 		);

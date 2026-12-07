@@ -29,7 +29,7 @@
 		void Promise.all(
 			looked.map((t) =>
 				backend
-					.usedBy(t)
+					.call('usedBy', { target: t })
 					.then((refs) => ({ target: targetName(t), refs }))
 					// Not knowing is no reason to block a delete.
 					.catch(() => ({ target: targetName(t), refs: [] as Reference[] }))

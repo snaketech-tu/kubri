@@ -45,7 +45,7 @@
 
 	async function stop(run: BenchInfo) {
 		try {
-			await backend.stopBenchmark(run.id);
+			await backend.call('stopBenchmark', { id: run.id });
 		} catch (err) {
 			app.toast(errorMessage(err), 'bad');
 		}
@@ -54,7 +54,7 @@
 
 	async function remove(run: BenchInfo) {
 		try {
-			await backend.removeBenchmark(run.id);
+			await backend.call('removeBenchmark', { id: run.id });
 		} catch (err) {
 			app.toast(errorMessage(err), 'bad');
 		}
