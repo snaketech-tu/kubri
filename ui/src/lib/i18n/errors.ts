@@ -49,6 +49,8 @@ export const CORE_TEXTS = [
 	'AI agents never change a production namespace',
 	"AI agents may not change this context; allow it in Kubri's settings",
 	"this AI agent may only read; allow it changes in Kubri's settings",
+	'this agent has no token yet; open its setup in Settings → AI agents',
+	'an agent connects only to Kubri on this computer, such as http://127.0.0.1:7879/mcp',
 	'this context is locked; AI agents cannot unlock it',
 	'this context is locked; unlock it to make changes',
 	'A snapshot does not change, so there is nothing to record',

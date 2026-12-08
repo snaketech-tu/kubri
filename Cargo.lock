@@ -2641,6 +2641,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "indexmap 2.14.2",
  "k8s-openapi",
  "kube",
  "portable-pty",
@@ -2656,6 +2657,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "toml_edit",
  "tower",
  "tracing",
  "ts-rs",
@@ -5431,6 +5433,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

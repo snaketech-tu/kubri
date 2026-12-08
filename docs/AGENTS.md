@@ -22,6 +22,22 @@ Under **Your agents**, add each agent you use by name, such as Codex or Claude C
 
 Its name shows in the list of tool calls and in the window that asks you to allow a change. Agents not added by name share one token and the settings under **Other agents**.
 
+### Adding Kubri to an app
+
+**Set up…** next to an agent lists the apps Kubri found on this computer: Claude Code, Codex, Gemini CLI, Antigravity, Cursor, Claude Desktop and VS Code. **Add…** shows the entry Kubri will write and where, and writes it when you confirm. Restart the app afterwards.
+
+| App | Where Kubri writes |
+| --- | --- |
+| Claude Code | Runs `claude mcp add --scope user kubri …` |
+| Codex | `~/.codex/config.toml` |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Antigravity | `~/.gemini/config/mcp_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
+| Claude Desktop | `claude_desktop_config.json` in Claude's settings folder. It starts Kubri itself, so only agents that only read. |
+| VS Code | `mcp.json` in VS Code's user settings folder |
+
+Kubri changes only its own entry, `kubri`, and leaves other servers, settings and the order of the file as they were. It keeps the old file next to it as `<name>.kubri-backup`. A JSON file with comments is left alone: add the lines by hand. An agent that may change things connects only to Kubri on this computer, with its own token. The web server offers this only when it runs on your own computer, with `KUBRI_LOCAL_TERMINAL=true`, and never in team mode.
+
 ## Tools
 
 | Tool | What it does |

@@ -376,6 +376,8 @@ fn call_action(call: &str) -> Option<&'static str> {
         | "setAgentSettings"
         | "setExplainSettings"
         | "setSavedSearches" => "change settings",
+        "setUpAgentApp" => "set up agent app",
+        "removeAgentApp" => "remove agent app",
         _ => return None,
     })
 }
@@ -385,6 +387,8 @@ fn call_action(call: &str) -> Option<&'static str> {
 #[cfg(test)]
 const UNRECORDED: &[&str] = &[
     "explainClis",
+    "agentApps",
+    "previewAgentApp",
     "contexts",
     "reloadContexts",
     "kubeconfigFiles",

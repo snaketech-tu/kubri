@@ -51,10 +51,7 @@ pub fn agent_arg(args: &[String]) -> Option<&str> {
 
 /// This program started with `--mcp`, as an agent's configuration names it.
 pub fn stdio_command() -> Vec<String> {
-    let program = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "kubri".into());
-    vec![program, "--mcp".into()]
+    vec![kubri_core::this_program().display().to_string(), "--mcp".into()]
 }
 
 /// The protocol versions Kubri speaks, newest first.

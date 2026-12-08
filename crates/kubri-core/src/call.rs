@@ -191,6 +191,16 @@ calls! {
         |kubri| kubri.set_explain_settings(settings)?.shown();
     /// Whether Explain can use Claude Code and Codex here, and where they are.
     ExplainClis {} -> ExplainClis => |kubri| kubri.explain_clis().await;
+    /// The apps on this computer that can use Kubri as an MCP server, and whether it is set up.
+    AgentApps {} -> Vec<AgentAppInfo> => |kubri| kubri.agent_apps().await?;
+    /// What setting Kubri up in an app, or taking it out without `link`, would change.
+    PreviewAgentApp { app: AgentApp, link: Option<AgentLink> } -> AgentAppChange =>
+        |kubri| kubri.preview_agent_app(app, link.as_ref())?;
+    /// Sets Kubri up in an app as one of the named agents.
+    SetUpAgentApp { app: AgentApp, link: AgentLink } -> AgentAppInfo =>
+        |kubri| kubri.set_up_agent_app(app, link).await?;
+    /// Takes Kubri out of an app.
+    RemoveAgentApp { app: AgentApp } -> AgentAppInfo => |kubri| kubri.remove_agent_app(app).await?;
     SetSavedSearches { searches: Vec<SavedSearch> } -> Settings =>
         |kubri| kubri.set_saved_searches(searches)?.shown();
 

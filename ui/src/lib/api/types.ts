@@ -4,9 +4,13 @@
 import type { Call } from './rpc';
 import type { RemoteApi } from './remote';
 import type { AccessCheck } from './generated/AccessCheck';
+import type { AgentApp } from './generated/AgentApp';
+import type { AgentAppChange } from './generated/AgentAppChange';
+import type { AgentAppInfo } from './generated/AgentAppInfo';
 import type { AgentCall } from './generated/AgentCall';
 import type { AgentConnection } from './generated/AgentConnection';
 import type { AgentRequest } from './generated/AgentRequest';
+import type { AgentLink } from './generated/AgentLink';
 import type { AgentSettings } from './generated/AgentSettings';
 import type { NamedAgent } from './generated/NamedAgent';
 import type { Alias } from './generated/Alias';
@@ -168,9 +172,13 @@ import type { XrayNode } from './generated/XrayNode';
 
 export type {
 	AccessCheck,
+	AgentApp,
+	AgentAppChange,
+	AgentAppInfo,
 	AgentCall,
 	AgentConnection,
 	AgentRequest,
+	AgentLink,
 	AgentSettings,
 	Alias,
 	Amounts,

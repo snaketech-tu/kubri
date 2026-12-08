@@ -5,6 +5,7 @@
 
 mod access;
 mod added;
+mod agent_apps;
 mod apply;
 mod bench;
 mod call;
@@ -91,6 +92,7 @@ use session::Session;
 
 pub use access::{AccessCheck, Identity};
 pub use added::NewContext;
+pub use agent_apps::{AgentApp, AgentAppChange, AgentAppInfo, AgentLink};
 pub use apply::{ApplyItem, ApplyOutcome, ApplyRequest, fetch_manifest};
 pub use bench::{
     BenchInfo, BenchRequest, BenchResults, BenchState, Bucket, ErrorCount, Percentile, StatusCount,
@@ -149,6 +151,15 @@ pub use views::{RenderedView, View, ViewSet};
 /// Kubri's config folder, where its settings live.
 pub fn config_dir() -> Option<std::path::PathBuf> {
     settings::dir()
+}
+
+/// This program, as an agent's configuration names it: the AppImage file rather than the
+/// folder it runs from while mounted, which is gone the next time.
+pub fn this_program() -> std::path::PathBuf {
+    std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_else(|| "kubri".into())
 }
 pub use chosen::KubeconfigFile;
 pub use graph::{EdgeKind, Graph, GraphEdge, GraphNode, PathStep, RequestPath};

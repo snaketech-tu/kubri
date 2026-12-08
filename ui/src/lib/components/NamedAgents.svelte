@@ -4,6 +4,7 @@
 	import { errorMessage } from '../format';
 	import { t } from '../i18n';
 	import { app } from '../state.svelte';
+	import AgentApps from './AgentApps.svelte';
 	import AgentSnippets from './AgentSnippets.svelte';
 	import Select from './Select.svelte';
 
@@ -100,6 +101,7 @@
 							<p class="muted small">
 								{t('{name} starts Kubri itself and only reads, even while this window is closed.', { name: agent.name })}
 							</p>
+							<AgentApps {agent} url={null} />
 							<AgentSnippets snippets={stdioSnippets(connection, agent.id)} />
 						{:else if !agents.http || !connection.url}
 							<p class="muted small">
@@ -109,6 +111,7 @@
 							<p class="muted small">
 								{t('{name} connects to this Kubri while it runs. You allow each change in this window, and only on contexts that allow agents to change them.', { name: agent.name })}
 							</p>
+							<AgentApps {agent} url={connection.url} />
 							<div class="token">
 								<span class="muted">{t('token')}</span>
 								<code>{shownToken(token, shown)}</code>

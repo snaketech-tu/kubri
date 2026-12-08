@@ -67,7 +67,12 @@ pub(crate) fn command(provider: Provider) -> Option<&'static str> {
 /// The program to run for `provider`: the first on the `PATH`, or else one in a folder their
 /// installers use, as an app started from a launcher often has a short `PATH`.
 pub(crate) fn program(provider: Provider) -> Option<PathBuf> {
-    let name = command(provider)?;
+    find_cli(command(provider)?)
+}
+
+/// The command-line program `name` of an AI tool: the first on the `PATH`, or else one in a
+/// folder installers of such tools use.
+pub(crate) fn find_cli(name: &str) -> Option<PathBuf> {
     find_program(name, &path_var())
         .or_else(|| find_program(name, &std::env::join_paths(install_dirs()).unwrap_or_default()))
 }
@@ -123,7 +128,7 @@ fn node_version(bin: &Path) -> Vec<u64> {
 /// A command for `program` that opens no console window on Windows. Its own folder goes first
 /// on the `PATH`: an npm install starts with `env node`, and the `node` beside it is the one it
 /// was installed with, even when the app was started with a short `PATH`.
-fn quiet(program: &Path) -> tokio::process::Command {
+pub(crate) fn quiet(program: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
     if let Some(dir) = program.parent().filter(|d| !d.as_os_str().is_empty()) {
         let path = path_var();

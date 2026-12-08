@@ -85,6 +85,8 @@ impl Call {
             | SetSavedSearches => Effect::UsesComputer,
             // Programs, ports and the network of this computer.
             ExplainClis | FetchManifest | HelmChartValues | RunPlugin | LocalClusters => Effect::UsesComputer,
+            // The configuration of the AI agents on this computer.
+            AgentApps | PreviewAgentApp | SetUpAgentApp | RemoveAgentApp => Effect::UsesComputer,
             // Runs helm here to find charts, which a device cannot install anyway.
             HelmSearch => Effect::UsesComputer,
             PortForwards | StartPortForward | StartFavoriteForwards | StopPortForward | PortsInUse => {
