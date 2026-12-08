@@ -3,6 +3,7 @@
 	import { backend } from '../api';
 	import logo from '../assets/logo.svg';
 	import { t } from '../i18n';
+	import { session } from '../session.svelte';
 	import { openDemo, retryKubeconfig } from '../start';
 	import { app } from '../state.svelte';
 	import ConnectCard from './ConnectCard.svelte';
@@ -19,34 +20,42 @@
 		<img src={logo} alt="" width="56" height="56" />
 		<span class="eyebrow">{t('Getting started')}</span>
 		<h1>{t('No clusters yet.')}</h1>
-		<p>
-			{isTauri()
-				? t('Kubri reads your clusters from a kubeconfig, as kubectl does, and found none it can use. Load the kubeconfig file you got for your cluster, or start a cluster on this computer.')
-				: t('kubri-server found no kubeconfig it can use. Add contexts from a kubeconfig file, or start the server with one.')}
-			{t('To look around first, open the demo: a snapshot of a small shop, read-only.')}
-		</p>
-		<p class="problem">{app.kubeconfigProblem}</p>
-		<div class="connect-actions">
-			<button class="primary" onclick={() => (app.kubeconfigFilesOpen = isTauri() ? true : 'copy')}>
-				{isTauri() ? t('Load kubeconfig file…') : t('Add contexts from a file…')}
-				<Icon name="arrow" size={16} />
-			</button>
-			{#await backend.call('localClusters').catch(() => null) then clusters}
-				{#if clusters?.allowed}<button onclick={() => (localClusterOpen = true)}>{t('Start a cluster…')}</button>{/if}
-			{/await}
-			<button onclick={openDemo}>{t('Open the demo')}</button>
-			<button onclick={retryKubeconfig}>{t('Try again')}</button>
-		</div>
-		{#if localClusterOpen}<LocalClusterDialog onclose={() => (localClusterOpen = false)} />{/if}
-		<p class="small">
-			{t('Kubri looks in the files listed in')} <code>KUBECONFIG</code>{t(', or in')} <code>~/.kube/config</code>.
-		</p>
+		{#if session.remote}
+			<!-- Clusters and their files are added at the computer, not on a device. -->
+			<p>{t('Kubri on your computer has no cluster this device may use. Add the cluster there, then try again.')}</p>
+			<div class="connect-actions">
+				<button onclick={retryKubeconfig}>{t('Try again')}</button>
+			</div>
+		{:else}
+			<p>
+				{isTauri()
+					? t('Kubri reads your clusters from a kubeconfig, as kubectl does, and found none it can use. Load the kubeconfig file you got for your cluster, or start a cluster on this computer.')
+					: t('kubri-server found no kubeconfig it can use. Add contexts from a kubeconfig file, or start the server with one.')}
+				{t('To look around first, open the demo: a snapshot of a small shop, read-only.')}
+			</p>
+			<p class="problem">{app.kubeconfigProblem}</p>
+			<div class="connect-actions">
+				<button class="primary" onclick={() => (app.kubeconfigFilesOpen = isTauri() ? true : 'copy')}>
+					{isTauri() ? t('Load kubeconfig file…') : t('Add contexts from a file…')}
+					<Icon name="arrow" size={16} />
+				</button>
+				{#await backend.call('localClusters').catch(() => null) then clusters}
+					{#if clusters?.allowed}<button onclick={() => (localClusterOpen = true)}>{t('Start a cluster…')}</button>{/if}
+				{/await}
+				<button onclick={openDemo}>{t('Open the demo')}</button>
+				<button onclick={retryKubeconfig}>{t('Try again')}</button>
+			</div>
+			{#if localClusterOpen}<LocalClusterDialog onclose={() => (localClusterOpen = false)} />{/if}
+			<p class="small">
+				{t('Kubri looks in the files listed in')} <code>KUBECONFIG</code>{t(', or in')} <code>~/.kube/config</code>.
+			</p>
+		{/if}
 	</section>
 {:else if app.connecting || app.connectFailure}
 	<section class="connect">
 		<img src={logo} alt="" width="56" height="56" />
 		<ConnectCard inline />
-		{#if !app.connecting}
+		{#if !app.connecting && !session.remote}
 			<div class="connect-actions">
 				<button onclick={() => (app.kubeconfigFilesOpen = true)}>{t('Kubeconfig files…')}</button>
 			</div>
@@ -59,7 +68,9 @@
 		<p>
 			{isTauri()
 				? t('Choose a context from your kubeconfig. Reload it after you update your credentials.')
-				: t('Choose a context configured on kubri-server. The server holds the credentials.')}
+				: session.remote
+					? t('Choose a context. Kubri on your computer holds the credentials.')
+					: t('Choose a context configured on kubri-server. The server holds the credentials.')}
 		</p>
 		<div class="connect-actions">
 			<button
@@ -72,7 +83,7 @@
 				{t('Choose context')} <Icon name="arrow" size={16} />
 			</button>
 			<button onclick={() => app.load()}>{t('Try again')}</button>
-			<button onclick={() => (app.kubeconfigFilesOpen = true)}>{t('Kubeconfig files…')}</button>
+			{#if !session.remote}<button onclick={() => (app.kubeconfigFilesOpen = true)}>{t('Kubeconfig files…')}</button>{/if}
 			{#if app.contexts.length > 1}<button onclick={() => app.showFleet()}>{t('See all clusters')}</button>{/if}
 		</div>
 		<p class="small">{t('Your k9s aliases, hotkeys, plugins and skins keep working.')}</p>

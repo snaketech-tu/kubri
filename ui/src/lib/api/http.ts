@@ -1,14 +1,20 @@
+import { fetchConfirmed } from '../confirm.svelte';
+import { errorMessage } from '../format';
+import { t } from '../i18n';
 import { session } from '../session.svelte';
+import { shellTicket } from './device';
 import type { Request } from './generated/Request';
 import { caller } from './rpc';
-import type { Backend, TerminalEvent, TerminalSession } from './types';
+import type { Backend, ObjectRef, TerminalEvent, TerminalOptions, TerminalSession } from './types';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const response = await fetch(`/api${path}`, {
+	const init = {
 		method,
 		headers: body === undefined ? undefined : { 'content-type': 'application/json' },
 		body: body === undefined ? undefined : JSON.stringify(body)
-	});
+	};
+	// On a remote device, a change is confirmed with the device's passkey.
+	const response = await fetchConfirmed(`/api${path}`, init, t('Confirm this change'));
 	if (response.status === 401) session.expired();
 	if (!response.ok) {
 		const payload = await response.json().catch(() => null);
@@ -78,6 +84,40 @@ function terminalSocket(path: string, request: unknown, onEvent: (event: Termina
 			state = 'closed';
 			pending.length = 0;
 			socket.close();
+		}
+	};
+}
+
+/**
+ * A shell on a remote device: the device's passkey confirms it first, then its socket opens it
+ * with the ticket the server gave for exactly this shell. Typing waits until then.
+ */
+function deviceTerminal(target: ObjectRef, options: TerminalOptions, onEvent: (event: TerminalEvent) => void): TerminalSession {
+	let shell: TerminalSession | null = null;
+	let closed = false;
+	const waiting: ((shell: TerminalSession) => void)[] = [];
+	shellTicket({ target, options }).then(
+		(ticket) => {
+			if (closed) return;
+			const opened = terminalSocket('/terminal', { ticket }, onEvent);
+			shell = opened;
+			for (const run of waiting.splice(0)) run(opened);
+		},
+		(err: unknown) => {
+			if (!closed) onEvent({ type: 'exit', message: errorMessage(err) });
+		}
+	);
+	const later = (run: (shell: TerminalSession) => void) => {
+		if (shell) run(shell);
+		else if (!closed) waiting.push(run);
+	};
+	return {
+		write: (data) => later((s) => s.write(data)),
+		resize: (cols, rows) => later((s) => s.resize(cols, rows)),
+		close() {
+			closed = true;
+			waiting.length = 0;
+			shell?.close();
 		}
 	};
 }
@@ -170,7 +210,8 @@ export const httpBackend: Backend = {
 		};
 	},
 
-	openTerminal: (target, options, onEvent) => terminalSocket('/terminal', { target, options }, onEvent),
+	openTerminal: (target, options, onEvent) =>
+		session.remote ? deviceTerminal(target, options, onEvent) : terminalSocket('/terminal', { target, options }, onEvent),
 
 	checkUpdate: () => caller(send)('latestRelease'),
 	installUpdate: () => Promise.reject(new Error('Kubri in the browser is updated where it runs')),

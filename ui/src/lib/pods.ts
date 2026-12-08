@@ -1,4 +1,5 @@
 import type { KubeObject, LogOptions, LogSource, ResourceInfo, ResourceRef } from './api';
+import { hiddenSize } from './device';
 import { plural, t } from './i18n';
 
 /** Kinds whose `spec.selector` picks the pods that logs and port-forwards use. */
@@ -114,8 +115,11 @@ export function portsOnceLoaded(
 	return { remote, local };
 }
 
-/** A value of a Secret's data: its size, and its text when it is UTF-8. */
-export function secretValue(base64: string): { bytes: number; text: string | null } {
+/** A value of a Secret's data: its size, its text when it is UTF-8, and whether it is hidden from this device. */
+export function secretValue(base64: string): { bytes: number; text: string | null; hidden?: boolean } {
+	// A remote device sees a mark in place of the value until the user shows the values there.
+	const hidden = hiddenSize(base64);
+	if (hidden !== null) return { bytes: hidden, text: null, hidden: true };
 	let raw: string;
 	try {
 		raw = atob(base64);

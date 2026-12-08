@@ -2,12 +2,13 @@
 	import type { FavoriteForward, ResourceInfo } from '../api';
 	import logo from '../assets/logo.svg';
 	import { version } from '../../../package.json';
-	import { NAV_SECTIONS, SIDEBAR_TOOLS, TOOLS, pluralKind, toolOf } from '../nav';
+	import { NAV_SECTIONS, SIDEBAR_TOOLS, pluralKind, toolOf, toolsFor } from '../nav';
 	import { samePin } from '../pins';
 	import { clampWidth, followDrag } from '../resize';
 	import { t } from '../i18n';
 	import { roving } from '../roving';
 	import { storedList, store } from '../storage';
+	import { session } from '../session.svelte';
 	import { app, byNamespace, favoriteKey, favoriteRoute, sameResource } from '../state.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 
@@ -43,7 +44,7 @@
 
 	const running = $derived(app.benchmarks.filter((b) => b.state === 'running').length);
 
-	const listedTools = TOOLS.slice(0, SIDEBAR_TOOLS);
+	const listedTools = $derived(toolsFor(session.remote).slice(0, SIDEBAR_TOOLS));
 	const tool = $derived(toolOf(app.page));
 	/** On a tool the sidebar does not list, All tools shows where you are. */
 	const otherTool = $derived(app.page === 'tools' || (tool !== null && !listedTools.some((entry) => entry.id === tool)));

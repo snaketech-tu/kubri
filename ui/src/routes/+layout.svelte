@@ -3,6 +3,7 @@
 	import { isTauri } from '@tauri-apps/api/core';
 	import logo from '#lib/assets/logo.svg';
 	import DraftDialog from '#lib/components/DraftDialog.svelte';
+	import PasskeyConfirm from '#lib/components/PasskeyConfirm.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { backend } from '#lib/api/index.js';
 	import { errorMessage } from '#lib/format.js';
@@ -73,6 +74,7 @@
 {#if session.checked}
 	{#if session.signedIn}
 		{@render children()}
+		{#if session.remote}<PasskeyConfirm />{/if}
 	{:else}
 		<SignIn />
 	{/if}

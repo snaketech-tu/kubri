@@ -17,6 +17,7 @@
 		now,
 		decoded = false,
 		ondecode,
+		onreveal,
 		oncontainer,
 		shell = false,
 		usedBy,
@@ -28,6 +29,8 @@
 		/** Shows the values of a Secret. */
 		decoded?: boolean;
 		ondecode?: () => void;
+		/** On a remote device: shows the values of Secrets there, once the passkey confirmed it. */
+		onreveal?: () => void;
 		/** Opens the logs or a shell of one container. */
 		oncontainer?: (name: string, tab: 'logs' | 'shell') => void;
 		/** Whether shells are on offer. */
@@ -236,6 +239,9 @@
 			: []
 	);
 
+	/** Whether this remote device sees marks in place of the values. */
+	const hiddenValues = $derived(secretData.some((d) => d.hidden));
+
 	const isRole = $derived(object.kind === 'Role' || object.kind === 'ClusterRole');
 	const subjects = $derived<any[]>(Array.isArray((object as any).subjects) ? (object as any).subjects : []);
 
@@ -335,7 +341,9 @@
 	{#if object.kind === 'Secret'}
 		<h3 class="with-tool">
 			{t('Data')}
-			{#if secretData.length && ondecode}
+			{#if hiddenValues && onreveal}
+				<button onclick={onreveal} title={t('Show the values on this device for 5 minutes')}>{t('Show values')}</button>
+			{:else if secretData.length && ondecode}
 				<button onclick={ondecode} title={t('Show or hide the values (x)')}>{decoded ? t('Hide values') : t('Show values')}</button>
 			{/if}
 		</h3>
@@ -344,7 +352,9 @@
 				{#each secretData as d (d.key)}
 					<dt title={d.key}>{d.key}</dt>
 					<dd>
-						{#if !decoded}
+						{#if d.hidden}
+							<span class="muted">{plural(d.bytes, 'hidden, {n} byte', 'hidden, {n} bytes')}</span>
+						{:else if !decoded}
 							<span class="muted">{plural(d.bytes, '{n} byte', '{n} bytes')}</span>
 						{:else if d.text === null}
 							<span class="muted">{plural(d.bytes, 'binary, {n} byte', 'binary, {n} bytes')}</span>

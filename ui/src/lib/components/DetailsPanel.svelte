@@ -14,9 +14,11 @@
 	import { hasCharts } from '../charts';
 	import { backend, type EventInfo, type KubeObject, type ObjectRef, type Preview, type Reference, type TerminalMode } from '../api';
 	import { autoscalerCause } from '../causes';
+	import { showSecrets } from '../api/device';
 	import { dock } from '../dock.svelte';
 	import { errorMessage, isNotFound, workloadPrefix } from '../format';
 	import { drafts } from '../navigation.svelte';
+	import { session } from '../session.svelte';
 	import { focusForKeys, forControl } from '../keys';
 	import { containerNames, hasLogs, hasUsers, isPods, isServices } from '../pods';
 	import { clampWidth, followDrag } from '../resize';
@@ -57,6 +59,17 @@
 	// Ages count to when a snapshot was taken.
 	let now = $state(app.now());
 	let editor = $state<ReturnType<typeof YamlEditor>>();
+
+	/** On a remote device: shows it the values of Secrets, once its passkey confirmed it. */
+	async function reveal() {
+		try {
+			await showSecrets(true);
+			details.decoded = true;
+			await load();
+		} catch (err) {
+			app.toast(errorMessage(err), 'bad');
+		}
+	}
 
 	async function load() {
 		try {
@@ -777,6 +790,7 @@
 					{now}
 					decoded={details.decoded ?? false}
 					ondecode={() => (details.decoded = !details.decoded)}
+					onreveal={session.remote ? () => void reveal() : undefined}
 					oncontainer={openContainer}
 					onevents={() => tab('events')}
 					{shell}

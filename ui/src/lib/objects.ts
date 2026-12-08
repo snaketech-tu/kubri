@@ -26,6 +26,7 @@ import {
 	isSecrets,
 	isServices
 } from './pods';
+import { session } from './session.svelte';
 import { app, findResource, type DetailsExtra, type DetailsTab, type Dialog } from './state.svelte';
 
 /** An object to act on, with what its actions need to know about it. */
@@ -225,14 +226,15 @@ export function objectActions(subject: Subject, options: ActionOptions, writable
 	if (isNodes(resource) && writable) {
 		add('Connect', t('Node shell…'), ['D'], dialog(() => ({ kind: 'debug', on: 'node', target })), { id: 'nodeShell', needs: need('create', pods, 'default'), kubectl: k({ op: 'nodeShell' }) });
 	}
-	if (canPortForward(resource)) {
+	// A port-forward listens on the computer Kubri runs on, which a remote device does not reach.
+	if (canPortForward(resource) && !session.remote) {
 		const forward = isPods(resource) ? on('create', 'portforward') : need('create', pods, ns, { subresource: 'portforward' });
 		add('Connect', t('Port-forward…'), ['F'], () => void portForward(resource, target), { primary: 8, needs: forward, kubectl: k({ op: 'portForward' }) });
 		if (app.cluster && !app.cluster.snapshot) {
 			add('Connect', t('Keep as port-forward favorites…'), [], dialog(() => ({ kind: 'addFavorites', targets: [target] })), { id: 'favorites', needs: forward });
 		}
 	}
-	if (isNamespaces(resource) && app.cluster && !app.cluster.snapshot && findResource(app.resources, { group: '', version: 'v1', plural: 'services' })) {
+	if (isNamespaces(resource) && app.cluster && !app.cluster.snapshot && !session.remote && findResource(app.resources, { group: '', version: 'v1', plural: 'services' })) {
 		add('Connect', t('Keep its Services as favorites…'), [], dialog(() => ({ kind: 'addFavorites', namespace: target.name })), {
 			id: 'favorites',
 			needs: need('create', pods, target.name, { subresource: 'portforward' })
@@ -341,7 +343,8 @@ export function objectActions(subject: Subject, options: ActionOptions, writable
 		app.dialog = { kind: 'kubectl', title: target.name, commands };
 	});
 
-	const focus = options.plugins;
+	// Plugins run programs on the computer Kubri runs on.
+	const focus = session.remote ? undefined : options.plugins;
 	if (focus) {
 		for (const plugin of app.k9s?.plugins ?? []) {
 			if (!pluginApplies(plugin, app.pluginView) || (plugin.dangerous && !writable)) continue;

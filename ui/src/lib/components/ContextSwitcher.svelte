@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { app } from '../state.svelte';
+	import { session } from '../session.svelte';
 	import { t } from '../i18n';
 	import Icon from './Icon.svelte';
 	import ProductionBadge from './ProductionBadge.svelte';
@@ -130,24 +131,27 @@
 					<li class="empty">{t('No matching contexts')}</li>
 				{/each}
 			</ul>
-			<div class="footer">
-				<button
-					onclick={() => {
-						app.contextMenuOpen = false;
-						app.showSnapshot();
-					}}
-				>
-					<Icon name="camera" size={15} /> {t('Snapshots…')}
-				</button>
-				<button
-					onclick={() => {
-						app.contextMenuOpen = false;
-						app.kubeconfigFilesOpen = true;
-					}}
-				>
-					<Icon name="config" size={15} /> {t('Kubeconfig files…')}
-				</button>
-			</div>
+			<!-- Snapshots and kubeconfig files are files on the computer, out of reach of a remote device. -->
+			{#if !session.remote}
+				<div class="footer">
+					<button
+						onclick={() => {
+							app.contextMenuOpen = false;
+							app.showSnapshot();
+						}}
+					>
+						<Icon name="camera" size={15} /> {t('Snapshots…')}
+					</button>
+					<button
+						onclick={() => {
+							app.contextMenuOpen = false;
+							app.kubeconfigFilesOpen = true;
+						}}
+					>
+						<Icon name="config" size={15} /> {t('Kubeconfig files…')}
+					</button>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>
