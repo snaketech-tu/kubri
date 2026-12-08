@@ -98,6 +98,8 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'this device may only look at the clusters',
 		'this device never changes a production context',
 		'this device never changes a production namespace',
+		'a shell on a node reaches every namespace on it, and this context has production namespaces',
+		'the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer',
 		'this context is locked; a remote device cannot unlock it',
 		'from a remote device, a release can only be upgraded with the chart it already runs',
 		'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.',

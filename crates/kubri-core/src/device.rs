@@ -18,6 +18,11 @@ pub(crate) const ONLY_HERE: &str = "this works only at the computer Kubri runs o
 /// Why a device that may only look cannot change anything.
 pub(crate) const LOOK_ONLY: &str = "this device may only look at the clusters";
 pub(crate) const NO_PRODUCTION_CONTEXT: &str = "this device never changes a production context";
+/// Why a Kubri that keeps out of production namespaces opens no shell on a node.
+pub(crate) const NO_NODE_SHELL: &str =
+    "a shell on a node reaches every namespace on it, and this context has production namespaces";
+/// Why a device cannot upgrade a release whose subcharts this computer would fetch.
+pub(crate) const NO_SUBCHARTS: &str = "the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer";
 pub(crate) const NO_PRODUCTION_NAMESPACE: &str = "this device never changes a production namespace";
 pub(crate) const LOCKED: &str = "this context is locked; a remote device cannot unlock it";
 /// A chart named by the device could be a folder on this computer or an address in its network.
@@ -63,6 +68,8 @@ impl Call {
             | SetSavedSearches => Effect::UsesComputer,
             // Programs, ports and the network of this computer.
             ExplainClis | FetchManifest | HelmChartValues | RunPlugin | LocalClusters => Effect::UsesComputer,
+            // Runs helm here to find charts, which a device cannot install anyway.
+            HelmSearch => Effect::UsesComputer,
             PortForwards | StartPortForward | StartFavoriteForwards | StopPortForward | PortsInUse => {
                 Effect::UsesComputer
             }
@@ -80,7 +87,7 @@ impl Call {
             | Scheduling | ServiceCheck | Capacity | RightSizing | Search | FleetCluster | Views
             | RenderView | Metrics | Pulse | Xray | Graph | Sanitize | Rbac | Permissions | Integrations
             | Charts | UsageHistory | Dashboards | GrafanaLogs | IntegrationUrl | LokiLogs | HelmReleases
-            | HelmRelease | HelmHistory | HelmVersion | HelmSearch | LatestRelease | K9sConfig | K9sSkin
+            | HelmRelease | HelmHistory | HelmVersion | LatestRelease | K9sConfig | K9sSkin
             | LocalTerminalInfo => Effect::Reads,
         }
     }
@@ -94,7 +101,9 @@ pub enum DeviceAccess {
     /// Only look.
     #[default]
     Look,
-    /// Look and change, but never a production context or namespace.
+    /// Look and change, but never a production context or namespace. This keeps production
+    /// safe from a slip, not from someone set on misusing the device: objects outside
+    /// namespaces, such as a ClusterRoleBinding, reach every namespace.
     Change,
     /// Look and change, production too.
     ChangeProduction,
@@ -236,6 +245,22 @@ impl Kubri {
         }
     }
 
+    /// A shell on a node reaches the pods of every namespace on it, so a Kubri that never
+    /// changes a production namespace opens none where the connected context marks one.
+    pub(crate) async fn ensure_node_shell_allowed(&self) -> Result<()> {
+        if self.production_namespace_rule().is_none() {
+            return Ok(());
+        }
+        let Some(cluster) = self.cluster().await else {
+            return Ok(());
+        };
+        let settings = self.settings().context(&cluster.context);
+        if settings.production_namespaces.is_empty() && settings.production_labels.is_empty() {
+            return Ok(());
+        }
+        Err(Error::ReadOnly(NO_NODE_SHELL.into()))
+    }
+
     /// The guard for a remote device in `context` with these settings, or `None` when this
     /// Kubri does not serve one. A device never unlocks a locked context.
     pub(crate) fn device_guard(
@@ -312,7 +337,19 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
 
     /// Connects `kubri` to `context` on a fake API server that accepts everything.
     async fn connect(kubri: &Kubri, context: &str) -> Arc<std::sync::Mutex<Vec<testing::Recorded>>> {
-        let (client, requests) = testing::client(|_| (200, r#"{"kind":"Status","status":"Success"}"#.into()));
+        connect_with(kubri, context, |_| {
+            (200, r#"{"kind":"Status","status":"Success"}"#.into())
+        })
+        .await
+    }
+
+    /// Connects `kubri` to `context` on a fake API server that gives these answers.
+    async fn connect_with(
+        kubri: &Kubri,
+        context: &str,
+        answer: impl Fn(&testing::Recorded) -> (u16, String) + Send + Sync + 'static,
+    ) -> Arc<std::sync::Mutex<Vec<testing::Recorded>>> {
+        let (client, requests) = testing::client(answer);
         let info = ClusterInfo {
             context: context.into(),
             server: "https://fake".into(),
@@ -380,6 +417,7 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             "explainClis",
             "fetchManifest",
             "helmChartValues",
+            "helmSearch",
             "runPlugin",
             "localClusters",
             "portForwards",
@@ -646,6 +684,278 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             let refused = phone.helm_change(&change).await.unwrap_err();
             assert_eq!(refused.to_string(), NO_NEW_CHART, "{chart}");
         }
+    }
+
+    /// A Kubernetes API server on a local port, for code that connects by itself. It knows
+    /// ConfigMaps, says yes to every access check, finds no object and takes every change.
+    /// Each request line is kept.
+    async fn api_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = lines.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                // Up to the end of the headers, then the body they announce.
+                let (head, body) = loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    request.extend_from_slice(&buf[..n]);
+                    if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break (String::from_utf8_lossy(&request[..end]).into_owned(), end + 4);
+                    }
+                    if n == 0 {
+                        break (String::from_utf8_lossy(&request).into_owned(), request.len());
+                    }
+                };
+                let length: usize = head
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().to_owned())
+                    })
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                while request.len() < body + length {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                }
+                let line = head.lines().next().unwrap_or_default().to_owned();
+                let (status, answer) = api_answer(&line);
+                seen.lock().unwrap().push(line);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (url, lines)
+    }
+
+    fn api_answer(line: &str) -> (u16, String) {
+        let mut parts = line.split(' ');
+        let method = parts.next().unwrap_or_default();
+        let path = parts
+            .next()
+            .unwrap_or_default()
+            .split('?')
+            .next()
+            .unwrap_or_default();
+        let answer = match (method, path) {
+            ("GET", "/version") => json!({
+                "major": "1", "minor": "36", "gitVersion": "v1.36.0", "gitCommit": "", "gitTreeState": "",
+                "buildDate": "", "goVersion": "", "compiler": "", "platform": ""
+            }),
+            ("GET", "/api") => {
+                json!({ "kind": "APIVersions", "versions": ["v1"], "serverAddressByClientCIDRs": [] })
+            }
+            ("GET", "/apis") => json!({ "kind": "APIGroupList", "apiVersion": "v1", "groups": [] }),
+            ("GET", "/api/v1") => json!({ "kind": "APIResourceList", "groupVersion": "v1", "resources": [
+                { "name": "configmaps", "singularName": "configmap", "namespaced": true, "kind": "ConfigMap",
+                  "verbs": ["create", "get", "list", "patch"] }
+            ]}),
+            ("POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews") => json!({
+                "apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
+                "metadata": {}, "spec": {}, "status": { "allowed": true }
+            }),
+            ("PATCH", path) => {
+                let name = path.rsplit('/').next().unwrap_or_default();
+                json!({ "apiVersion": "v1", "kind": "ConfigMap", "metadata": { "name": name, "uid": "u" } })
+            }
+            _ => return (404, testing::status(404, "not found")),
+        };
+        (200, answer.to_string())
+    }
+
+    #[tokio::test]
+    async fn production_namespaces_of_another_context_stay_off_limits() {
+        let (url, lines) = api_server().await;
+        let kubeconfig = Kubeconfig::from_yaml(&format!(
+            r#"
+clusters: [{{name: c, cluster: {{server: "https://192.0.2.1:6443"}}}}, {{name: staging, cluster: {{server: "{url}"}}}}]
+users: [{{name: u, user: {{token: t}}}}]
+contexts: [{{name: dev, context: {{cluster: c, user: u}}}}, {{name: staging, context: {{cluster: staging, user: u}}}}]
+"#
+        ))
+        .unwrap();
+        let computer = Kubri::from_kubeconfig(kubeconfig);
+        let shop = ContextSettings {
+            production_namespaces: vec!["shop".into()],
+            ..Default::default()
+        };
+        computer.set_context_settings("staging", shop).unwrap();
+        let phone = computer.for_device(device(DeviceAccess::Change, DeviceContexts::All));
+        connect(&phone, "dev").await;
+        let config_map = |namespace: &str| json!({ "apiVersion": "v1", "kind": "ConfigMap", "metadata": { "name": "settings", "namespace": namespace } });
+        let apply: crate::ApplyRequest = serde_json::from_value(json!({
+            "objects": [config_map("shop"), config_map("web")],
+            "into": "staging",
+        }))
+        .unwrap();
+        let items = phone.apply(apply).await.unwrap();
+        assert_eq!(
+            items[0].message.as_deref(),
+            Some(NO_PRODUCTION_NAMESPACE),
+            "{items:?}"
+        );
+        assert_eq!(items[1].message, None, "{items:?}");
+        let lines = lines.lock().unwrap().clone();
+        assert!(
+            lines.iter().all(|l| !l.contains("/namespaces/shop/")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("PATCH /api/v1/namespaces/web/configmaps/settings")),
+            "{lines:?}"
+        );
+
+        // A context the device may not see is not there, whatever its settings say.
+        let hidden = ContextSettings {
+            read_only: true,
+            ..Default::default()
+        };
+        computer.set_context_settings("staging", hidden).unwrap();
+        let phone = computer.for_device(device(DeviceAccess::Change, only(&["dev"])));
+        connect(&phone, "dev").await;
+        let apply: crate::ApplyRequest =
+            serde_json::from_value(json!({ "objects": [config_map("web")], "into": "staging" })).unwrap();
+        let refused = phone.apply(apply).await.unwrap_err();
+        assert!(
+            matches!(refused, Error::UnknownContext(ref c) if c == "staging"),
+            "{refused}"
+        );
+    }
+
+    /// A fake API server with a finished pod in `namespace` on the node `node-1`.
+    fn pod_on_node(namespace: &'static str) -> impl Fn(&testing::Recorded) -> (u16, String) + Send + Sync {
+        move |r| {
+            if r.method == "GET" && r.uri.starts_with("/api/v1/pods?") {
+                let pod = json!({ "metadata": { "name": "job-1", "namespace": namespace },
+                                  "spec": { "nodeName": "node-1", "containers": [] },
+                                  "status": { "phase": "Succeeded" } });
+                let list = json!({ "apiVersion": "v1", "kind": "PodList", "metadata": {}, "items": [pod] });
+                return (200, list.to_string());
+            }
+            if r.method == "PATCH" && r.uri.starts_with("/api/v1/nodes/node-1") {
+                return (
+                    200,
+                    json!({ "apiVersion": "v1", "kind": "Node", "metadata": { "name": "node-1" } })
+                        .to_string(),
+                );
+            }
+            (200, r#"{"kind":"Status","status":"Success"}"#.into())
+        }
+    }
+
+    #[tokio::test]
+    async fn nodes_with_production_pods_stay_as_they_are() {
+        let computer = computer();
+        let shop = ContextSettings {
+            production_namespaces: vec!["shop".into()],
+            ..Default::default()
+        };
+        computer.set_context_settings("dev", shop).unwrap();
+        let phone = computer.for_device(device(DeviceAccess::Change, DeviceContexts::All));
+        let requests = connect_with(&phone, "dev", pod_on_node("shop")).await;
+        let refused = phone
+            .drain("node-1", crate::DrainOptions::default())
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains(NO_PRODUCTION_NAMESPACE), "{refused}");
+        // Only the pods were read: the node is not cordoned, nothing is evicted.
+        assert!(
+            requests.locked().iter().all(|r| r.method == "GET"),
+            "{:?}",
+            requests.locked()
+        );
+
+        // A shell on the node would reach those pods as well.
+        let node: crate::DebugRequest =
+            serde_json::from_value(json!({ "kind": "node", "node": "node-1" })).unwrap();
+        let refused = phone.debug(node.clone()).await.unwrap_err();
+        assert!(refused.to_string().contains(NO_NODE_SHELL), "{refused}");
+        assert!(
+            requests.locked().iter().all(|r| r.method == "GET"),
+            "{:?}",
+            requests.locked()
+        );
+
+        // A device that may change production may do both.
+        let trusted = computer.for_device(device(DeviceAccess::ChangeProduction, DeviceContexts::All));
+        let requests = connect_with(&trusted, "dev", pod_on_node("shop")).await;
+        trusted
+            .drain("node-1", crate::DrainOptions::default())
+            .await
+            .unwrap();
+        assert!(
+            requests
+                .locked()
+                .iter()
+                .any(|r| r.method == "PATCH" && r.uri.starts_with("/api/v1/nodes/node-1"))
+        );
+        let other = trusted.debug(node).await.map(|_| ()).unwrap_err();
+        assert!(!other.to_string().contains(NO_NODE_SHELL), "{other}");
+    }
+
+    #[tokio::test]
+    async fn a_device_has_no_subcharts_fetched_from_addresses_in_the_cluster() {
+        use base64::Engine;
+        use std::io::Write;
+        // Anyone who can write the release's record chooses where its subcharts come from.
+        let record = json!({
+            "name": "web", "namespace": "web", "version": 1,
+            "info": { "status": "deployed" },
+            "chart": { "metadata": { "name": "web", "version": "1.0.0", "dependencies": [
+                { "name": "db", "version": "1.0.0", "repository": "oci://192.168.1.10/charts" }
+            ]}, "templates": [] },
+            "manifest": ""
+        });
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(record.to_string().as_bytes()).unwrap();
+        let helm = base64::engine::general_purpose::STANDARD.encode(gz.finish().unwrap());
+        let data = base64::engine::general_purpose::STANDARD.encode(helm);
+        let computer = computer();
+        let phone = computer.for_device(device(DeviceAccess::ChangeProduction, DeviceContexts::All));
+        connect_with(&phone, "dev", move |r| {
+            let path = r.uri.split('?').next().unwrap_or_default();
+            let answer = match path {
+                "/api/v1/namespaces/web/secrets" => json!({
+                    "apiVersion": "meta.k8s.io/v1", "kind": "PartialObjectMetadataList", "metadata": {},
+                    "items": [{ "apiVersion": "meta.k8s.io/v1", "kind": "PartialObjectMetadata", "metadata": {
+                        "name": "sh.helm.release.v1.web.v1", "namespace": "web",
+                        "labels": { "owner": "helm", "name": "web", "version": "1", "status": "deployed" }
+                    }}]
+                }),
+                "/api/v1/namespaces/web/secrets/sh.helm.release.v1.web.v1" => json!({
+                    "apiVersion": "v1", "kind": "Secret", "type": "helm.sh/release.v1",
+                    "metadata": { "name": "sh.helm.release.v1.web.v1", "namespace": "web" },
+                    "data": { "release": data }
+                }),
+                _ => return (404, testing::status(404, "not found")),
+            };
+            (200, answer.to_string())
+        })
+        .await;
+        let change = HelmChange {
+            namespace: "web".into(),
+            name: "web".into(),
+            chart: None,
+            values: String::new(),
+            install: false,
+            create_namespace: false,
+            dry_run: true,
+        };
+        let refused = phone.helm_change(&change).await.unwrap_err();
+        assert_eq!(refused.to_string(), NO_SUBCHARTS);
     }
 
     #[tokio::test]

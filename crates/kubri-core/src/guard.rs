@@ -8,6 +8,7 @@ use std::time::Duration;
 use kube::Api;
 use serde::Serialize;
 
+use crate::session::Session;
 use crate::{Error, Kubri, Result};
 
 /// How long unlocking a locked context lasts.
@@ -181,10 +182,16 @@ impl Kubri {
     /// pattern, or by its labels. Labels are read only where a rule needs them; a namespace
     /// whose labels cannot be read counts as production then.
     pub(crate) async fn production_namespace(&self, namespace: Option<&str>) -> bool {
+        match self.session().await {
+            Ok(session) => self.production_namespace_in(&session, namespace).await,
+            Err(_) => false,
+        }
+    }
+
+    /// The same for `namespace` of the context `session` is connected to, which need not be
+    /// the connected one.
+    pub(crate) async fn production_namespace_in(&self, session: &Session, namespace: Option<&str>) -> bool {
         let Some(namespace) = namespace else { return false };
-        let Ok(session) = self.session().await else {
-            return false;
-        };
         let settings = self.settings().context(&session.info.context);
         if settings.production_by_name(namespace).is_some() {
             return true;

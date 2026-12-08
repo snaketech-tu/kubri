@@ -192,17 +192,21 @@ impl Kubri {
         let session = self.session().await?;
         let pods: Api<Pod> = Api::all(session.client.clone());
         let on_node = ListParams::default().fields(&format!("spec.nodeName={node}"));
-        // Evicting needs `create pods/eviction` in each namespace with pods to evict. Checked
-        // before cordoning, so a drain that cannot finish does not start.
+        // Evicting needs `create pods/eviction` in each namespace with pods to evict, and
+        // changes those namespaces. Checked before cordoning, so a drain that cannot finish does
+        // not start.
+        let namespaces: std::collections::BTreeSet<String> = pods
+            .list(&on_node)
+            .await?
+            .items
+            .iter()
+            .filter(|pod| matches!(plan(pod, &options), Plan::Evict))
+            .filter_map(|pod| pod.metadata.namespace.clone())
+            .collect();
+        for namespace in &namespaces {
+            self.ensure_writable_in(Some(namespace)).await?;
+        }
         if let Some(pods_resource) = session.resolve("v1", "Pod") {
-            let namespaces: std::collections::BTreeSet<String> = pods
-                .list(&on_node)
-                .await?
-                .items
-                .iter()
-                .filter(|pod| matches!(plan(pod, &options), Plan::Evict))
-                .filter_map(|pod| pod.metadata.namespace.clone())
-                .collect();
             for namespace in namespaces {
                 let check =
                     AccessCheck::new("create", &pods_resource, Some(&namespace)).on_subresource("eviction");

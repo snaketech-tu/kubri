@@ -168,6 +168,11 @@ const NODE_SHELL: &str = "if nsenter -t 1 -m -u -i -n -p -- true 2>/dev/null; \
 then exec nsenter -t 1 -m -u -i -n -p -- sh -l; \
 else echo 'Kubri: nsenter is not allowed here, so this shell runs in chroot /host.'; exec chroot /host sh -l; fi";
 
+/// The namespace a node's debug pod goes to.
+fn node_namespace(namespace: Option<&str>) -> &str {
+    namespace.filter(|n| !n.is_empty()).unwrap_or("default")
+}
+
 /// A privileged pod on `node` with a shell in the node's namespaces.
 pub(crate) fn node_pod(node: &str, image: &str) -> Value {
     let prefix: String = node.chars().take(40).collect();
@@ -341,7 +346,10 @@ impl Kubri {
             DebugRequest::Ephemeral { target, .. } | DebugRequest::Copy { target, .. } => {
                 target.namespace.as_deref()
             }
-            DebugRequest::Node { namespace, .. } => namespace.as_deref(),
+            DebugRequest::Node { namespace, .. } => {
+                self.ensure_node_shell_allowed().await?;
+                Some(node_namespace(namespace.as_deref()))
+            }
         };
         self.ensure_writable_in(namespace).await?;
         let session = self.session().await?;
@@ -446,9 +454,7 @@ impl Kubri {
                 namespace,
                 image: wanted,
             } => {
-                let namespace = namespace
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| "default".into());
+                let namespace = node_namespace(namespace.as_deref()).to_owned();
                 let new = ObjectRef {
                     context: context.clone(),
                     resource: pods(),
