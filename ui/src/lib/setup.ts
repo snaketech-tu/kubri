@@ -10,15 +10,17 @@ import { store, stored } from './storage';
 const KEY = 'kubri.setup';
 const TOUR_KEY = 'kubri.tour';
 
-export type SetupStep = 'welcome' | 'agents' | 'done';
+export type SetupStep = 'welcome' | 'clusters' | 'agents' | 'done';
 
-export const SETUP_STEPS: readonly SetupStep[] = ['welcome', 'agents', 'done'];
+export const SETUP_STEPS: readonly SetupStep[] = ['welcome', 'clusters', 'agents', 'done'];
 
 /** The name of each step, as the list beside it shows. */
 export function stepName(step: SetupStep): string {
 	switch (step) {
 		case 'welcome':
 			return t('Welcome');
+		case 'clusters':
+			return t('Clusters');
 		case 'agents':
 			return t('AI agents');
 		case 'done':
@@ -77,4 +79,12 @@ export function agentFor(
 			named.map((a) => a.id)
 		);
 	return { id, name: known?.name ?? app.name, ...rights };
+}
+
+/**
+ * The contexts whose names say they may be production, such as `prod-eu`, to suggest marking.
+ * Only a suggestion: Kubri marks nothing as production by itself.
+ */
+export function productionByName(names: readonly string[]): string[] {
+	return names.filter((name) => /(^|[^a-z])(prod|production|prd)([^a-z]|$)/i.test(name));
 }

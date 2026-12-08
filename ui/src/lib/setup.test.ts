@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NamedAgent } from './api';
-import { agentFor, agentOf, keepStep, setupDone, startingStep, withAgent } from './setup';
+import { agentFor, agentOf, keepStep, productionByName, setupDone, startingStep, withAgent } from './setup';
 
 const codex: NamedAgent = { id: 'codex', name: 'Codex', mayChange: false, secrets: false };
 
@@ -19,7 +19,7 @@ describe('setup', () => {
 		keepStep(1);
 		expect(startingStep()).toBe(1);
 		keepStep(99);
-		expect(startingStep()).toBe(2);
+		expect(startingStep()).toBe(3);
 		setupDone();
 		expect(startingStep()).toBeNull();
 	});
@@ -47,5 +47,14 @@ describe('setup', () => {
 		const changed = withAgent([codex], { ...codex, secrets: true });
 		expect(changed).toEqual([{ ...codex, secrets: true }]);
 		expect(withAgent([codex], { ...codex, id: 'b' })).toHaveLength(2);
+	});
+
+	it('suggests production by name, without guessing from parts of words', () => {
+		expect(productionByName(['prod-eu', 'k3s-production', 'PRD', 'staging', 'product-demo', 'kind-dev', 'eu.prod.example'])).toEqual([
+			'prod-eu',
+			'k3s-production',
+			'PRD',
+			'eu.prod.example'
+		]);
 	});
 });

@@ -1938,7 +1938,7 @@ const de: Record<string, string> = {
 		'Um etwas zu ändern, verbindet sich {name} mit diesem Kubri, während es läuft. Schalte dazu unten zuerst „MCP auf diesem Computer anbieten“ ein.',
 	'{name} connects to this Kubri while it runs. You allow each change in this window, and only on contexts that allow agents to change them.':
 		'{name} verbindet sich mit diesem Kubri, während es läuft. Jede Änderung erlaubst du in diesem Fenster, und nur auf Kontexten, die Änderungen durch Agenten erlauben.',
-	'Set Kubri up step by step: language and AI agents': 'Kubri Schritt für Schritt einrichten: Sprache und KI-Agenten',
+	'Set Kubri up step by step: language, clusters and AI agents': 'Kubri Schritt für Schritt einrichten: Sprache, Cluster und KI-Agenten',
 	'Open the setup': 'Einrichtung öffnen',
 	'Kubri could not offer MCP on this computer': 'Kubri konnte MCP auf diesem Computer nicht anbieten',
 	'on this computer, without a key': 'auf diesem Computer, ohne Schlüssel',
@@ -1971,6 +1971,14 @@ const de: Record<string, string> = {
 	'Step {n} of {total}': 'Schritt {n} von {total}',
 	'Skip the setup': 'Einrichtung überspringen',
 	'Welcome': 'Willkommen',
+	'Kubri reads your clusters from the kubeconfig, as kubectl does. Mark the production clusters: Kubri shows them in red, asks you to type the name before risky actions, and AI agents never change them.':
+		'Kubri liest deine Cluster aus der kubeconfig, wie kubectl. Markiere die Produktions-Cluster: Kubri zeigt sie rot, lässt dich vor riskanten Aktionen den Namen eintippen, und KI-Agenten ändern sie nie.',
+	'Found in the kubeconfig': 'In der kubeconfig gefunden',
+	'By their names, these may be production: {names}.': 'Nach ihren Namen könnten diese Produktion sein: {names}.',
+	'Mark them as production': 'Als Produktion markieren',
+	'Kubri found no clusters in a kubeconfig yet.': 'Kubri hat noch keine Cluster in einer kubeconfig gefunden.',
+	'Missing a cluster?': 'Fehlt ein Cluster?',
+	'Your clusters': 'Deine Cluster',
 	'Apps on this computer': 'Apps auf diesem Computer',
 	'Not set up': 'Nicht eingerichtet',
 	'Set up as {name}': 'Eingerichtet als {name}',

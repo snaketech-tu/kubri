@@ -505,7 +505,7 @@ function builtins(
 	}
 	const remote: Suggestion = { label: 'remote', detail: t('Use Kubri from your phone or another device'), action: { type: 'remote' } };
 	if (config.remote && REMOTE_COMMANDS.includes(cmd)) return [remote];
-	const setup: Suggestion = { label: 'setup', detail: t('Set Kubri up step by step: language and AI agents'), action: { type: 'setup' } };
+	const setup: Suggestion = { label: 'setup', detail: t('Set Kubri up step by step: language, clusters and AI agents'), action: { type: 'setup' } };
 	if (config.setup && SETUP_COMMANDS.includes(cmd)) return [setup];
 
 	// `xray deploy kube-system`: the kind, then optionally a namespace.

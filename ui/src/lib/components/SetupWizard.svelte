@@ -5,6 +5,7 @@
 	import { lightDismiss } from '../dismiss';
 	import { app } from '../state.svelte';
 	import SetupAgents from './SetupAgents.svelte';
+	import SetupClusters from './SetupClusters.svelte';
 	import SetupDone from './SetupDone.svelte';
 	import SetupWelcome from './SetupWelcome.svelte';
 
@@ -70,6 +71,9 @@
 			{#if SETUP_STEPS[step] === 'welcome'}
 				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Welcome to Kubri')}</h2>
 				<SetupWelcome {step} />
+			{:else if SETUP_STEPS[step] === 'clusters'}
+				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Your clusters')}</h2>
+				<SetupClusters />
 			{:else if SETUP_STEPS[step] === 'agents'}
 				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Connect AI agents')}</h2>
 				<SetupAgents />
