@@ -18,7 +18,7 @@ use kubri_core::{Kubri, ObjectRef};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::auth::Caller;
+use crate::caller::Caller;
 
 /// Changes kept for the Activity panel.
 const KEEP: usize = 1000;
@@ -55,6 +55,9 @@ pub struct Entry {
     pub person: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<String>,
+    /// The remote device the change came from, by the name it was approved with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// The browser's address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
@@ -68,6 +71,31 @@ pub struct Entry {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+impl Entry {
+    /// An entry for `action`, now, that went well; the rest is filled in by the caller.
+    pub fn new(action: &str) -> Self {
+        Self {
+            time: now(),
+            person: None,
+            groups: Vec::new(),
+            device: None,
+            client: None,
+            context: None,
+            action: action.to_owned(),
+            target: None,
+            detail: None,
+            ok: true,
+            error: None,
+        }
+    }
+}
+
+/// Now in RFC 3339, always with three digits for the milliseconds, so times line up and sort
+/// as text.
+fn now() -> String {
+    format!("{:.3}", jiff::Timestamp::now())
 }
 
 /// The object a change was made to.
@@ -197,10 +225,10 @@ impl Recorder {
     ) -> Entry {
         let person = self.caller.person.as_ref();
         Entry {
-            // Always three digits for the milliseconds, so the times line up and sort as text.
-            time: format!("{:.3}", jiff::Timestamp::now()),
+            time: now(),
             person: person.map(|p| p.name.clone()),
             groups: person.map(|p| p.groups.clone()).unwrap_or_default(),
+            device: self.caller.device.clone(),
             client: self.client.clone(),
             context,
             action: action.to_owned(),
@@ -248,8 +276,9 @@ pub async fn record(State(audit): State<Audit>, mut request: Request, next: Next
         request.extensions_mut().insert(recorder);
         return next.run(request).await;
     };
-    // A dry run changes nothing.
-    if json.get("dryRun") == Some(&Value::Bool(true)) {
+    // A dry run changes nothing. Decided by the call itself: a `dryRun` sent along with a call
+    // that has none would otherwise keep a real change out of the log.
+    if is_call && serde_json::from_value::<kubri_core::Request>(json.clone()).is_ok_and(|r| r.is_dry_run()) {
         return next.run(Request::from_parts(parts, Body::from(bytes))).await;
     }
     let target = target(&json, action);
@@ -503,6 +532,7 @@ mod tests {
                 groups: groups.iter().map(|g| (*g).to_owned()).collect(),
             }),
             token: None,
+            device: None,
         }
     }
 
@@ -544,10 +574,13 @@ mod tests {
         // A call that only reads is not written down.
         let read = serde_json::json!({ "call": "contexts" });
         assert_eq!(send(&app, "POST", "/call", &alice, read).await, StatusCode::OK);
+        // Only a call that has a dry run of its own can skip the log with one.
+        let posing =
+            serde_json::json!({ "call": "addContexts", "text": "", "names": ["two"], "dryRun": true });
+        assert_eq!(send(&app, "POST", "/call", &alice, posing).await, StatusCode::OK);
         let written = log.visible_to(&alice);
-        assert_eq!(written.len(), 1);
-        assert_eq!(written[0].action, "change contexts");
-        assert!(written[0].ok);
+        assert_eq!(written.len(), 2);
+        assert!(written.iter().all(|e| e.action == "change contexts" && e.ok));
     }
 
     #[test]

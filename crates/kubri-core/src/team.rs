@@ -166,7 +166,7 @@ impl Kubri {
     pub(crate) fn act_as(&self) -> Option<&ActAs> {
         match &self.remote {
             Some(Remote::Person(act_as)) => Some(act_as),
-            Some(Remote::Device(_)) | None => None,
+            Some(Remote::Device(..)) | None => None,
         }
     }
 

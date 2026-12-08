@@ -87,21 +87,36 @@ macro_rules! calls {
 
         impl Kubri {
             /// Runs `request` and answers with its value as JSON. A Kubri acting for a remote
-            /// device refuses what the device may not do before anything runs.
+            /// device refuses what the device may not do before anything runs, and leaves
+            /// out the values of Secrets the device does not see.
             pub async fn call(&self, request: Request) -> Result<Value> {
                 self.admit(request.call())?;
-                match request {
+                let mut reply = match request {
                     $(
                         Request::$name { $($field),* } => {
                             let $kubri = self;
                             let reply: $reply = $body;
-                            Ok(serde_json::to_value(reply)?)
+                            serde_json::to_value(reply)?
                         }
                     )*
-                }
+                };
+                self.hide_secret_values(&mut reply);
+                Ok(reply)
             }
         }
     };
+}
+
+impl Request {
+    /// Whether the request only tries a change, so nothing in the cluster changes. Decided by
+    /// the call's own arguments: a `dryRun` sent with any other call changes nothing about it.
+    pub fn is_dry_run(&self) -> bool {
+        match self {
+            Request::Apply { request } => request.dry_run,
+            Request::HelmChange { change } => change.dry_run,
+            _ => false,
+        }
+    }
 }
 
 calls! {

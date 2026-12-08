@@ -16,8 +16,10 @@ use axum::response::{IntoResponse, Response};
 use kubri_core::{ActAs, Kubri, Person};
 use tower::ServiceExt;
 
-use crate::audit::{Audit, AuditLog};
-use crate::auth::{Auth, Caller};
+use kubri_server::audit::{Audit, AuditLog};
+use kubri_server::caller::Caller;
+
+use crate::auth::Auth;
 
 /// How often Kubri lets go of the Kubris of sessions that ended.
 const PRUNE_EVERY: Duration = Duration::from_secs(60);
@@ -109,12 +111,12 @@ impl Team {
         };
         let kubri = Arc::new(self.base.for_person(act_as));
         tracing::info!(person = person.name, "a Kubri of their own for {}", person.name);
-        let router = crate::api::router(kubri.clone()).layer(axum::middleware::from_fn_with_state(
+        let router = kubri_server::api::router(kubri.clone()).layer(axum::middleware::from_fn_with_state(
             Audit {
                 log: self.audit.clone(),
                 kubri,
             },
-            crate::audit::record,
+            kubri_server::audit::record,
         ));
         Ok(Member {
             router,
@@ -233,6 +235,7 @@ mod tests {
             session: Some("s1".into()),
             person: Some(person("alice")),
             token: None,
+            device: None,
         };
         // The person's own Kubri answers, with the server's kubeconfig.
         let (status, body) = call_as(&app, "contexts", Some(alice.clone())).await;
@@ -244,6 +247,7 @@ mod tests {
             session: Some("s2".into()),
             person: Some(person("bob")),
             token: None,
+            device: None,
         };
         call_as(&app, "contexts", Some(bob)).await;
         assert_eq!(team.members.locked().len(), 2);
@@ -257,6 +261,7 @@ mod tests {
             session: Some("s1".into()),
             person: Some(person("alice")),
             token: Some(Arc::from("token-1")),
+            device: None,
         };
         call_as(&app, "contexts", Some(alice.clone())).await;
         let dir = team.members.locked()["s1"].dir.clone().unwrap();

@@ -40,6 +40,105 @@ pub fn secret(object: &mut Value) {
     }
 }
 
+/// Replaces the values of every Secret within `value`, however deep, as [`secret`] does: an
+/// object, a list of them, or a reply that holds objects, such as a change before and after.
+/// A `manifest`, YAML as Helm renders it, has the Secrets in it hidden as well.
+pub fn secrets_within(value: &mut Value) {
+    secret(value);
+    match value {
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                match value {
+                    Value::String(text) if key == "manifest" => {
+                        if let Some(hidden) = secrets_in_manifest(text) {
+                            *text = hidden;
+                        }
+                    }
+                    _ => secrets_within(value),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(secrets_within),
+        _ => {}
+    }
+}
+
+/// `manifest`, YAML documents as Helm renders them, with the values of its Secrets hidden as
+/// [`secret`] hides them, or `None` when it holds no Secret. Other documents stay as they are.
+pub fn secrets_in_manifest(manifest: &str) -> Option<String> {
+    let mut documents = vec![String::new()];
+    for line in manifest.split_inclusive('\n') {
+        if line.trim_end() == "---"
+            && let Some(last) = documents.last_mut()
+            && !last.is_empty()
+        {
+            documents.push(String::new());
+        }
+        if let Some(last) = documents.last_mut() {
+            last.push_str(line);
+        }
+    }
+    let mut changed = false;
+    for document in &mut documents {
+        if let Some(hidden) = hidden_document(document) {
+            *document = hidden;
+            changed = true;
+        }
+    }
+    changed.then(|| documents.concat())
+}
+
+/// One YAML document with the values of the Secret in it hidden, or `None` when it is no
+/// Secret. One that is a Secret but cannot be read is left out whole.
+fn hidden_document(document: &str) -> Option<String> {
+    static KIND: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?m)^kind:\s*["']?Secret["']?\s*$"#));
+    if !KIND.is_match(document) {
+        return None;
+    }
+    // The separator and the comments before the object, such as Helm's `# Source:` line.
+    let head: String = document
+        .split_inclusive('\n')
+        .take_while(|line| {
+            let line = line.trim();
+            line.is_empty() || line == "---" || line.starts_with('#')
+        })
+        .collect();
+    let body = match serde_saphyr::from_str::<Value>(document) {
+        Ok(mut object) => {
+            secret(&mut object);
+            serde_saphyr::to_string(&object).unwrap_or_default()
+        }
+        Err(_) => String::new(),
+    };
+    let body = if body.is_empty() {
+        "# a Secret, hidden\n".to_owned()
+    } else {
+        body
+    };
+    Some(format!("{head}{body}"))
+}
+
+/// Whether `text` is what [`secret`] put in place of a value.
+pub fn is_hidden(text: &str) -> bool {
+    static HIDDEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^<hidden(, \d+ bytes?)?>$"));
+    HIDDEN.is_match(text)
+}
+
+/// Whether `object`, a Secret or a change to one, holds a value that [`secret`] hid. Written
+/// back, it would replace the real value.
+pub fn holds_hidden_value(object: &Value) -> bool {
+    let values = ["data", "stringData"]
+        .iter()
+        .filter_map(|field| object.get(field).and_then(Value::as_object))
+        .flat_map(|values| values.values());
+    let applied = object
+        .pointer("/metadata/annotations")
+        .and_then(|a| a.get(LAST_APPLIED));
+    values
+        .chain(applied)
+        .any(|value| value.as_str().is_some_and(is_hidden))
+}
+
 /// Removes what only makes the object longer for an agent: `managedFields`.
 pub fn noise(object: &mut Value) {
     if let Some(Value::Object(metadata)) = object.get_mut("metadata") {
@@ -182,6 +281,74 @@ mod tests {
         let mut config_map = json!({ "kind": "ConfigMap", "data": { "a": "b" } });
         secret(&mut config_map);
         assert_eq!(config_map["data"]["a"], "b");
+    }
+
+    #[test]
+    fn hides_the_secrets_of_helm_manifests() {
+        let manifest = "---\n# Source: shop/templates/secret.yaml\napiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  password: \"aHVudGVyMg==\"\nstringData:\n  key: |\n    -----BEGIN KEY-----\n    abc\n---\n# Source: shop/templates/cm.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\ndata:\n  kind: Secret\n";
+        let hidden = secrets_in_manifest(manifest).unwrap();
+        assert!(
+            !hidden.contains("aHVudGVyMg") && !hidden.contains("BEGIN KEY"),
+            "{hidden}"
+        );
+        assert!(
+            hidden.starts_with("---\n# Source: shop/templates/secret.yaml\n"),
+            "{hidden}"
+        );
+        assert!(
+            hidden.contains("<hidden, 7 bytes>") && hidden.contains("name: db"),
+            "{hidden}"
+        );
+        // The ConfigMap stays as it was, byte for byte.
+        assert!(hidden.ends_with("---\n# Source: shop/templates/cm.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\ndata:\n  kind: Secret\n"), "{hidden}");
+        assert_eq!(secrets_in_manifest("kind: ConfigMap\ndata:\n  a: b\n"), None);
+        // A Secret that cannot be read is left out.
+        let broken = secrets_in_manifest("kind: Secret\ndata: [unclosed\n").unwrap();
+        assert_eq!(broken, "# a Secret, hidden\n");
+
+        let mut reply = json!({ "name": "shop", "manifest": manifest, "values": { "manifest": 1 } });
+        secrets_within(&mut reply);
+        assert!(!reply["manifest"].as_str().unwrap().contains("aHVudGVyMg"));
+        assert_eq!(reply["values"]["manifest"], 1);
+    }
+
+    #[test]
+    fn hides_secrets_wherever_they_are_and_knows_its_own_marks() {
+        let secret_object = json!({ "kind": "Secret", "data": { "password": "aHVudGVyMg==" } });
+        let mut reply = json!({
+            "before": secret_object, "after": null,
+            "items": [{ "after": secret_object }, { "kind": "ConfigMap", "data": { "a": "b" } }],
+            // What apply answers names the kind of what it holds.
+            "applied": [{ "kind": "Secret", "name": "db", "before": secret_object, "after": secret_object }]
+        });
+        secrets_within(&mut reply);
+        assert_eq!(
+            reply["applied"][0]["before"]["data"]["password"],
+            "<hidden, 7 bytes>"
+        );
+        assert_eq!(
+            reply["applied"][0]["after"]["data"]["password"],
+            "<hidden, 7 bytes>"
+        );
+        assert_eq!(reply["before"]["data"]["password"], "<hidden, 7 bytes>");
+        assert_eq!(
+            reply["items"][0]["after"]["data"]["password"],
+            "<hidden, 7 bytes>"
+        );
+        assert_eq!(reply["items"][1]["data"]["a"], "b");
+
+        assert!(holds_hidden_value(&reply["before"]));
+        assert!(holds_hidden_value(
+            &json!({ "stringData": { "a": "<hidden, 1 byte>" } })
+        ));
+        assert!(holds_hidden_value(
+            &json!({ "metadata": { "annotations": { LAST_APPLIED: "<hidden>" } } })
+        ));
+        assert!(!holds_hidden_value(&secret_object));
+        assert!(!holds_hidden_value(
+            &json!({ "data": { "a": "<hidden> or not" } })
+        ));
+        assert!(!is_hidden("<hidden, many bytes>"));
     }
 
     #[test]

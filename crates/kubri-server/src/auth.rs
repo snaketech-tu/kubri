@@ -20,6 +20,8 @@ use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
+use kubri_server::caller::Caller;
+
 use crate::oidc::{Oidc, Tokens};
 
 const COOKIE: &str = "kubri_session";
@@ -72,16 +74,6 @@ struct Session {
     tokens: Option<Tokens>,
     /// When a refresh last failed.
     refresh_failed: Option<Instant>,
-}
-
-/// Who sent a request: the session and the person signed in with it. `require` puts it on
-/// every request it lets through.
-#[derive(Clone, Default)]
-pub struct Caller {
-    pub session: Option<String>,
-    pub person: Option<Person>,
-    /// The ID token to pass on, when Kubri does.
-    pub token: Option<Arc<str>>,
 }
 
 #[derive(Clone, Copy)]
@@ -150,6 +142,7 @@ impl Auth {
             session: Some(id.to_owned()),
             person: session.person,
             token: session.tokens.map(|t| Arc::from(t.id_token)),
+            device: None,
         })
     }
 

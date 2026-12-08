@@ -527,7 +527,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::auth::{Auth, Caller};
+    use crate::auth::Auth;
+    use kubri_server::caller::Caller;
 
     /// What the fake provider puts in its tokens, and how it behaves.
     struct Behavior {

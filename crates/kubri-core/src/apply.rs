@@ -239,6 +239,9 @@ impl Kubri {
         reason = "longer than the limit; split it with the next change here"
     )]
     pub async fn apply(&self, request: ApplyRequest) -> Result<Vec<ApplyItem>> {
+        for object in &request.objects {
+            self.ensure_no_hidden_values(object)?;
+        }
         let current = self.cluster().await.map(|c| c.context);
         let elsewhere = request
             .into

@@ -1,10 +1,7 @@
 //! Runs Kubri in the browser: serves the UI and the API it talks to.
 
 mod agents;
-mod api;
-mod audit;
 mod auth;
-mod guard;
 mod oidc;
 mod team;
 
@@ -25,8 +22,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 
-use audit::AuditLog;
 use auth::Auth;
+use kubri_server::audit::{self, AuditLog};
+use kubri_server::{api, guard};
 use team::{Credentials, Team};
 
 #[expect(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
