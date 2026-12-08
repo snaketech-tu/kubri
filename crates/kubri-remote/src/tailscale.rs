@@ -1,7 +1,8 @@
 //! Tailscale as a provider. Kubri asks `tailscale status --json` whether this computer is
 //! signed in and may serve HTTPS, then runs `tailscale serve` (only the user's own devices)
 //! or `tailscale funnel` (the internet) in the foreground, as a child process: the address
-//! goes down with it, also when Kubri quits or crashes.
+//! goes down with it when Kubri stops or drops the publication. A Kubri that is killed leaves
+//! the child running, and the address up, so the app stops it when it quits.
 //!
 //! Tailscale passes each request on to `127.0.0.1` with the sender's account in
 //! `Tailscale-User-Login`, or `Tailscale-Funnel-Request` for one from the internet, and removes

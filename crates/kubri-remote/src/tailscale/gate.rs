@@ -29,8 +29,9 @@ impl TailscaleGate {
         }
     }
 
-    /// Whether `host`, from the `Host` header, names the published address. Tailscale keeps
-    /// the name the sender asked for, so a request for another name did not come through it.
+    /// Whether `host`, from the `Host` header, names the published address. Tailscale passes
+    /// on the name the sender gave, so this does not prove a request came through it; it keeps
+    /// out a web page that points a name of its own at this computer.
     fn is_published(&self, host: &str) -> bool {
         let (name, port) = match host.rsplit_once(':') {
             Some((name, port)) => (name, port.parse::<u16>().ok()),
@@ -52,7 +53,8 @@ impl Gate for TailscaleGate {
                 Exposure::Private => Err(Refusal::NotPublic),
             },
             (Some(_), None) | (None, None) => Err(Refusal::NotThroughProvider),
-            (None, Some(login)) if login.eq_ignore_ascii_case(&self.login) => Ok(Sender::OwnDevice {
+            // Both come from the same profile in Tailscale, so they match exactly.
+            (None, Some(login)) if login == self.login => Ok(Sender::OwnDevice {
                 login: login.to_owned(),
             }),
             (None, Some(_)) => Err(Refusal::OtherAccount),
@@ -107,8 +109,7 @@ mod tests {
                 login: "me@example.com".into()
             })
         );
-        // Domains are not case-sensitive, and some providers capitalize logins.
-        let own = headers(&[(LOGIN, "Me@Example.COM")]);
+        // Host names are not case-sensitive.
         assert!(gate.sender(Some("PC.example.ts.net"), &own).is_ok());
         assert!(gate.sender(Some("pc.example.ts.net:443"), &own).is_ok());
     }
@@ -121,6 +122,7 @@ mod tests {
             "me@example.com.evil.test",
             "xme@example.com",
             "me@example.com ",
+            "Me@Example.COM",
             "",
         ] {
             let sent = headers(&[(LOGIN, login)]);

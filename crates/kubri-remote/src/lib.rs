@@ -89,7 +89,8 @@ pub enum Problem {
     /// Publishing needs a permission on this computer, given once by running `command`.
     #[error("publishing needs a permission on this computer: run {command}")]
     NeedsPermission { command: String },
-    /// The provider asks the user to turn the feature on at `url`.
+    /// The provider asks the user to turn the feature on at `url`, from its own output: shown
+    /// for the user to open, never opened by Kubri itself.
     #[error("the provider asks to turn this on first: {url}")]
     NeedsApproval { url: String },
     #[error("every port the provider can publish on is taken")]

@@ -18,7 +18,9 @@ pub(crate) fn find(candidates: &[PathBuf]) -> Option<PathBuf> {
         } else {
             candidate.clone()
         };
+        // An empty or relative entry would find the tool in whatever folder Kubri started in.
         std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(&name))
             .find(|p| p.is_file())
     })
