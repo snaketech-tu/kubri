@@ -68,6 +68,7 @@ mod terminal;
 mod testing;
 #[cfg(test)]
 mod tests;
+pub mod tls;
 mod typed;
 mod update;
 mod views;

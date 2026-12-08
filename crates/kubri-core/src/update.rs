@@ -33,8 +33,7 @@ struct GitHubRelease {
 }
 
 static CLIENT: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::new(|| {
-    // kube brings ring; reqwest uses whatever provider the process has.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_provider();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         // GitHub refuses requests without one.

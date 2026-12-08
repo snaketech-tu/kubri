@@ -500,8 +500,7 @@ static HTTP: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::
 static PUBLIC: LazyLock<std::result::Result<reqwest::Client, String>> = LazyLock::new(|| client(true));
 
 fn client(public: bool) -> std::result::Result<reqwest::Client, String> {
-    // kube brings ring; reqwest uses whatever provider the process has.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_provider();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .dns_resolver(Arc::new(Resolver { public }))
