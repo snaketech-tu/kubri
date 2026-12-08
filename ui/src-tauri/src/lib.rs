@@ -462,7 +462,8 @@ pub fn run() {
         std::process::exit(kubri_cli::run(args).into());
     }
     if args.iter().skip(1).any(|a| a == "--mcp") {
-        agents::serve_stdio();
+        let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        agents::serve_stdio(kubri_mcp::agent_arg(&args));
         return;
     }
 

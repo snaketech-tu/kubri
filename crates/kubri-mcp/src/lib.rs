@@ -34,9 +34,19 @@ pub struct Connection {
     pub url: Option<String>,
     /// Why the endpoint is not running although it is turned on.
     pub error: Option<String>,
+    /// The shared token, for agents set up without a name.
     pub token: Option<String>,
-    /// The command an agent runs for MCP over stdio: this program with `--mcp`.
+    /// The tokens of the named agents, by id.
+    pub tokens: std::collections::BTreeMap<String, String>,
+    /// The command an agent runs for MCP over stdio: this program with `--mcp`. A named agent
+    /// adds `--agent` and its id.
     pub command: Vec<String>,
+}
+
+/// The id after `--agent` in a command line, for MCP over stdio.
+pub fn agent_arg(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "--agent")?;
+    args.get(at + 1).map(String::as_str)
 }
 
 /// This program started with `--mcp`, as an agent's configuration names it.
@@ -88,6 +98,19 @@ impl Mcp {
             hub,
             busy: Default::default(),
         }
+    }
+
+    /// A server with a Kubri of its own, loaded from this computer's kubeconfig and settings,
+    /// acting for the named agent `agent` or, without one, for any agent.
+    pub fn load(agent: Option<&str>, transport: Transport, hub: Arc<Hub>, read_only: bool) -> Arc<Self> {
+        let kubri = Arc::new(Kubri::load());
+        if read_only {
+            kubri.set_read_only();
+        }
+        if let Some(id) = agent {
+            kubri.set_named_agent(id);
+        }
+        Arc::new(Self::new(kubri, transport, hub))
     }
 
     /// Answers one JSON-RPC message, or a batch of them; `None` for notifications.
@@ -154,6 +177,9 @@ impl Mcp {
             return false;
         }
         self.kubri.reload_settings();
+        if !self.kubri.agent_may_change() {
+            return false;
+        }
         self.kubri
             .settings()
             .contexts
@@ -177,6 +203,7 @@ impl Mcp {
         let context = self.kubri.cluster().await.map(|c| c.context);
         self.hub.record(CallRecord::new(
             self.transport.name(),
+            self.kubri.named_agent().map(|a| a.name),
             name,
             context,
             &arguments,

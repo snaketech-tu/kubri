@@ -11,8 +11,17 @@ url: string | null,
 /**
  * Why the endpoint is not running although it is turned on.
  */
-error: string | null, token: string | null, 
+error: string | null, 
 /**
- * The command an agent runs for MCP over stdio: this program with `--mcp`.
+ * The shared token, for agents set up without a name.
+ */
+token: string | null, 
+/**
+ * The tokens of the named agents, by id.
+ */
+tokens: { [key in string]: string }, 
+/**
+ * The command an agent runs for MCP over stdio: this program with `--mcp`. A named agent
+ * adds `--agent` and its id.
  */
 command: Array<string>, };

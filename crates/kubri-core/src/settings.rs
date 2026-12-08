@@ -337,8 +337,12 @@ pub struct AgentSettings {
     pub http: bool,
     /// The port of that endpoint in the desktop app; the web server uses its own port.
     pub port: u16,
-    /// Agents may read the values of Secrets; otherwise they see only the keys.
+    /// Agents may read the values of Secrets; otherwise they see only the keys. For named
+    /// agents their own setting counts instead.
     pub secrets: bool,
+    /// Agents set up by name, each with a token of its own and its own rights. Others use the
+    /// shared token and the settings above.
+    pub named: Vec<NamedAgent>,
 }
 
 impl Default for AgentSettings {
@@ -347,8 +351,64 @@ impl Default for AgentSettings {
             http: false,
             port: 7879,
             secrets: false,
+            named: Vec::new(),
         }
     }
+}
+
+impl AgentSettings {
+    /// The named agent `id`, if the settings list it.
+    pub fn agent(&self, id: &str) -> Option<&NamedAgent> {
+        self.named.iter().find(|a| a.id == id)
+    }
+
+    /// Refuses names and ids an agent cannot have: an id names a file and a command-line
+    /// argument, so it is short and plain.
+    fn check(&self) -> Result<()> {
+        for (i, agent) in self.named.iter().enumerate() {
+            if !valid_agent_id(&agent.id) {
+                return Err(Error::Unsupported(format!(
+                    "an agent's id must be 1 to 40 lowercase letters, digits or dashes, not `{}`",
+                    agent.id
+                )));
+            }
+            if agent.name.trim().is_empty() {
+                return Err(Error::Unsupported("an agent needs a name".into()));
+            }
+            if self.named[..i].iter().any(|a| a.id == agent.id) {
+                return Err(Error::Unsupported(format!(
+                    "there is already an agent with the id `{}`",
+                    agent.id
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether `id` can name an agent: 1 to 40 lowercase letters, digits or dashes.
+pub fn valid_agent_id(id: &str) -> bool {
+    (1..=40).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// An AI agent set up by name, such as Claude Code or Codex.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NamedAgent {
+    /// Names its token and is passed as `--agent` over stdio, such as `codex`.
+    pub id: String,
+    /// What Kubri shows, such as "Codex".
+    pub name: String,
+    /// It may change contexts that allow agents to; otherwise it only reads.
+    #[serde(default)]
+    pub may_change: bool,
+    /// It may read the values of Secrets.
+    #[serde(default)]
+    pub secrets: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -653,6 +713,7 @@ impl Kubri {
 
     /// Sets what AI agents may do.
     pub fn set_agent_settings(&self, value: AgentSettings) -> Result<Settings> {
+        value.check()?;
         self.update_settings(|s| {
             s.agents = value;
             Ok(())

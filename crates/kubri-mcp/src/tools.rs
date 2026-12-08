@@ -687,7 +687,7 @@ async fn list_contexts(kubri: &Kubri) -> Result<String, String> {
             ));
         }
         notes.push(
-            if s.agent_writes && !s.production && !s.read_only {
+            if s.agent_writes && !s.production && !s.read_only && kubri.agent_may_change() {
                 "agents may change it, with the user's confirmation"
             } else {
                 "read-only for agents"
@@ -801,7 +801,7 @@ async fn get_object(kubri: &Kubri, args: &Args<'_>) -> Result<String, String> {
     let (target, _) = object(kubri, args, args.need("resource")?).await?;
     let mut value = kubri.get(&target).await.map_err(text)?;
     redact::noise(&mut value);
-    if !kubri.settings().agents.secrets {
+    if !kubri.agent_reads_secrets() {
         redact::secret(&mut value);
     }
     Ok(render::yaml(&value))
@@ -1095,6 +1095,7 @@ async fn change(
         other => return Err(format!("unknown tool {other}")),
     };
     hub.confirm(
+        kubri.named_agent().map(|a| a.name),
         tool.name,
         Some(context.clone()),
         summary.clone(),

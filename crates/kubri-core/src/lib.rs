@@ -140,7 +140,7 @@ pub use sanitizer::{Finding, Issue, Level, SanitizerReport, SanitizerSection};
 pub use search::{FieldTest, SearchHit, SearchProblem, SearchRequest, SearchResult};
 pub use settings::{
     AgentSettings, ColumnSettings, ConnectionSettings, ContextSettings, CustomColumn, DiffSettings,
-    ExperimentalSettings, FavoriteForward, LabelTemplate, SavedSearch, Settings,
+    ExperimentalSettings, FavoriteForward, LabelTemplate, NamedAgent, SavedSearch, Settings, valid_agent_id,
 };
 pub use snapshot::SnapshotInfo;
 pub use update::{LatestRelease, ReleaseChanges, latest_release};
@@ -211,6 +211,8 @@ pub struct Kubri {
     read_only: AtomicBool,
     /// Acting for an AI agent: changes need the context's consent in the settings.
     agent: AtomicBool,
+    /// The named agent acted for, whose own rights then count; unset for other agents.
+    agent_id: std::sync::OnceLock<String>,
     /// Shared with the Kubris made for people by [`Kubri::for_person`].
     settings: team::SharedSettings,
     /// Locked contexts unlocked until then, by name. Never saved: a restart locks them again.
@@ -303,6 +305,36 @@ impl Kubri {
         self.agent.store(true, Ordering::Relaxed);
     }
 
+    /// Acts for the agent named `id` in the settings from now on: on top of [`Kubri::set_agent`],
+    /// its own rights count. An agent the settings no longer list only reads.
+    pub fn set_named_agent(&self, id: &str) {
+        self.set_agent();
+        let _ = self.agent_id.set(id.to_owned());
+    }
+
+    /// The named agent this Kubri acts for, as the settings have it now.
+    pub fn named_agent(&self) -> Option<NamedAgent> {
+        let id = self.agent_id.get()?;
+        self.settings().agents.agent(id).cloned()
+    }
+
+    /// Whether the agent this Kubri acts for may read Secret values.
+    pub fn agent_reads_secrets(&self) -> bool {
+        match self.agent_id.get() {
+            Some(_) => self.named_agent().is_some_and(|a| a.secrets),
+            None => self.settings().agents.secrets,
+        }
+    }
+
+    /// Whether the agent this Kubri acts for may change anything at all; the context still
+    /// has to allow it. Agents set up without a name leave this to the context alone.
+    pub fn agent_may_change(&self) -> bool {
+        match self.agent_id.get() {
+            Some(_) => self.named_agent().is_some_and(|a| a.may_change),
+            None => true,
+        }
+    }
+
     pub fn from_kubeconfig(kubeconfig: Kubeconfig) -> Self {
         Self::with_kubeconfig(Ok(kubeconfig))
     }
@@ -328,6 +360,7 @@ impl Kubri {
             benchmarks: Default::default(),
             read_only: AtomicBool::new(false),
             agent: AtomicBool::new(false),
+            agent_id: Default::default(),
             settings,
             unlocks: Default::default(),
             others: Default::default(),

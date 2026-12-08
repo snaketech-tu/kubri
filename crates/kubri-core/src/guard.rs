@@ -11,6 +11,9 @@ use serde::Serialize;
 use crate::session::Session;
 use crate::{Error, Kubri, Result};
 
+/// Why a named agent without the right to change may not.
+pub(crate) const AGENT_READS_ONLY: &str = "this AI agent may only read; allow it changes in Kubri's settings";
+
 /// How long unlocking a locked context lasts.
 pub const UNLOCK_FOR: Duration = Duration::from_secs(15 * 60);
 
@@ -90,6 +93,8 @@ impl Kubri {
         if self.agent.load(Ordering::Relaxed) {
             let reason = if settings.production {
                 Some("AI agents never change a production context")
+            } else if !self.agent_may_change() {
+                Some(AGENT_READS_ONLY)
             } else if !settings.agent_writes {
                 Some("AI agents may not change this context; allow it in Kubri's settings")
             } else if settings.locked {

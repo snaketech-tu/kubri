@@ -155,6 +155,9 @@ struct Args {
     /// Serve MCP over stdio for an AI agent instead of the web UI. Agents only read this way.
     #[arg(long)]
     mcp: bool,
+    /// With --mcp: the id of the agent set up by name in Kubri's settings, whose own rights count.
+    #[arg(long, requires = "mcp", value_name = "ID")]
+    agent: Option<String>,
 }
 
 #[expect(
@@ -191,7 +194,7 @@ fn main() -> ExitCode {
         return ExitCode::from(kubri_cli::run(raw));
     };
     match tokio::runtime::Runtime::new() {
-        Ok(runtime) if args.mcp => runtime.block_on(serve_mcp()),
+        Ok(runtime) if args.mcp => runtime.block_on(serve_mcp(args.agent.as_deref())),
         Ok(runtime) => runtime.block_on(serve(args)),
         Err(err) => {
             tracing::error!("{err}");
@@ -201,12 +204,10 @@ fn main() -> ExitCode {
 }
 
 /// MCP over stdio, for an agent that starts Kubri itself.
-async fn serve_mcp() -> ExitCode {
-    let kubri = Arc::new(Kubri::load());
-    // No Kubri window can confirm a change made this way.
-    kubri.set_read_only();
+async fn serve_mcp(agent: Option<&str>) -> ExitCode {
+    // No Kubri window can confirm a change made this way, so it only reads.
     let hub = Arc::new(kubri_mcp::Hub::for_this_computer());
-    let mcp = Arc::new(kubri_mcp::Mcp::new(kubri, kubri_mcp::Transport::Stdio, hub));
+    let mcp = kubri_mcp::Mcp::load(agent, kubri_mcp::Transport::Stdio, hub, true);
     match kubri_mcp::stdio::serve(mcp).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

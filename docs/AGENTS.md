@@ -12,6 +12,16 @@ Kubri is an [MCP](https://modelcontextprotocol.io) server. AI agents such as Cla
 
 Settings → AI agents shows the exact command for Claude Code (`claude mcp add …`) and the JSON for other clients, with the right path and token.
 
+## Agents by name
+
+Under **Your agents**, add each agent you use by name, such as Codex or Claude Code. Each one gets:
+
+- **Its own rights.** **Only read** sets it up over stdio, with `--agent` and its id after `--mcp` (`kubri --mcp --agent codex`), so it works while the Kubri window is closed. **Read and change** sets it up over HTTP. It may then change contexts that allow agents to, as described below.
+- **Its own token**, for HTTP. **New token** locks out that agent alone, and **Remove** locks it out for good, without setting up the others again.
+- **Its own choice about Secret values.**
+
+Its name shows in the list of tool calls and in the window that asks you to allow a change. Agents not added by name share one token and the settings under **Other agents**.
+
 ## Tools
 
 | Tool | What it does |
@@ -38,7 +48,8 @@ Resources can be named as with kubectl: `pods`, `po`, `deploy`, `deployments.app
 
 - **Change a cluster, by default.** A context allows changes only when **AI agents may change it** is on in its settings. Production contexts never allow it, nor do read-only ones, locked ones, or any context when Kubri runs with `--read-only` or the k9s `readOnly` setting. Namespaces marked as production are never changed either. These rules are enforced in Kubri's core, not only by hiding the tools.
 - **Change anything without you.** Each change waits for **Allow** in the Kubri window, which shows what will happen and the equivalent `kubectl` command. With no window open, or no answer within two minutes, the change is refused.
-- **Read Secret values.** Agents see a Secret's keys and sizes. **Agents may read Secret values** in the settings lifts this.
+- **Change anything, as a named agent that only reads.** A named agent needs **Read and change** on top of a context that allows it.
+- **Read Secret values.** Agents see a Secret's keys and sizes. **Secret values** for a named agent, or **Other agents may read Secret values**, lifts this.
 - **Do more than you may.** Every call goes to the cluster with your credentials, so RBAC applies as it does to you.
 - **Flood their context.** Lists default to 100 rows and logs to 100 lines per container. Any result is cut after about 60 KB, with a note on how to ask for less.
 

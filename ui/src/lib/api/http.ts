@@ -162,7 +162,7 @@ export const httpBackend: Backend = {
 		return response.json();
 	},
 	agentConnection: () => request('GET', '/agents'),
-	newAgentToken: () => request('POST', '/agents/token'),
+	newAgentToken: (id) => request('POST', '/agents/token', id ? { id } : {}),
 	agentRequests: () => request('GET', '/agents/pending'),
 	answerAgent: (id, allow) => request('POST', '/agents/answer', { id, allow }),
 	agentCalls: () => request('GET', '/agents/calls'),

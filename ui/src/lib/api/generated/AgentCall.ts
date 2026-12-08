@@ -7,7 +7,11 @@ export type AgentCall = {
 /**
  * Seconds since the Unix epoch.
  */
-time: number, transport: 'stdio' | 'http', tool: string, context: string | null, arguments: Record<string, unknown>, 
+time: number, transport: 'stdio' | 'http', 
+/**
+ * The named agent that made the call, such as "Codex".
+ */
+agent?: string, tool: string, context: string | null, arguments: Record<string, unknown>, 
 /**
  * Why the call failed, if it did.
  */

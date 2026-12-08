@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { callArguments, httpSnippets, stdioSnippets } from './agents';
+import { agentId, callArguments, httpSnippets, stdioSnippets } from './agents';
 
 const connection = {
 	url: 'http://127.0.0.1:7879/mcp',
 	error: null,
 	token: 'abc',
+	tokens: {},
 	command: ['/Applications/Kubri.app/Contents/MacOS/kubri', '--mcp']
 };
 
@@ -14,6 +15,14 @@ describe('agent snippets', () => {
 		expect(code.text).toBe('claude mcp add kubri -- /Applications/Kubri.app/Contents/MacOS/kubri --mcp');
 		expect(JSON.parse(desktop.text)).toEqual({
 			mcpServers: { kubri: { command: '/Applications/Kubri.app/Contents/MacOS/kubri', args: ['--mcp'] } }
+		});
+	});
+
+	it('names a named agent with --agent', () => {
+		const [code, desktop] = stdioSnippets(connection, 'codex');
+		expect(code.text).toBe('claude mcp add kubri -- /Applications/Kubri.app/Contents/MacOS/kubri --mcp --agent codex');
+		expect(JSON.parse(desktop.text)).toEqual({
+			mcpServers: { kubri: { command: '/Applications/Kubri.app/Contents/MacOS/kubri', args: ['--mcp', '--agent', 'codex'] } }
 		});
 	});
 
@@ -33,5 +42,15 @@ describe('agent snippets', () => {
 
 	it('writes arguments in one line', () => {
 		expect(callArguments({ resource: 'pods', limit: 5, wide: true })).toBe('resource=pods limit=5 wide=true');
+	});
+
+	it('makes plain, unique ids from names', () => {
+		expect(agentId('Claude Code', [])).toBe('claude-code');
+		expect(agentId('Codex', ['codex'])).toBe('codex-2');
+		expect(agentId('Codex', ['codex', 'codex-2'])).toBe('codex-3');
+		expect(agentId('Gemini CLI (Arbeit)', [])).toBe('gemini-cli-arbeit');
+		expect(agentId('Über', [])).toBe('uber');
+		expect(agentId('!!!', [])).toBe('agent');
+		expect(agentId('x'.repeat(60), []).length).toBeLessThanOrEqual(40);
 	});
 });

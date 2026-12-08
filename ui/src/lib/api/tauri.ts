@@ -67,7 +67,7 @@ export const tauriBackend: Backend = {
 	openSnapshot: async (file) =>
 		invoke('open_snapshot', new Uint8Array(await file.arrayBuffer()), { headers: { 'x-name': encodeURIComponent(file.name) } }),
 	agentConnection: () => invoke('agents_connection'),
-	newAgentToken: () => invoke('agents_new_token'),
+	newAgentToken: (id) => invoke('agents_new_token', { id: id ?? null }),
 	agentRequests: () => invoke('agents_pending'),
 	answerAgent: (id, allow) => invoke('agents_answer', { id, allow }),
 	agentCalls: () => invoke('agents_calls'),

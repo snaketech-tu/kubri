@@ -25,20 +25,18 @@ impl Agents {
     /// The MCP server of this web server: a Kubri of its own, read-only when `read_only`.
     pub fn new(kubri: Arc<Kubri>, addr: SocketAddr, read_only: bool) -> Arc<Self> {
         let hub = Arc::new(Hub::for_this_computer());
-        let agent = Arc::new(Kubri::load());
-        if read_only {
-            agent.set_read_only();
-        }
         let (token, token_error) = match kubri_mcp::http::token() {
             Ok(token) => (token, None),
             Err(err) => (String::new(), Some(format!("cannot keep a token: {err}"))),
         };
-        let settings = kubri.clone();
-        let http = Arc::new(HttpState {
-            mcp: Arc::new(Mcp::new(agent, Transport::Http, hub.clone())),
-            token: std::sync::RwLock::new(token),
-            enabled: Box::new(move || settings.settings().agents.http),
-        });
+        let (on, named, made) = (kubri.clone(), kubri.clone(), hub.clone());
+        let http = Arc::new(HttpState::new(
+            Mcp::load(None, Transport::Http, hub.clone(), read_only),
+            token,
+            Box::new(move || on.settings().agents.http),
+            Box::new(move || named.settings().agents.named.into_iter().map(|a| a.id).collect()),
+            Box::new(move |id| Mcp::load(Some(id), Transport::Http, made.clone(), read_only)),
+        ));
         let host = if addr.ip().is_unspecified() {
             SocketAddr::from(([127, 0, 0, 1], addr.port()))
         } else {
@@ -76,6 +74,7 @@ impl Agents {
             url: (on && self.token_error.is_none()).then(|| self.url.clone()),
             error: if on { self.token_error.clone() } else { None },
             token: (!token.is_empty()).then_some(token),
+            tokens: self.http.named_tokens(),
             command: kubri_mcp::stdio_command(),
         }
     }
@@ -93,6 +92,7 @@ pub fn off() -> Router {
                     url: None,
                     error: Some(WHY.into()),
                     token: None,
+                    tokens: Default::default(),
                     command: kubri_mcp::stdio_command(),
                 })
             }),
@@ -110,10 +110,26 @@ async fn connection(State(agents): State<Arc<Agents>>) -> Json<Connection> {
     Json(agents.connection())
 }
 
-async fn new_token(State(agents): State<Arc<Agents>>) -> Result<Json<Connection>, (StatusCode, String)> {
-    let token =
-        kubri_mcp::http::new_token().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    *agents.http.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+/// Which token `/agents/token` makes anew: a named agent's, or the shared one.
+#[derive(Deserialize, Default)]
+struct NewToken {
+    id: Option<String>,
+}
+
+async fn new_token(
+    State(agents): State<Arc<Agents>>,
+    body: Option<Json<NewToken>>,
+) -> Result<Json<Connection>, (StatusCode, String)> {
+    let failed = |e: std::io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    match body.unwrap_or_default().0.id {
+        Some(id) => {
+            agents.http.new_named_token(&id).map_err(failed)?;
+        }
+        None => {
+            let token = kubri_mcp::http::new_token().map_err(failed)?;
+            *agents.http.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+        }
+    }
     Ok(Json(agents.connection()))
 }
 

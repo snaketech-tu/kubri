@@ -3,6 +3,8 @@
 	import { roving } from '../roving';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { callArguments, httpSnippets, shownToken, stdioSnippets, type AgentSnippet } from '../agents';
+	import AgentSnippets from './AgentSnippets.svelte';
+	import NamedAgents from './NamedAgents.svelte';
 	import { backend, type AgentCall, type AgentConnection } from '../api';
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
@@ -61,11 +63,6 @@
 		);
 	}
 
-	/** What a snippet looks like on screen, with the token hidden unless shown. */
-	function display(snippet: AgentSnippet) {
-		return connection?.token ? snippet.text.replaceAll(connection.token, shownToken(connection.token, showToken)) : snippet.text;
-	}
-
 	function time(seconds: number) {
 		return new Date(seconds * 1000).toLocaleString();
 	}
@@ -76,6 +73,11 @@
 	<p class="muted">
 		{t('Kubri is an MCP server: AI agents such as Claude Code, Claude Desktop or an IDE assistant can read your clusters through it, with your permissions. Secrets stay hidden and every call is logged here.')}
 	</p>
+
+	<NamedAgents bind:connection />
+
+	<h3>{t('Other agents')}</h3>
+	<p class="muted small">{t('Agents not added above share one token and the settings below.')}</p>
 
 	<div class="ways" role="tablist" aria-label={t('How agents connect')} {@attach roving({ items: '[role="tab"]', orientation: 'horizontal', activate: true })}>
 		<button role="tab" aria-selected={way === 'http'} class:active={way === 'http'} onclick={() => (way = 'http')}>
@@ -140,24 +142,12 @@
 		</p>
 	{/if}
 
-	{#if snippets.length}
-		{#each snippets as snippet (snippet.client)}
-			<div class="snippet">
-				<div class="snippet-head">
-					<span>{snippet.client}</span>
-					<button class="small" onclick={() => copy(snippet.text, snippet.json ? t('Copied the configuration') : t('Copied the command'))}>
-						{t('Copy')}
-					</button>
-				</div>
-				<pre>{display(snippet)}</pre>
-			</div>
-		{/each}
-	{/if}
+	<AgentSnippets {snippets} token={connection?.token ?? null} {showToken} />
 
 	<label class="check">
 		<input type="checkbox" checked={agents.secrets} onchange={(e) => update({ secrets: e.currentTarget.checked })} />
 		<span>
-			<strong>{t('Agents may read Secret values')}</strong>
+			<strong>{t('Other agents may read Secret values')}</strong>
 			<small>{t('Otherwise they see a Secret\'s keys and sizes, never its values.')}</small>
 		</span>
 	</label>
@@ -173,7 +163,7 @@
 					{#each calls.slice(0, 50) as call, i (i)}
 						<tr>
 							<td class="nowrap">{time(call.time)}</td>
-							<td><code>{call.tool}</code> <span class="muted small">{call.transport}</span></td>
+							<td><code>{call.tool}</code> <span class="muted small">{call.agent ?? call.transport}</span></td>
 							<td class="args"><code>{callArguments(call.arguments)}</code></td>
 							<td>{call.context ? app.prefs.contextName(call.context) : '–'}</td>
 							<td class:bad={call.error}>{call.error ?? t('ok, {ms} ms', { ms: call.millis })}</td>
@@ -276,8 +266,7 @@
 	.endpoint + p {
 		margin-left: 24px;
 	}
-	code,
-	pre {
+	code {
 		font-family: var(--mono);
 	}
 	button.small {
@@ -286,30 +275,6 @@
 		border-radius: 6px;
 		background: var(--surface-1);
 		font-size: 12px;
-	}
-	.snippet {
-		margin: 0 0 12px;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		overflow: hidden;
-	}
-	.snippet-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 5px 10px;
-		background: var(--surface-2);
-		font-size: 12px;
-		color: var(--text-muted);
-	}
-	pre {
-		margin: 0;
-		padding: 8px 12px;
-		overflow: auto;
-		font-size: 12px;
-		line-height: 1.5;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
 	}
 	.calls {
 		max-height: 320px;

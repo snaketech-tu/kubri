@@ -132,6 +132,72 @@ async fn agents_change_only_contexts_that_allow_it() {
 }
 
 #[tokio::test]
+async fn named_agents_change_and_read_secrets_only_with_their_own_rights() {
+    let kubri = Kubri::with_kubeconfig(Err("not found".into()));
+    let dev = ContextSettings {
+        agent_writes: true,
+        ..Default::default()
+    };
+    kubri.set_context_settings("dev", dev).unwrap();
+    let agent = |may_change: bool, secrets: bool| crate::NamedAgent {
+        id: "codex".into(),
+        name: "Codex".into(),
+        may_change,
+        secrets,
+    };
+    let set = |named: Vec<crate::NamedAgent>| {
+        let mut agents = kubri.settings().agents;
+        agents.secrets = true;
+        agents.named = named;
+        kubri.set_agent_settings(agents).unwrap();
+    };
+    set(vec![agent(false, false)]);
+    kubri.set_named_agent("codex");
+    assert_eq!(kubri.named_agent().unwrap().name, "Codex");
+    let guard = kubri.guard_for(Some("dev")).await;
+    assert!(guard.read_only, "{guard:?}");
+    assert!(guard.reason.unwrap().contains("may only read"));
+    assert!(
+        !kubri.agent_reads_secrets(),
+        "its own setting counts, not the shared one"
+    );
+
+    set(vec![agent(true, true)]);
+    assert!(!kubri.guard_for(Some("dev")).await.read_only);
+    assert!(kubri.agent_reads_secrets());
+    // The context must still allow it, and production never does.
+    assert!(kubri.guard_for(Some("other")).await.read_only);
+
+    // Removed from the settings, it only reads.
+    set(Vec::new());
+    assert!(kubri.named_agent().is_none());
+    assert!(kubri.guard_for(Some("dev")).await.read_only);
+    assert!(!kubri.agent_reads_secrets());
+}
+
+#[test]
+fn agent_ids_are_plain_and_unique() {
+    let kubri = Kubri::with_kubeconfig(Err("not found".into()));
+    let agent = |id: &str, name: &str| crate::NamedAgent {
+        id: id.into(),
+        name: name.into(),
+        may_change: false,
+        secrets: false,
+    };
+    let set = |named: Vec<crate::NamedAgent>| {
+        let mut agents = kubri.settings().agents;
+        agents.named = named;
+        kubri.set_agent_settings(agents)
+    };
+    assert!(set(vec![agent("claude-code", "Claude Code"), agent("codex", "Codex")]).is_ok());
+    for id in ["", "../x", "Codex", "a b", &"x".repeat(41)] {
+        assert!(set(vec![agent(id, "X")]).is_err(), "{id:?}");
+    }
+    assert!(set(vec![agent("codex", " ")]).is_err());
+    assert!(set(vec![agent("codex", "A"), agent("codex", "B")]).is_err());
+}
+
+#[tokio::test]
 async fn agents_leave_namespaces_alone_by_their_labels() {
     let kubri = Kubri::from_kubeconfig(Kubeconfig::default());
     let (client, requests) = testing::client(|req| {

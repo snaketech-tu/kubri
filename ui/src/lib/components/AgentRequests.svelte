@@ -71,7 +71,7 @@
 >
 	{#if request}
 		{@const settings = app.prefs.contextSettingsOf(request.context)}
-		<h2>{t('An AI agent asks to make a change')}</h2>
+		<h2>{request.agent ? t('{name} asks to make a change', { name: request.agent }) : t('An AI agent asks to make a change')}</h2>
 		<p class="summary">{request.summary}</p>
 		<p class="muted">
 			{#each parts(t('On {context}. Nothing happens unless you allow it.')) as part, i (i)}{#if 'text' in part}{part.text}{:else}<strong

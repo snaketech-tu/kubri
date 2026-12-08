@@ -26,6 +26,10 @@ const LOG_SHOWN: usize = 200;
 #[ts(export, rename = "AgentRequest")]
 pub struct ConfirmRequest {
     pub id: u64,
+    /// The named agent asking, such as "Codex".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent: Option<String>,
     pub tool: String,
     pub context: Option<String>,
     /// What the change does, in a sentence.
@@ -43,6 +47,10 @@ pub struct CallRecord {
     pub time: u64,
     #[ts(type = "'stdio' | 'http'")]
     pub transport: String,
+    /// The named agent that made the call, such as "Codex".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent: Option<String>,
     pub tool: String,
     pub context: Option<String>,
     #[ts(type = "Record<string, unknown>")]
@@ -55,6 +63,7 @@ pub struct CallRecord {
 impl CallRecord {
     pub(crate) fn new(
         transport: &str,
+        agent: Option<String>,
         tool: &str,
         context: Option<String>,
         arguments: &Value,
@@ -67,6 +76,7 @@ impl CallRecord {
                 .map(|d| d.as_secs())
                 .unwrap_or_default(),
             transport: transport.to_owned(),
+            agent,
             tool: tool.to_owned(),
             context,
             arguments: arguments.clone(),
@@ -139,6 +149,7 @@ impl Hub {
     /// Waits until a person allows the change in the Kubri window.
     pub(crate) async fn confirm(
         &self,
+        agent: Option<String>,
         tool: &str,
         context: Option<String>,
         summary: String,
@@ -154,6 +165,7 @@ impl Hub {
         self.pending_list().push(Pending {
             request: ConfirmRequest {
                 id,
+                agent,
                 tool: tool.to_owned(),
                 context,
                 summary,
@@ -219,14 +231,16 @@ mod tests {
     #[tokio::test]
     async fn changes_need_an_open_window_and_an_answer() {
         let hub = std::sync::Arc::new(Hub::new(None));
-        let refused = hub.confirm("scale", None, "Scale".into(), "kubectl".into()).await;
+        let refused = hub
+            .confirm(None, "scale", None, "Scale".into(), "kubectl".into())
+            .await;
         assert!(refused.unwrap_err().contains("not open"));
 
         assert!(hub.pending().is_empty());
         let waiting = {
             let hub = hub.clone();
             tokio::spawn(async move {
-                hub.confirm("scale", None, "Scale web".into(), "kubectl".into())
+                hub.confirm(None, "scale", None, "Scale web".into(), "kubectl".into())
                     .await
             })
         };
@@ -248,6 +262,7 @@ mod tests {
         for tool in ["a", "b"] {
             hub.record(CallRecord::new(
                 "stdio",
+                None,
                 tool,
                 None,
                 &Value::Null,
@@ -267,7 +282,8 @@ mod tests {
         for list_first in [true, false] {
             let hub = Hub::new(None);
             hub.pending();
-            let mut waiting = Box::pin(hub.confirm("scale", None, "Scale web".into(), "kubectl".into()));
+            let mut waiting =
+                Box::pin(hub.confirm(None, "scale", None, "Scale web".into(), "kubectl".into()));
             assert!(futures::poll!(waiting.as_mut()).is_pending());
             let id = hub.pending()[0].id;
             drop(waiting);
@@ -283,9 +299,10 @@ mod tests {
     async fn pruning_cancelled_calls_preserves_live_approvals_and_refusals() {
         let hub = Hub::new(None);
         hub.pending();
-        let mut cancelled = Box::pin(hub.confirm("scale", None, "Scale".into(), "kubectl".into()));
-        let mut allowed = Box::pin(hub.confirm("restart", None, "Restart".into(), "kubectl".into()));
-        let mut refused = Box::pin(hub.confirm("delete_object", None, "Delete".into(), "kubectl".into()));
+        let mut cancelled = Box::pin(hub.confirm(None, "scale", None, "Scale".into(), "kubectl".into()));
+        let mut allowed = Box::pin(hub.confirm(None, "restart", None, "Restart".into(), "kubectl".into()));
+        let mut refused =
+            Box::pin(hub.confirm(None, "delete_object", None, "Delete".into(), "kubectl".into()));
         assert!(futures::poll!(cancelled.as_mut()).is_pending());
         assert!(futures::poll!(allowed.as_mut()).is_pending());
         assert!(futures::poll!(refused.as_mut()).is_pending());

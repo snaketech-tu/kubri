@@ -48,6 +48,7 @@ export const CORE_TEXTS = [
 	'AI agents never change a production context',
 	'AI agents never change a production namespace',
 	"AI agents may not change this context; allow it in Kubri's settings",
+	"this AI agent may only read; allow it changes in Kubri's settings",
 	'this context is locked; AI agents cannot unlock it',
 	'this context is locked; unlock it to make changes',
 	'A snapshot does not change, so there is nothing to record',

@@ -8,6 +8,7 @@ import type { AgentCall } from './generated/AgentCall';
 import type { AgentConnection } from './generated/AgentConnection';
 import type { AgentRequest } from './generated/AgentRequest';
 import type { AgentSettings } from './generated/AgentSettings';
+import type { NamedAgent } from './generated/NamedAgent';
 import type { Alias } from './generated/Alias';
 import type { Amounts } from './generated/Amounts';
 import type { ApplyItem } from './generated/ApplyItem';
@@ -273,6 +274,7 @@ export type {
 	Manager,
 	MemoryFix,
 	MetricsKind,
+	NamedAgent,
 	NewContext,
 	NodeFit,
 	NodeRoom,
@@ -390,7 +392,8 @@ export interface Backend {
 	openSnapshot(file: File): Promise<ClusterInfo>;
 	agentConnection(): Promise<AgentConnection>;
 	/** Makes a new token; agents with the old one are refused. */
-	newAgentToken(): Promise<AgentConnection>;
+	/** A new token for the named agent `id`, or the shared one without it. */
+	newAgentToken(id?: string): Promise<AgentConnection>;
 	/** Changes agents wait to have allowed; asking marks the window as open. */
 	agentRequests(): Promise<AgentRequest[]>;
 	answerAgent(id: number, allow: boolean): Promise<boolean>;

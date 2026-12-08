@@ -18,9 +18,10 @@ export function shownToken(token: string, visible: boolean) {
 	return visible ? token : HIDDEN;
 }
 
-/** How to connect common MCP clients to Kubri over stdio, which only reads. */
-export function stdioSnippets(connection: AgentConnection): AgentSnippet[] {
-	const [command, ...args] = connection.command;
+/** How to connect common MCP clients to Kubri over stdio, which only reads; as the agent `agent` when given. */
+export function stdioSnippets(connection: AgentConnection, agent?: string): AgentSnippet[] {
+	const [command, ...rest] = connection.command;
+	const args = agent ? [...rest, '--agent', agent] : rest;
 	return [
 		{
 			client: 'Claude Code',
@@ -64,4 +65,20 @@ export function callArguments(args: Record<string, unknown>): string {
 	return Object.entries(args ?? {})
 		.map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
 		.join(' ');
+}
+
+/** An id for an agent called `name`: lowercase letters, digits and dashes, not one of `taken`. */
+export function agentId(name: string, taken: string[]): string {
+	const base =
+		name
+			.normalize('NFKD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-+|-+$/g, '')
+			.slice(0, 36)
+			.replace(/-+$/, '') || 'agent';
+	let id = base;
+	for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+	return id;
 }

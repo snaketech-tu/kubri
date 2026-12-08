@@ -32,20 +32,18 @@ impl Agents {
     /// The MCP server of the desktop app: a Kubri of its own, read-only when `read_only`.
     pub fn new(kubri: Arc<Kubri>, read_only: bool) -> Arc<Self> {
         let hub = Arc::new(Hub::for_this_computer());
-        let agent = Arc::new(Kubri::load());
-        if read_only {
-            agent.set_read_only();
-        }
         let token = kubri_mcp::http::token().unwrap_or_else(|err| {
             tracing::warn!("cannot keep a token for agents: {err}");
             String::new()
         });
-        let settings = kubri.clone();
-        let http = Arc::new(HttpState {
-            mcp: Arc::new(Mcp::new(agent, Transport::Http, hub.clone())),
-            token: std::sync::RwLock::new(token),
-            enabled: Box::new(move || settings.settings().agents.http),
-        });
+        let (on, named, made) = (kubri.clone(), kubri.clone(), hub.clone());
+        let http = Arc::new(HttpState::new(
+            Mcp::load(None, Transport::Http, hub.clone(), read_only),
+            token,
+            Box::new(move || on.settings().agents.http),
+            Box::new(move || named.settings().agents.named.into_iter().map(|a| a.id).collect()),
+            Box::new(move |id| Mcp::load(Some(id), Transport::Http, made.clone(), read_only)),
+        ));
         Arc::new(Self {
             kubri,
             hub,
@@ -93,14 +91,15 @@ impl Agents {
             url: port.map(|p| format!("http://127.0.0.1:{p}/mcp")),
             error: self.error.locked().clone(),
             token: (!token.is_empty()).then_some(token),
+            tokens: self.http.named_tokens(),
             command: kubri_mcp::stdio_command(),
         }
     }
 }
 
-/// MCP over stdio, when an agent starts the app with `--mcp`: no window, and only reading,
-/// since no window can confirm a change.
-pub fn serve_stdio() {
+/// MCP over stdio, when an agent starts the app with `--mcp` (and `--agent` with its id, when
+/// it was set up by name): no window, and only reading, since no window can confirm a change.
+pub fn serve_stdio(agent: Option<&str>) {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
@@ -109,10 +108,8 @@ pub fn serve_stdio() {
         }
     };
     runtime.block_on(async {
-        let kubri = Arc::new(Kubri::load());
-        kubri.set_read_only();
         let hub = Arc::new(Hub::for_this_computer());
-        let mcp = Arc::new(Mcp::new(kubri, Transport::Stdio, hub));
+        let mcp = Mcp::load(agent, Transport::Stdio, hub, true);
         if let Err(err) = kubri_mcp::stdio::serve(mcp).await {
             tracing::error!("{err}");
         }
@@ -124,10 +121,21 @@ pub async fn agents_connection(agents: State<'_, Arc<Agents>>) -> CommandResult<
     Ok(agents.connection().await)
 }
 
+/// A new token for the named agent `id`, or the shared one without it.
 #[tauri::command]
-pub async fn agents_new_token(agents: State<'_, Arc<Agents>>) -> CommandResult<Connection> {
-    let token = kubri_mcp::http::new_token().map_err(|e| e.to_string())?;
-    *agents.http.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+pub async fn agents_new_token(
+    agents: State<'_, Arc<Agents>>,
+    id: Option<String>,
+) -> CommandResult<Connection> {
+    match id {
+        Some(id) => {
+            agents.http.new_named_token(&id).map_err(|e| e.to_string())?;
+        }
+        None => {
+            let token = kubri_mcp::http::new_token().map_err(|e| e.to_string())?;
+            *agents.http.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+        }
+    }
     Ok(agents.connection().await)
 }
 

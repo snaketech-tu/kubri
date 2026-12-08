@@ -3,7 +3,11 @@
 /**
  * A change an agent asked for, waiting for a person in the Kubri window.
  */
-export type AgentRequest = { id: number, tool: string, context: string | null, 
+export type AgentRequest = { id: number, 
+/**
+ * The named agent asking, such as "Codex".
+ */
+agent?: string, tool: string, context: string | null, 
 /**
  * What the change does, in a sentence.
  */
