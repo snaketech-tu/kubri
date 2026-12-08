@@ -8,8 +8,12 @@
 //! or server passes the device's requests on.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{Call, Error, Kubri, Result, team};
 
@@ -37,6 +41,13 @@ pub(crate) const NO_LOCAL_TERMINAL: &str =
 /// Shown instead of Claude Code and Codex as providers on a remote device.
 pub(crate) const NO_EXPLAIN_CLI: &str =
     "A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.";
+
+/// Why a device does not write a Secret that holds values it was not shown.
+pub(crate) const HIDDEN_VALUES: &str =
+    "this Secret holds values that are hidden on this device; show them first, then change it";
+
+/// How long a device sees the values of Secrets once the user confirmed it there.
+pub const SECRETS_SHOWN_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// What a call does, for deciding whether a remote device may make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,7 +158,12 @@ pub struct DeviceRights {
 impl DeviceRights {
     /// Refuses `call` when the device may not make it, before anything runs.
     pub fn admit(&self, call: Call) -> Result<()> {
-        match (call.effect(), self.access) {
+        self.allows(call.effect())
+    }
+
+    /// Refuses what has `effect` when the device may not do it, such as opening a shell.
+    pub fn allows(&self, effect: Effect) -> Result<()> {
+        match (effect, self.access) {
             (Effect::Reads, _) => Ok(()),
             (Effect::UsesComputer, _) => Err(Error::Unsupported(ONLY_HERE.into())),
             (Effect::ChangesCluster, DeviceAccess::Look) => Err(Error::ReadOnly(LOOK_ONLY.into())),
@@ -171,8 +187,9 @@ pub struct Device {
 pub(crate) enum Remote {
     /// A person signed in to a Kubri shared by a team.
     Person(team::ActAs),
-    /// A device using the Kubri on this computer from elsewhere.
-    Device(Device),
+    /// A device using the Kubri on this computer from elsewhere, and until when it sees the
+    /// values of Secrets, in Unix milliseconds.
+    Device(Device, Arc<AtomicU64>),
 }
 
 impl Kubri {
@@ -182,7 +199,7 @@ impl Kubri {
     /// A device's rights are fixed for the Kubri made for it: make a new one when they change.
     pub fn for_device(&self, device: Device) -> Kubri {
         let mut kubri = Kubri::sharing(self.kubeconfig.clone(), self.settings.clone());
-        kubri.remote = Some(Remote::Device(device));
+        kubri.remote = Some(Remote::Device(device, Arc::default()));
         if self.read_only.load(std::sync::atomic::Ordering::Relaxed) {
             kubri.set_read_only();
         }
@@ -196,7 +213,7 @@ impl Kubri {
     /// The device this Kubri acts for, when it serves a remote device.
     pub fn device(&self) -> Option<&Device> {
         match &self.remote {
-            Some(Remote::Device(device)) => Some(device),
+            Some(Remote::Device(device, _)) => Some(device),
             Some(Remote::Person(_)) | None => None,
         }
     }
@@ -235,7 +252,7 @@ impl Kubri {
         match &self.remote {
             None => Ok(()),
             Some(Remote::Person(_)) => Err(Error::Unsupported(team_reason.to_owned())),
-            Some(Remote::Device(_)) => Err(Error::Unsupported(ONLY_HERE.into())),
+            Some(Remote::Device(..)) => Err(Error::Unsupported(ONLY_HERE.into())),
         }
     }
 
@@ -264,6 +281,54 @@ impl Kubri {
             return Ok(());
         }
         Err(Error::ReadOnly(NO_NODE_SHELL.into()))
+    }
+
+    /// Until when this Kubri, serving a remote device, shows the values of Secrets: `None`
+    /// while they are hidden, and always for a Kubri at this computer.
+    pub fn secrets_shown_until(&self) -> Option<SystemTime> {
+        let Some(Remote::Device(_, until)) = &self.remote else {
+            return None;
+        };
+        let until = UNIX_EPOCH + Duration::from_millis(until.load(Ordering::Relaxed));
+        (until > SystemTime::now()).then_some(until)
+    }
+
+    /// Shows this device the values of Secrets for [`SECRETS_SHOWN_FOR`], once the user
+    /// confirmed it on the device. Does nothing for a Kubri that is not a device's.
+    pub fn show_secrets(&self) {
+        if let Some(Remote::Device(_, until)) = &self.remote {
+            let shown = SystemTime::now() + SECRETS_SHOWN_FOR;
+            let millis = shown.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+            until.store(u64::try_from(millis).unwrap_or(u64::MAX), Ordering::Relaxed);
+        }
+    }
+
+    /// Hides the values of Secrets again, such as when the device signs out.
+    pub fn hide_secrets(&self) {
+        if let Some(Remote::Device(_, until)) = &self.remote {
+            until.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether this Kubri serves a device that does not see the values of Secrets now.
+    pub(crate) fn secrets_hidden(&self) -> bool {
+        self.device().is_some() && self.secrets_shown_until().is_none()
+    }
+
+    /// Replaces the values of Secrets in a reply for a device that does not see them now.
+    pub(crate) fn hide_secret_values(&self, reply: &mut Value) {
+        if self.secrets_hidden() {
+            crate::redact::secrets_within(reply);
+        }
+    }
+
+    /// Refuses to write `object` for a device when it holds a value hidden from the device:
+    /// written back, the mark would replace the real value.
+    pub(crate) fn ensure_no_hidden_values(&self, object: &Value) -> Result<()> {
+        if self.device().is_some() && crate::redact::holds_hidden_value(object) {
+            return Err(Error::Unsupported(HIDDEN_VALUES.into()));
+        }
+        Ok(())
     }
 
     /// The guard for a remote device in `context` with these settings, or `None` when this
@@ -372,7 +437,16 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             verbs: vec!["list".into(), "patch".into()],
             subresources: Vec::new(),
         };
-        *kubri.session.write().await = Some(Arc::new(Session::new(info, client, vec![configmaps])));
+        let secrets = ResourceInfo {
+            reference: ResourceRef {
+                plural: "secrets".into(),
+                ..configmaps.reference.clone()
+            },
+            kind: "Secret".into(),
+            singular: "secret".into(),
+            ..configmaps.clone()
+        };
+        *kubri.session.write().await = Some(Arc::new(Session::new(info, client, vec![configmaps, secrets])));
         requests
     }
 
@@ -961,6 +1035,109 @@ contexts: [{{name: dev, context: {{cluster: c, user: u}}}}, {{name: staging, con
         };
         let refused = phone.helm_change(&change).await.unwrap_err();
         assert_eq!(refused.to_string(), NO_SUBCHARTS);
+    }
+
+    #[tokio::test]
+    async fn a_device_reads_no_secret_values_by_path_or_by_guessing() {
+        let list = json!({ "apiVersion": "v1", "kind": "SecretList", "metadata": {}, "items": [
+            { "metadata": { "name": "db", "namespace": "web" }, "data": { "password": "aHVudGVyMg==" } }] });
+        let secrets = ResourceRef {
+            group: String::new(),
+            version: "v1".into(),
+            plural: "secrets".into(),
+        };
+        let search = crate::SearchRequest {
+            kinds: vec![secrets.clone()],
+            namespace: Some("web".into()),
+            fields: vec![crate::FieldTest {
+                path: ".data.password".into(),
+                op: "~".into(),
+                value: "^aHVu".into(),
+            }],
+            ..Default::default()
+        };
+        let scope = crate::TableScope {
+            paths: Some(".data.password".into()),
+            ..Default::default()
+        };
+        let computer = computer();
+        let phone = computer.for_device(device(DeviceAccess::ChangeProduction, DeviceContexts::All));
+        for (kubri, sees) in [(&computer, true), (&phone, false)] {
+            let answer = list.clone();
+            let requests = connect_with(kubri, "dev", move |_| (200, answer.to_string())).await;
+            let found = kubri.search(&search).await.unwrap();
+            assert_eq!(found.hits.len(), usize::from(sees), "{found:?}");
+            let table = kubri
+                .watch_table(&secrets, Some("web"), scope.clone())
+                .await
+                .unwrap();
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                futures::StreamExt::next(&mut Box::pin(table)),
+            )
+            .await;
+            let whole = requests
+                .locked()
+                .iter()
+                .any(|r| r.uri.contains("includeObject=Object"));
+            assert_eq!(whole, sees, "{:?}", requests.locked());
+        }
+        // Once the device confirmed showing them, it may as well search them.
+        phone.show_secrets();
+        assert_eq!(phone.search(&search).await.unwrap().hits.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_device_sees_secret_values_only_once_shown() {
+        let secret = json!({ "apiVersion": "v1", "kind": "Secret",
+            "metadata": { "name": "db", "namespace": "web" }, "data": { "password": "aHVudGVyMg==" } });
+        let answer = secret.clone();
+        let computer = computer();
+        let phone = computer.for_device(device(DeviceAccess::ChangeProduction, DeviceContexts::All));
+        let requests = connect_with(&phone, "dev", move |_| (200, answer.to_string())).await;
+        let target = ObjectRef {
+            resource: ResourceRef {
+                group: String::new(),
+                version: "v1".into(),
+                plural: "secrets".into(),
+            },
+            namespace: Some("web".into()),
+            name: "db".into(),
+            context: None,
+        };
+        let get = || request(json!({ "call": "getObject", "target": target }));
+        let hidden = phone.call(get()).await.unwrap();
+        assert_eq!(hidden["data"]["password"], "<hidden, 7 bytes>");
+        assert_eq!(phone.secrets_shown_until(), None);
+
+        // Written back, the marks would replace the values.
+        let refused = phone.replace(&target, hidden.clone()).await.unwrap_err();
+        assert_eq!(refused.to_string(), HIDDEN_VALUES);
+        let patch = json!({ "data": { "password": "<hidden, 7 bytes>" } });
+        assert!(phone.patch(&target, patch).await.is_err());
+        let apply: crate::ApplyRequest = serde_json::from_value(json!({ "objects": [hidden] })).unwrap();
+        assert!(phone.apply(apply).await.is_err());
+        assert!(
+            requests.locked().iter().all(|r| r.method == "GET"),
+            "{:?}",
+            requests.locked()
+        );
+
+        phone.show_secrets();
+        assert!(phone.secrets_shown_until().is_some());
+        assert_eq!(phone.call(get()).await.unwrap(), secret);
+        phone.hide_secrets();
+        assert_eq!(
+            phone.call(get()).await.unwrap()["data"]["password"],
+            "<hidden, 7 bytes>"
+        );
+
+        // At the computer, nothing is hidden and showing does nothing.
+        connect_with(&computer, "dev", move |_| (200, secret.to_string())).await;
+        computer.show_secrets();
+        assert_eq!(computer.secrets_shown_until(), None);
+        let value = computer.call(get()).await.unwrap();
+        assert_eq!(value["data"]["password"], "aHVudGVyMg==");
     }
 
     #[tokio::test]

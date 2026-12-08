@@ -2756,6 +2756,7 @@ dependencies = [
  "kubri-cli",
  "kubri-core",
  "kubri-mcp",
+ "kubri-remote",
  "reqwest",
  "ring",
  "rustls",
@@ -2766,6 +2767,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "ts-rs",
 ]
 
 [[package]]

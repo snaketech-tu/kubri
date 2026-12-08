@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use kubri_core::{
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::watch;
 
 use crate::audit::{self, Recorder};
 
@@ -41,7 +43,44 @@ pub fn router(kubri: Arc<Kubri>) -> Router {
         .with_state(kubri)
 }
 
-struct ApiError(kubri_core::Error);
+/// The routes a remote device reaches with a Kubri of its own: the call table, lists, logs and
+/// Explain with the key kept at this computer, which `keys` reads. Nothing here reads or
+/// changes this computer: no snapshots, no keys to set, no plugins or local terminals. A shell
+/// in a pod opens through a route of the caller's own, after the device confirmed it.
+pub fn device_router(kubri: Arc<Kubri>, keys: Keys) -> Router {
+    Router::new()
+        .route("/call", post(call))
+        .route("/explain/key", get(explain_key))
+        .route("/explain/prompt", post(explain_prompt))
+        .route("/explain", post(explain))
+        .route("/table", any(table))
+        .route("/logs", any(logs))
+        .layer(Extension(keys))
+        .with_state(kubri)
+}
+
+/// Where Explain finds the key of a provider, when not in the server's own key files: the
+/// desktop app keeps keys in the system keychain.
+#[derive(Clone)]
+pub struct Keys(pub Arc<dyn Fn(Provider) -> Option<String> + Send + Sync>);
+
+/// Tells the sockets of a session that it ended, such as a remote device's, so they close:
+/// `true`, or the sender going away.
+#[derive(Clone)]
+pub struct Ending(pub watch::Receiver<bool>);
+
+/// Runs a socket's `work` until it is done or the session in `ending` ends.
+pub(crate) async fn until_ended(ending: Option<Extension<Ending>>, work: impl Future<Output = ()>) {
+    let Some(Extension(Ending(mut ended))) = ending else {
+        return work.await;
+    };
+    tokio::select! {
+        () = work => {}
+        _ = ended.wait_for(|ended| *ended) => {}
+    }
+}
+
+pub(crate) struct ApiError(pub(crate) kubri_core::Error);
 
 impl From<kubri_core::Error> for ApiError {
     fn from(err: kubri_core::Error) -> Self {
@@ -140,19 +179,23 @@ struct SetExplainKey {
     key: Option<String>,
 }
 
-/// The key of `provider`. The server keeps each provider's key in its own file that only its
-/// user can read; see [`kubri_core::explain`].
-fn read_key(kubri: &Kubri, provider: Provider) -> Option<String> {
+/// The key of `provider`, from `keys` when given. The server keeps each provider's key in its
+/// own file that only its user can read; see [`kubri_core::explain`].
+fn read_key(kubri: &Kubri, keys: Option<&Extension<Keys>>, provider: Provider) -> Option<String> {
+    if let Some(Extension(Keys(read))) = keys {
+        return read(provider);
+    }
     kubri_core::explain::adopt_old_key_file(kubri.settings().explain.provider);
     kubri_core::explain::read_key_file(provider)
 }
 
 async fn explain_key(
     State(kubri): State<Arc<Kubri>>,
+    keys: Option<Extension<Keys>>,
     Query(query): Query<KeyQuery>,
 ) -> ApiResult<ExplainKey> {
     Ok(Json(ExplainKey {
-        has_key: read_key(&kubri, query.provider).is_some(),
+        has_key: read_key(&kubri, keys.as_ref(), query.provider).is_some(),
     }))
 }
 
@@ -163,16 +206,17 @@ async fn set_explain_key(
     kubri_core::explain::adopt_old_key_file(kubri.settings().explain.provider);
     kubri_core::explain::write_key_file(req.provider, req.key.as_deref())?;
     Ok(Json(ExplainKey {
-        has_key: read_key(&kubri, req.provider).is_some(),
+        has_key: read_key(&kubri, None, req.provider).is_some(),
     }))
 }
 
 async fn explain_prompt(
     State(kubri): State<Arc<Kubri>>,
+    keys: Option<Extension<Keys>>,
     Json(subject): Json<ExplainSubject>,
 ) -> ApiResult<ExplainPrompt> {
     let mut prompt = kubri.explain_prompt(&subject).await?;
-    prompt.has_key = read_key(&kubri, prompt.provider).is_some();
+    prompt.has_key = read_key(&kubri, keys.as_ref(), prompt.provider).is_some();
     Ok(Json(prompt))
 }
 
@@ -182,8 +226,12 @@ struct Explain {
     text: String,
 }
 
-async fn explain(State(kubri): State<Arc<Kubri>>, Json(req): Json<Explain>) -> ApiResult<ExplainAnswer> {
-    let key = read_key(&kubri, kubri.settings().explain.provider);
+async fn explain(
+    State(kubri): State<Arc<Kubri>>,
+    keys: Option<Extension<Keys>>,
+    Json(req): Json<Explain>,
+) -> ApiResult<ExplainAnswer> {
+    let key = read_key(&kubri, keys.as_ref(), kubri.settings().explain.provider);
     Ok(Json(kubri.explain(&req.text, key.as_deref()).await?))
 }
 
@@ -199,6 +247,7 @@ struct TableQuery {
 /// Streams [`kubri_core::TableEvent`]s as JSON text frames until the client disconnects.
 async fn table(
     State(kubri): State<Arc<Kubri>>,
+    ending: Option<Extension<Ending>>,
     Query(query): Query<TableQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -212,7 +261,7 @@ async fn table(
         // the socket, which then stays open, as the desktop app's channel does.
         Err(err) => refused(err).boxed(),
     };
-    ws.on_upgrade(move |socket| forward(socket, events))
+    ws.on_upgrade(move |socket| until_ended(ending, forward(socket, events)))
 }
 
 /// A list that could not start: its error, then nothing until the client goes.
@@ -266,7 +315,7 @@ async fn forward<T: Serialize>(socket: WebSocket, events: impl Stream<Item = T> 
 
 /// Reads the JSON request a streaming socket starts with. Parameters go in a message rather
 /// than the query string because they nest and include numbers and flags.
-async fn first_message<T: DeserializeOwned>(socket: &mut WebSocket) -> Result<T, String> {
+pub(crate) async fn first_message<T: DeserializeOwned>(socket: &mut WebSocket) -> Result<T, String> {
     loop {
         match socket.recv().await {
             Some(Ok(Message::Text(text))) => {
@@ -278,7 +327,7 @@ async fn first_message<T: DeserializeOwned>(socket: &mut WebSocket) -> Result<T,
     }
 }
 
-async fn send_json<T: Serialize>(socket: &mut WebSocket, value: &T) {
+pub(crate) async fn send_json<T: Serialize>(socket: &mut WebSocket, value: &T) {
     if let Ok(text) = serde_json::to_string(value) {
         let _ = socket.send(Message::text(text)).await;
     }
@@ -292,34 +341,41 @@ struct LogsRequest {
 }
 
 /// Streams [`LogEvent`]s as JSON text frames. The client sends a [`LogsRequest`] first.
-async fn logs(State(kubri): State<Arc<Kubri>>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |mut socket| async move {
-        let events = match first_message::<LogsRequest>(&mut socket).await {
-            Ok(req) => kubri
-                .logs(&req.target, req.options)
-                .await
-                .map_err(|e| e.to_string()),
-            Err(err) => Err(err),
-        };
-        match events {
-            Ok(events) => forward(socket, events).await,
-            Err(message) => {
-                send_json(
-                    &mut socket,
-                    &LogEvent::Error {
-                        source: None,
-                        message,
-                    },
-                )
-                .await;
-                send_json(&mut socket, &LogEvent::End).await;
-            }
-        }
-    })
+async fn logs(
+    State(kubri): State<Arc<Kubri>>,
+    ending: Option<Extension<Ending>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.on_upgrade(move |socket| until_ended(ending, stream_logs(kubri, socket)))
 }
 
+async fn stream_logs(kubri: Arc<Kubri>, mut socket: WebSocket) {
+    let events = match first_message::<LogsRequest>(&mut socket).await {
+        Ok(req) => kubri
+            .logs(&req.target, req.options)
+            .await
+            .map_err(|e| e.to_string()),
+        Err(err) => Err(err),
+    };
+    match events {
+        Ok(events) => forward(socket, events).await,
+        Err(message) => {
+            send_json(
+                &mut socket,
+                &LogEvent::Error {
+                    source: None,
+                    message,
+                },
+            )
+            .await;
+            send_json(&mut socket, &LogEvent::End).await;
+        }
+    }
+}
+
+/// A shell or attach in a container.
 #[derive(Deserialize)]
-struct TerminalRequest {
+pub(crate) struct TerminalRequest {
     target: ObjectRef,
     #[serde(default)]
     options: TerminalOptions,
@@ -341,23 +397,30 @@ async fn terminal(
 ) -> Response {
     ws.on_upgrade(move |mut socket| async move {
         let opened = match first_message::<TerminalRequest>(&mut socket).await {
-            Ok(req) => {
-                let opened = kubri
-                    .open_terminal(&req.target, req.options)
-                    .await
-                    .map_err(|e| e.to_string());
-                if let Some(Extension(recorder)) = &recorder {
-                    let result = opened.as_ref().map(|_| ()).map_err(Clone::clone);
-                    recorder
-                        .record("shell", Some(audit::Target::of(&req.target)), result)
-                        .await;
-                }
-                opened
-            }
+            Ok(req) => open_shell(&kubri, recorder.as_ref().map(|r| &r.0), req).await,
             Err(err) => Err(err),
         };
         run_terminal(socket, opened).await;
     })
+}
+
+/// Opens the terminal of `req` and writes it down.
+pub(crate) async fn open_shell(
+    kubri: &Kubri,
+    recorder: Option<&Recorder>,
+    req: TerminalRequest,
+) -> Result<Terminal, String> {
+    let opened = kubri
+        .open_terminal(&req.target, req.options)
+        .await
+        .map_err(|e| e.to_string());
+    if let Some(recorder) = recorder {
+        let result = opened.as_ref().map(|_| ()).map_err(Clone::clone);
+        recorder
+            .record("shell", Some(audit::Target::of(&req.target)), result)
+            .await;
+    }
+    opened
 }
 
 /// A plugin in a terminal: the client sends a [`PluginRun`] first, then it works like
@@ -428,7 +491,7 @@ async fn create_local_cluster(State(kubri): State<Arc<Kubri>>, ws: WebSocketUpgr
 }
 
 /// Connects the socket to the terminal, or tells why it could not be opened.
-async fn run_terminal(mut socket: WebSocket, opened: Result<Terminal, String>) {
+pub(crate) async fn run_terminal(mut socket: WebSocket, opened: Result<Terminal, String>) {
     let terminal = match opened {
         Ok(terminal) => terminal,
         Err(message) => {

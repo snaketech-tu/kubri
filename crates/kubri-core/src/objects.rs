@@ -167,6 +167,7 @@ impl Kubri {
     /// `object` was read.
     pub async fn replace(&self, obj: &ObjectRef, object: Value) -> Result<Value> {
         self.ensure_writable_in(obj.scope()).await?;
+        self.ensure_no_hidden_values(&object)?;
         let session = self.object_session(obj).await?;
         session.ensure_may("update", obj, "").await?;
         let api = session.api(&obj.resource, obj.namespace.as_deref())?;
@@ -252,6 +253,7 @@ impl Kubri {
     /// Applies a JSON merge patch, for example to change labels or annotations.
     pub async fn patch(&self, obj: &ObjectRef, patch: Value) -> Result<Value> {
         self.ensure_writable_in(obj.scope()).await?;
+        self.ensure_no_hidden_values(&patch)?;
         let session = self.object_session(obj).await?;
         session.ensure_may("patch", obj, "").await?;
         let api = session.api(&obj.resource, obj.namespace.as_deref())?;

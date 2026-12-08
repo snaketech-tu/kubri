@@ -322,8 +322,15 @@ impl Kubri {
                 let session = session.clone();
                 let (name, fields) = (name.clone(), fields.clone());
                 let labels = request.labels.clone();
+                // Compared with a field, a hidden value could be guessed one letter at a time.
+                let hide = self.secrets_hidden() && crate::table::is_secrets(&kind.reference);
                 async move {
-                    let outcome = list_kind(&session, &kind, ns.as_deref(), &labels, &name, &fields).await;
+                    let scope = Scope {
+                        namespace: ns.as_deref(),
+                        labels: &labels,
+                        hide,
+                    };
+                    let outcome = list_kind(&session, &kind, scope, &name, &fields).await;
                     (order, kind, outcome)
                 }
             }))
@@ -385,20 +392,27 @@ impl Kubri {
 
 type Found = Vec<(ObjectRef, Option<String>)>;
 
+/// Where one kind is listed: a namespace or all, with a label selector, and whether the values
+/// of its Secrets stay hidden from field tests.
+struct Scope<'a> {
+    namespace: Option<&'a str>,
+    labels: &'a str,
+    hide: bool,
+}
+
 /// The objects of one kind in one namespace, or all, that match. Lists only metadata unless
 /// fields are compared.
 async fn list_kind(
     session: &Session,
     kind: &ResourceInfo,
-    namespace: Option<&str>,
-    labels: &str,
+    scope: Scope<'_>,
     name: &NameTest,
     fields: &[Field],
 ) -> Result<Found> {
-    let api = session.api(&kind.reference, namespace)?;
+    let api = session.api(&kind.reference, scope.namespace)?;
     let mut params = ListParams::default();
-    if !labels.trim().is_empty() {
-        params = params.labels(labels.trim());
+    if !scope.labels.trim().is_empty() {
+        params = params.labels(scope.labels.trim());
     }
     let reference = |meta: &kube::api::ObjectMeta| ObjectRef {
         context: None,
@@ -422,7 +436,14 @@ async fn list_kind(
         .into_iter()
         .filter(|o| name.matches(o.metadata.name.as_deref().unwrap_or_default()))
         .filter_map(|o| {
-            let value = serde_json::to_value(&o).ok()?;
+            let mut value = serde_json::to_value(&o).ok()?;
+            if scope.hide {
+                // Listed items do not name their kind.
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("kind".into(), "Secret".into());
+                }
+                crate::redact::secret(&mut value);
+            }
             fields
                 .iter()
                 .all(|f| f.passes(&value))

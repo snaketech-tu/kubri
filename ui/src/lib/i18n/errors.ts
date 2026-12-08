@@ -101,6 +101,7 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'a shell on a node reaches every namespace on it, and this context has production namespaces',
 		'the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer',
 		'this context is locked; a remote device cannot unlock it',
+		'this Secret holds values that are hidden on this device; show them first, then change it',
 		'from a remote device, a release can only be upgraded with the chart it already runs',
 		'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.',
 		'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.'

@@ -2781,6 +2781,7 @@ const de: Record<string, string> = {
 	'a shell on a node reaches every namespace on it, and this context has production namespaces': 'eine Shell auf einem Node erreicht jeden Namespace darauf, und dieser Kontext hat Produktions-Namespaces',
 	'the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer': 'das Chart dieses Releases hat Subcharts, die dieser Rechner neu laden müsste; aktualisiere es am Rechner',
 	'this context is locked; a remote device cannot unlock it': 'dieser Kontext ist gesperrt; ein entferntes Gerät kann ihn nicht entsperren',
+	'this Secret holds values that are hidden on this device; show them first, then change it': 'dieses Secret enthält Werte, die auf diesem Gerät verdeckt sind; zeige sie zuerst an und ändere es dann',
 	'from a remote device, a release can only be upgraded with the chart it already runs': 'von einem entfernten Gerät lässt sich ein Release nur mit dem Chart aktualisieren, das es schon nutzt',
 	'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.': 'Ein entferntes Gerät hat kein lokales Terminal: Es wäre eine Shell auf dem Rechner, auf dem Kubri läuft.',
 	'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.': 'Ein entferntes Gerät kann Claude Code und Codex nicht nutzen: Sie würden auf dem Rechner laufen, auf dem Kubri läuft.'

@@ -531,6 +531,11 @@ fn table_rows<'a>(table: &'a Value, extra: &'a Extra) -> impl Iterator<Item = Ro
         })
 }
 
+/// Whether `resource` is the Secrets of the core API.
+pub(crate) fn is_secrets(resource: &ResourceRef) -> bool {
+    resource.group.is_empty() && resource.plural == "secrets"
+}
+
 fn table_row(mut cells: Vec<Value>, object: &Value, extra: &Extra) -> Row {
     cells.extend(extra.cells(object));
     build_row(object.get("metadata").unwrap_or(&Value::Null), cells)
@@ -603,6 +608,12 @@ impl Kubri {
         let api = session.api(resource, namespace)?;
         let info = session.info_for(resource)?;
         scope.view = self.view_of(info).await.map(Arc::new);
+        if self.device().is_some() && is_secrets(resource) {
+            // A column read by JSONPath would show a device the values of Secrets without it
+            // asking first, and keep showing them after.
+            scope.paths = None;
+            scope.view = None;
+        }
         if namespace.is_none()
             && info.namespaced
             && let Some(allowed) = self.allowed_namespaces(&session).await?
