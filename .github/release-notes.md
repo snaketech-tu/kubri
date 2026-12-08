@@ -1,15 +1,11 @@
 ## What's new
 
-Kubri 1.13.4 fixes security problems found in a review. Updating is recommended, above all for a Kubri shared by a team:
+**Use Kubri from your phone (preview).** **Remote access…** in the desktop app makes the Kubri on your computer reachable from your phone through Tailscale, only for your own devices. You approve each phone at the computer with what it may do, it signs in with a passkey, and it confirms every change, every shell and showing the values of Secrets with the passkey again. It never uses your computer itself. See [Remote access](https://github.com/snaketech-tu/kubri/blob/main/docs/REMOTE.md).
 
-- Helm upgrades with the stored chart can no longer write files outside the chart's folder on Windows.
-- Values in the shell script of a k9s plugin are never run as commands.
-- Explain keys and the Grafana token only go to the address they were saved for, and the Grafana token is never shown again.
-- On a Kubri shared by a team, members can no longer point Explain, Prometheus, Grafana or Loki at an address of their own, see only the Loki logs they may read, read manifests only from public addresses, and open port-forwards only on 127.0.0.1.
-- Claude Code and Codex run in a private folder nobody can prepare beforehand.
-- Wrong passwords behind a proxy on the same computer, such as Tailscale Serve, count per browser.
-
-It also adds **Edit…** for port-forward favorites, to change a favorite's target, ports, address or name.
+- **Remote access over the internet** through Tailscale Funnel, for a phone without Tailscale, is experimental and stays off until you turn it on under **Settings → Experimental**.
+- Kubri fits on a phone and opens like an app from the home screen.
+- The update dialog shows what changed in every version since the one you run.
+- Updated dependencies, among them rustls and Tauri 2.13.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 

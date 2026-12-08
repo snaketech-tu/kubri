@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0 — 2026-12-08
+
+- **Use Kubri from your phone (preview).** **Remote access…** in the desktop app (in Settings, the command palette and the status bar) makes the Kubri on your computer reachable from your phone through Tailscale, only for your own devices. Scan the QR code, compare the six digits and approve the phone with what it may do: only look, or also change, with or without production. The phone signs in with a passkey (Face ID, a fingerprint or its PIN) and confirms every change, every shell and showing the values of Secrets with it again. It never sees the values of Secrets until you show them, and it never uses your computer itself: no local terminal, port-forwards, plugins or settings. Approvals last 30 days, sessions end after 30 minutes without use, and the Activity panel shows what each device did. See [Remote access](docs/REMOTE.md).
+- **Remote access over the internet (experimental).** After turning it on under **Settings → Experimental**, Kubri can also go on the internet through Tailscale Funnel, so a phone without Tailscale can use it. Sessions then end after 10 minutes, and Kubri goes off the internet after 8 hours without a signed-in device. The dialog and the status bar say so in red while it is on.
+- **Kubri fits on a phone** and opens like an app from the home screen: the header takes one line, the action bar sits under the list, and buttons have room for a finger.
+- **See what changed before updating.** The update dialog lists the changes of every version since the one you run. The notice at the bottom opens it everywhere, with the download page where Kubri cannot update itself.
+- **Updated dependencies**, among them rustls, Tauri 2.13 and jiff.
+
 ## 1.13.4 — 2026-12-04
 
 This update fixes security problems found in a review. Updating is recommended, above all for a Kubri shared by a team.
