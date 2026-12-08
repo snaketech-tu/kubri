@@ -4,9 +4,8 @@ What is coming in Kubri, roughly in order. Plans change with what people report,
 
 ## Now: 2.0, a solid base
 
-2.0 adds one new feature, remote access. Otherwise it makes Kubri easier to trust, to install and to work on.
+2.0 makes Kubri easier to trust, to install and to work on.
 
-- **Remote access.** Use the Kubri on your computer from your phone, through Tailscale. You approve each device at the computer, and it confirms every change with its passkey. It starts as a preview; see [Remote access](REMOTE.md).
 - **Signed apps.** The macOS app is signed and notarized, and the Windows installer is signed, so neither shows a warning on first start.
 - **More ways to install.** An apt repository for Debian and Ubuntu, Homebrew, winget and the AUR, and the Helm chart as an OCI package.
 - **Windows on Arm.** A native build for Windows arm64.
