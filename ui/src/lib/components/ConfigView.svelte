@@ -35,6 +35,7 @@
 		...(app.localTerminal ? ([['terminal', t('Terminal')]] as [string, string][]) : []),
 		['appearance', t('Appearance')],
 		['updates', t('Updates')],
+		...(app.remote.available ? ([['remote', t('Remote access')]] as [string, string][]) : []),
 		['agents', t('AI agents')],
 		['explain', t('Explain')],
 		['views', t('Views')],
@@ -474,6 +475,21 @@
 				{/if}
 			</p>
 		</div>
+
+		{#if app.remote.available}
+			<div class="block">
+				<h2 id="config-remote">{t('Remote access')} <span class="count">{t('Preview')}</span></h2>
+				<p class="muted">
+					{t('Use Kubri from your phone or another device of yours, through Tailscale. You approve each device here once, it signs in with a passkey, and it confirms every change with it.')}
+				</p>
+				<div class="diff-settings">
+					<button class="btn" onclick={() => (app.remote.open = true)}>{t('Remote access…')}</button>
+					{#if app.remote.published}
+						<span class="muted small">{t('On at {address}', { address: app.remote.published.url })}</span>
+					{/if}
+				</div>
+			</div>
+		{/if}
 
 		<AgentSettings />
 

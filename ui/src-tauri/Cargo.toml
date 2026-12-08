@@ -23,6 +23,8 @@ tauri-build = { version = "2", features = [] }
 kubri-core.workspace = true
 kubri-mcp.workspace = true
 kubri-cli.workspace = true
+kubri-server.workspace = true
+kubri-remote.workspace = true
 tauri = { version = "2", features = [] }
 futures.workspace = true
 tokio.workspace = true

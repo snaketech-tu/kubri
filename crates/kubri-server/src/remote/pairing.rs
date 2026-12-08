@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use kubri_core::{Device, DeviceRights};
 use serde::{Deserialize, Serialize};
 
+use super::qr::Qr;
 use super::store::{ms, now_ms};
 use super::{random, same};
 
@@ -31,6 +32,10 @@ pub struct PairingOffer {
     pub url: String,
     /// When the address stops working, in Unix milliseconds.
     pub expires_at: u64,
+    /// The address as a QR code.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qr: Option<Qr>,
 }
 
 /// A device that asks to be added, as shown at this computer.
@@ -87,6 +92,7 @@ struct Offer {
     token: String,
     until: Instant,
     expires_at: u64,
+    qr: Option<Qr>,
 }
 
 enum Answer {
@@ -124,13 +130,15 @@ impl Pairing {
         let token = random::<32>();
         let expires_at = now_ms() + ms(OFFER_FOR);
         let url = format!("{origin}/#pair={token}");
+        let qr = Qr::of(&url);
         self.offer = Some(Offer {
             token,
             until: now + OFFER_FOR,
             expires_at,
+            qr: qr.clone(),
         });
         self.request = None;
-        PairingOffer { url, expires_at }
+        PairingOffer { url, expires_at, qr }
     }
 
     /// The offer shown at this computer now.
@@ -139,6 +147,7 @@ impl Pairing {
         Some(PairingOffer {
             url: format!("{origin}/#pair={}", offer.token),
             expires_at: offer.expires_at,
+            qr: offer.qr.clone(),
         })
     }
 

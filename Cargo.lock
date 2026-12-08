@@ -2671,6 +2671,8 @@ dependencies = [
  "kubri-cli",
  "kubri-core",
  "kubri-mcp",
+ "kubri-remote",
+ "kubri-server",
  "open",
  "serde",
  "serde_json",
@@ -2715,6 +2717,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2733,6 +2736,7 @@ dependencies = [
  "kubri-core",
  "kubri-mcp",
  "kubri-remote",
+ "qrcode",
  "reqwest",
  "ring",
  "rustls",
@@ -3727,6 +3731,12 @@ dependencies = [
  "ar_archive_writer",
  "cc",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-xml"

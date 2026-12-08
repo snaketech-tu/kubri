@@ -2,6 +2,7 @@
 
 mod agents;
 mod explain;
+mod remote;
 #[cfg(unix)]
 mod shell_env;
 mod update;
@@ -17,9 +18,9 @@ use kubri_core::{
     TableScope, Terminal, TerminalInput, TerminalOptions, TerminalOutput,
 };
 use serde_json::Value;
-use tauri::State;
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
+use tauri::{Manager, State};
 use tracing_subscriber::EnvFilter;
 
 /// Running table watches and log streams, so the UI can stop them when it navigates away.
@@ -486,14 +487,22 @@ pub fn run() {
         kubri.set_read_only();
         tracing::info!("read-only: Kubri does not change clusters");
     }
+    open_window(kubri, read_only);
+}
+
+/// The app's window on `kubri`, until the user quits.
+fn open_window(kubri: Arc<Kubri>, read_only: bool) {
     let agents = agents::Agents::new(kubri.clone(), read_only);
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup({
             let agents = agents.clone();
-            move |_| {
+            let kubri = kubri.clone();
+            move |app| {
                 tauri::async_runtime::spawn(async move { agents.follow_settings().await });
+                let assets = remote::assets(app.asset_resolver());
+                app.manage(remote::RemoteAccess::new(kubri, assets));
                 Ok(())
             }
         })
@@ -532,9 +541,26 @@ pub fn run() {
             update::update_install,
             open_url,
             save_text,
+            remote::remote_state,
+            remote::remote_check,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_offer,
+            remote::remote_answer,
+            remote::remote_remove,
+            remote::remote_extend,
+            remote::remote_activity,
         ])
-        .run(tauri::generate_context!())
-        .unwrap_or_else(|err| failed(&err));
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|err| failed(&err))
+        .run(|app, event| {
+            // A published address goes down with Kubri, not after it.
+            if let tauri::RunEvent::Exit = event
+                && let Some(remote) = app.try_state::<Arc<remote::RemoteAccess>>()
+            {
+                remote.stop();
+            }
+        });
 }
 
 fn failed(err: &tauri::Error) -> ! {

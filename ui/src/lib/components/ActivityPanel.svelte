@@ -27,16 +27,28 @@
 		app.activity.open = false;
 	}
 
-	/** On a Kubri shared by a team, the changes in its audit log, besides this window's. */
+	/**
+	 * Besides this window's changes: on a Kubri shared by a team, the changes in its audit log; in
+	 * the desktop app, what the user's remote devices did.
+	 */
 	let tab = $state<'window' | 'team'>('window');
 	let team = $state<TeamActivity | null>(null);
 	let teamError = $state<string | null>(null);
+	const devices = $derived(
+		!session.person && app.remote.available && (!!app.remote.published || (app.remote.state?.status.devices.length ?? 0) > 0)
+	);
+	const others = $derived(session.person ? teamActivity : devices ? deviceActivity : null);
+
+	async function deviceActivity(): Promise<TeamActivity> {
+		return { everyone: true, entries: await app.remote.activity() };
+	}
 
 	$effect(() => {
-		if (tab !== 'team') return;
+		if (tab !== 'team' || !others) return;
+		const read = others;
 		let stopped = false;
 		const load = () =>
-			teamActivity()
+			read()
 				.then((activity) => {
 					if (stopped) return;
 					team = activity;
@@ -70,17 +82,19 @@
 		<h2>{t('Activity')} <span class="n">{tab === 'team' ? (team?.entries.length ?? 0) : app.activity.entries.length}</span></h2>
 		<button onclick={close} aria-label={t('Close')}>×</button>
 	</header>
-	{#if session.person}
+	{#if others}
 		<div class="tabs" role="tablist" aria-label={t('Whose changes')} {@attach roving({ items: '[role="tab"]', orientation: 'horizontal', activate: true })}>
 			<button role="tab" aria-selected={tab === 'window'} onclick={() => (tab = 'window')}>{t('This window')}</button>
-			<button role="tab" aria-selected={tab === 'team'} onclick={() => (tab = 'team')}>{t('Team')}</button>
+			<button role="tab" aria-selected={tab === 'team'} onclick={() => (tab = 'team')}>{devices ? t('Devices') : t('Team')}</button>
 		</div>
 	{/if}
-	{#if tab === 'team'}
+	{#if tab === 'team' && others}
 		<p class="muted">
-			{team?.everyone
-				? t('Changes everyone made through this Kubri, newest first.')
-				: t('Changes you made through this Kubri, from any window, newest first. People in the activity groups see everyone’s.')}
+			{devices
+				? t('What your devices did through remote access, newest first: signing in, pairing and every change.')
+				: team?.everyone
+					? t('Changes everyone made through this Kubri, newest first.')
+					: t('Changes you made through this Kubri, from any window, newest first. People in the activity groups see everyone’s.')}
 		</p>
 		{#if teamError}
 			<p class="empty failed-text" role="alert">{teamError}</p>
@@ -91,14 +105,14 @@
 						<span class="when">{age(entry.time, now) || '0s'}</span>
 						<span class="what">
 							<span class="text">{describeChange(entry)}</span>
-							<span class="where">{[entry.person, entry.context].filter(Boolean).join(' · ')}</span>
+							<span class="where">{[entry.device ?? entry.person, entry.context, devices ? entry.client : null].filter(Boolean).join(' · ')}</span>
 							{#if entry.error}<span class="where failed-text">{entry.error}</span>{/if}
 						</span>
 					</li>
 				{/each}
 			</ul>
 		{:else if team}
-			<p class="empty">{t('No changes yet since the server started.')}</p>
+			<p class="empty">{devices ? t('Nothing yet since Kubri started.') : t('No changes yet since the server started.')}</p>
 		{/if}
 	{:else}
 		<p class="muted">{t('Every change made from Kubri since it started. Undo is offered where Kubernetes allows it.')}</p>

@@ -83,6 +83,12 @@ mod key {
     }
 }
 
+/// The key of `provider` kept at this computer, for Explain on a remote device. It may wait
+/// for the keychain.
+pub fn stored_key(provider: Provider) -> Option<String> {
+    key::read(provider)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainKey {

@@ -15,10 +15,12 @@
 //!    each shell and showing the values of Secrets is confirmed with the passkey again, for
 //!    exactly that request.
 
+mod access;
 mod assets;
 mod cbor;
 mod pairing;
 mod passkey;
+mod qr;
 mod routes;
 mod sessions;
 mod store;
@@ -41,8 +43,10 @@ use tokio::sync::watch;
 use crate::api::Keys;
 use crate::audit::AuditLog;
 
-pub use assets::{Asset, Assets, DirAssets};
+pub use access::{Access, AccessState, PUBLIC_IDLE, Providers, Readiness, Stopped};
+pub use assets::{Asset, Assets, DirAssets, mime};
 pub use pairing::{Approval, PairingOffer, PairingRequest};
+pub use qr::Qr;
 pub use routes::DeviceSession;
 pub use store::RemoteDevice;
 
@@ -280,6 +284,11 @@ impl Remote {
             request: state.pairing.waiting(now),
             devices,
         }
+    }
+
+    /// Whether a device is signed in now.
+    pub fn any_online(&self, now: Instant) -> bool {
+        self.state.locked().sessions.values().any(|s| s.live(now))
     }
 
     /// Wakes up whenever what [`Remote::status`] shows may have changed.
