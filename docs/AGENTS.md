@@ -1,6 +1,6 @@
 # AI agents (MCP)
 
-Kubri is an [MCP](https://modelcontextprotocol.io) server. AI agents such as Claude Code, Claude Desktop, Cursor or an IDE assistant can look at your clusters through it, with your own permissions and Kubri's guard rails. Open **Settings → AI agents** (or `:agents`) for the commands and configuration to paste into an agent.
+Kubri is an [MCP](https://modelcontextprotocol.io) server. AI agents such as Claude Code, Claude Desktop, Cursor or an IDE assistant can look at your clusters through it, with your own permissions and Kubri's guard rails. Open **Settings → AI agents** (or `:agents`) for the commands and configuration to paste into an agent, or let the [setup](SETUP.md) (`:setup`) add Kubri to the agents it finds.
 
 ## Two ways to connect
 

@@ -2,7 +2,7 @@
 
 The web app's main flows, in a real browser against a real cluster: lists and filters, context
 switching and the browser's Back, logs, a shell, a port-forward, a favorite one, editing a favorite and favorites added from kubectl commands, editing YAML, scaling, restarting
-and deleting, read-only mode, snapshots, and MCP. A second check starts the desktop app on Linux
+and deleting, read-only mode, snapshots, MCP, and the setup adding Kubri to stand-ins for Codex and Cursor in an empty home folder. A second check starts the desktop app on Linux
 and waits for it to show the overview. A third turns on remote access in the desktop app and uses
 it from a phone. CI runs them on every pull request (`.github/workflows/ci.yml`, jobs
 **End-to-end** and **Desktop start**).

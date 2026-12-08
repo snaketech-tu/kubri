@@ -278,6 +278,7 @@ Kubri reads your kubeconfig the way kubectl does: a context that works with kube
     <td width="50%" valign="top">
       <b>Using Kubri</b>
       <ul>
+        <li><a href="docs/SETUP.md">The setup</a>: language, clusters, AI agents, monitoring and guard rails on first start</li>
         <li><a href="docs/CREATE.md">Creating and changing</a>: Create, forms, cloning, Helm, columns, bulk changes and port-forwards</li>
         <li><a href="docs/DEBUGGING.md">Logs and debugging</a>: log search, the workspace, debug containers and suggested fixes</li>
         <li><a href="docs/TERMINAL.md">Local terminal</a>: a shell with <code>kubectl</code> and <code>helm</code> set to the context and namespace Kubri shows</li>

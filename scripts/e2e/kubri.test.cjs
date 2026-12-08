@@ -639,6 +639,70 @@ describe('MCP', () => {
 	});
 });
 
+describe('setup', () => {
+	check('adds Kubri to the agents it finds, keeping their files', async () => {
+		// A home folder with a Codex that has settings of its own, and Cursor's folder.
+		const home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'kubri-setup-'));
+		const bin = path.join(home, 'bin');
+		fs.mkdirSync(bin);
+		fs.mkdirSync(path.join(home, '.codex'));
+		fs.mkdirSync(path.join(home, '.cursor'));
+		fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+		const codexFile = path.join(home, '.codex/config.toml');
+		fs.writeFileSync(codexFile, '# mine\nmodel = "o3"\n\n[mcp_servers.other]\ncommand = "x"\n');
+		const own = await h.startServer({
+			env: { HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}`, KUBRI_LOCAL_TERMINAL: 'true' }
+		});
+		const setup = await h.openPage(own.url);
+		try {
+			await setup.getByRole('heading', { name: 'Overview', level: 1, exact: true }).waitFor();
+			await h.command(setup, 'setup');
+			const dialog = setup.locator('dialog.setup');
+			await dialog.getByRole('heading', { name: 'Welcome to Kubri' }).waitFor();
+			await dialog.getByRole('button', { name: 'Next' }).click();
+			await dialog.getByRole('heading', { name: 'Your clusters' }).waitFor();
+			await dialog.getByText('e2e-two').waitFor();
+			await dialog.getByRole('button', { name: 'Next' }).click();
+
+			// Codex only reads: it starts Kubri itself, as the agent `codex`.
+			const codex = dialog.locator('li', { hasText: 'Codex' }).first();
+			await codex.getByRole('button', { name: 'Add…' }).click();
+			const confirm = setup.locator('dialog[open]').filter({ hasText: 'Add Kubri to Codex' });
+			await confirm.getByRole('button', { name: 'Add', exact: true }).click();
+			await h.until(() => fs.readFileSync(codexFile, 'utf8').includes('[mcp_servers.kubri]'), { message: 'Codex set up' });
+			const codexText = fs.readFileSync(codexFile, 'utf8');
+			assert.match(codexText, /^# mine\nmodel = "o3"/);
+			assert.match(codexText, /\[mcp_servers\.other\]/);
+			assert.match(codexText, /"--agent", "codex"/);
+			assert.ok(fs.existsSync(`${codexFile}.kubri-backup`));
+
+			// Cursor may change: it connects with a token of its own.
+			const cursor = dialog.locator('li', { hasText: 'Cursor' }).first();
+			await cursor.getByRole('combobox').click();
+			await setup.getByRole('option', { name: 'Read and change' }).click();
+			await cursor.getByRole('button', { name: 'Add…' }).click();
+			await setup.locator('dialog[open]').filter({ hasText: 'Add Kubri to Cursor' }).getByRole('button', { name: 'Add', exact: true }).click();
+			const cursorFile = path.join(home, '.cursor/mcp.json');
+			await h.until(() => fs.existsSync(cursorFile), { message: 'Cursor set up' });
+			const entry = JSON.parse(fs.readFileSync(cursorFile, 'utf8')).mcpServers.kubri;
+			assert.equal(entry.url, `${own.url}/mcp`);
+			const answer = await fetch(entry.url, {
+				method: 'POST',
+				headers: { ...entry.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+				body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } })
+			});
+			assert.equal(answer.status, 200, 'the token in the file opens the endpoint');
+
+			await dialog.getByRole('button', { name: 'Skip the setup' }).click();
+			await dialog.waitFor({ state: 'hidden' });
+		} finally {
+			await setup.context().close();
+			await own.stop();
+			fs.rmSync(home, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('gentle on the cluster', () => {
 	check('the Clusters page checks each context once, not again and again', async () => {
 		const asked = new Map();
