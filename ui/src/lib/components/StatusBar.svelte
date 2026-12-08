@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { backend } from '../api';
 	import { footerHints } from '../hints';
 	import { t } from '../i18n';
 	import { keyFromLabel } from '../menu';
@@ -32,18 +31,12 @@
 	{#if app.releases.latest}
 		{@const release = app.releases.latest}
 		<span class="release">
-			{#if release.installable}
-				<button onclick={() => (app.updateOpen = true)} title={t('Update Kubri to {version}', { version: release.version })}>
-					{t('Kubri {version} is out', { version: release.version })} · {t('Update')}
-				</button>
-			{:else}
-				<button
-					onclick={() => backend.openUrl(release.url)}
-					title={release.manual ? `${release.manual} ${t('Opens the release notes and downloads.')}` : t('Open the release notes and downloads')}
-				>
-					{t('Kubri {version} is out', { version: release.version })}
-				</button>
-			{/if}
+			<button
+				onclick={() => (app.updateOpen = true)}
+				title={release.installable ? t('Update Kubri to {version}', { version: release.version }) : t('See what changed and where to download it')}
+			>
+				{t('Kubri {version} is out', { version: release.version })}{release.installable ? ` · ${t('Update')}` : ''}
+			</button>
 			<button class="close" onclick={() => app.releases.dismiss()} aria-label={t('Hide until the next release')}>×</button>
 		</span>
 	{/if}

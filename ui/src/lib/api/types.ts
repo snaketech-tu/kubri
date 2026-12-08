@@ -129,6 +129,7 @@ import type { Rbac } from './generated/Rbac';
 import type { RecentEvent } from './generated/RecentEvent';
 import type { RecorderStatus } from './generated/RecorderStatus';
 import type { Reference } from './generated/Reference';
+import type { ReleaseChanges } from './generated/ReleaseChanges';
 import type { RenderedView } from './generated/RenderedView';
 import type { RequestPath } from './generated/RequestPath';
 import type { ResourceInfo } from './generated/ResourceInfo';
@@ -291,6 +292,7 @@ export type {
 	RecentEvent,
 	RecorderStatus,
 	Reference,
+	ReleaseChanges,
 	RenderedView,
 	RequestPath,
 	ResourceInfo,

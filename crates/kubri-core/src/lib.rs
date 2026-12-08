@@ -143,7 +143,7 @@ pub use settings::{
     FavoriteForward, LabelTemplate, SavedSearch, Settings,
 };
 pub use snapshot::SnapshotInfo;
-pub use update::{LatestRelease, latest_release};
+pub use update::{LatestRelease, ReleaseChanges, latest_release};
 pub use views::{RenderedView, View, ViewSet};
 
 /// Kubri's config folder, where its settings live.
