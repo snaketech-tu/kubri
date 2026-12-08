@@ -373,6 +373,18 @@ pub struct Settings {
     pub terminal: crate::TerminalSettings,
     /// Label names for logs, kept once and picked per context on the integrations page.
     pub label_templates: Vec<LabelTemplate>,
+    /// Features that are still new, each off until the user turns it on.
+    pub experimental: ExperimentalSettings,
+}
+
+/// Features that are still new. Each is off until the user turns it on in the settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct ExperimentalSettings {
+    /// Remote access may publish Kubri on the internet, as Tailscale Funnel does, for a phone
+    /// without the provider's app. Without it, only the user's own devices reach Kubri.
+    pub public_remote_access: bool,
 }
 
 /// The label names a log collector uses for the namespace, pod and container, where they are
@@ -707,6 +719,14 @@ impl Kubri {
         })?;
         self.prune_warm(&mut *self.warm.lock().await);
         Ok(settings)
+    }
+
+    /// Turns features that are still new on or off.
+    pub fn set_experimental_settings(&self, value: ExperimentalSettings) -> Result<Settings> {
+        self.update_settings(|s| {
+            s.experimental = value;
+            Ok(())
+        })
     }
 
     /// Sets the local terminal's shell, folder and font.

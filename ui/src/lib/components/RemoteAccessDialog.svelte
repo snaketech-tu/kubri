@@ -206,13 +206,16 @@
 					<small>{t('The phone needs Tailscale, signed in with your account. Kubri is reachable only in your tailnet.')}</small>
 				</span>
 			</label>
-			<label class="choice" class:chosen={exposure === 'public'}>
-				<input type="radio" name="remote-exposure" value="public" bind:group={exposure} disabled={busy} />
-				<span>
-					<strong>{t('Without an app on the phone')}</strong>
-					<small>{t('Through Tailscale Funnel: the phone only opens the address.')}</small>
-				</span>
-			</label>
+			{#if remote.publicAllowed}
+				<label class="choice" class:chosen={exposure === 'public'}>
+					<input type="radio" name="remote-exposure" value="public" bind:group={exposure} disabled={busy} />
+					<span>
+						<strong>{t('Without an app on the phone')}</strong>
+						<span class="experimental">{t('Experimental')}</span>
+						<small>{t('Through Tailscale Funnel: the phone only opens the address.')}</small>
+					</span>
+				</label>
+			{/if}
 		</fieldset>
 		{#if exposure === 'public'}
 			<div class="alert" role="alert">
@@ -341,6 +344,7 @@
 		font-size: 14px;
 	}
 	.preview,
+	.experimental,
 	.recommended,
 	.state,
 	.online {
@@ -353,7 +357,8 @@
 		font-weight: 600;
 		white-space: nowrap;
 	}
-	.preview {
+	.preview,
+	.experimental {
 		background: var(--surface-2);
 		color: var(--text-muted);
 	}

@@ -31,6 +31,7 @@ describe('remote access texts', () => {
 			{ problem: 'noOwner' },
 			{ problem: 'httpsOff' },
 			{ problem: 'publicNotAllowed' },
+			{ problem: 'publicOff' },
 			{ problem: 'needsPermission', command: 'sudo tailscale set --operator=$USER' },
 			{ problem: 'needsApproval', url: 'https://login.tailscale.com/f/serve?node=n1' },
 			{ problem: 'portsTaken' },
@@ -59,6 +60,7 @@ describe('remote access texts', () => {
 
 	it('says why remote access went down', () => {
 		expect(stoppedText({ reason: 'idle' })).toBe('Remote access went down after 8 hours without a device.');
+		expect(stoppedText({ reason: 'publicOff' })).toBe('Remote access over the internet went down because it was turned off in the settings.');
 		expect(stoppedText({ reason: 'providerEnded', message: 'tailscale stopped publishing' })).toBe(
 			'Remote access went down because the provider stopped: tailscale stopped publishing'
 		);

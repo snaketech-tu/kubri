@@ -77,6 +77,7 @@ impl Call {
             | SetHistorySettings
             | SetConnectionSettings
             | SetTerminalSettings
+            | SetExperimentalSettings
             | SetLabelTemplates
             | SetColumnSettings
             | SetAgentSettings

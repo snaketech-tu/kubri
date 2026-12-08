@@ -4,7 +4,21 @@ import { CORE_GROUPS, parseShortForm, TEMPLATE_KINDS, type TemplateParams } from
 import { xrayResources } from './xray';
 import { t } from './i18n';
 
-export type ConfigSection = 'contexts' | 'diffs' | 'changes' | 'remote' | 'agents' | 'explain' | 'appearance' | 'updates' | 'views' | 'skins' | 'hotkeys' | 'plugins' | 'aliases';
+export type ConfigSection =
+	| 'contexts'
+	| 'diffs'
+	| 'changes'
+	| 'remote'
+	| 'agents'
+	| 'explain'
+	| 'experimental'
+	| 'appearance'
+	| 'updates'
+	| 'views'
+	| 'skins'
+	| 'hotkeys'
+	| 'plugins'
+	| 'aliases';
 
 export type Action =
 	| {

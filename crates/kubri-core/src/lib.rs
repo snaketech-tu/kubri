@@ -140,7 +140,7 @@ pub use sanitizer::{Finding, Issue, Level, SanitizerReport, SanitizerSection};
 pub use search::{FieldTest, SearchHit, SearchProblem, SearchRequest, SearchResult};
 pub use settings::{
     AgentSettings, ColumnSettings, ConnectionSettings, ContextSettings, CustomColumn, DiffSettings,
-    FavoriteForward, LabelTemplate, SavedSearch, Settings,
+    ExperimentalSettings, FavoriteForward, LabelTemplate, SavedSearch, Settings,
 };
 pub use snapshot::SnapshotInfo;
 pub use update::{LatestRelease, ReleaseChanges, latest_release};

@@ -1,7 +1,8 @@
 //! Remote access as the desktop app runs it: the server for devices on `127.0.0.1`, started
 //! when first needed, and a provider's publication of it, which the user starts and stops.
 //! It goes down by itself when the provider stops publishing, and a public address after
-//! hours without a device.
+//! hours without a device. A public address needs the user's opt-in in the experimental
+//! settings, and goes down when they turn it off.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -45,6 +46,8 @@ pub enum Stopped {
     ProviderEnded { message: String },
     /// The public address had no device signed in for [`PUBLIC_IDLE`].
     Idle,
+    /// The user turned public addresses off in the settings while one was up.
+    PublicOff,
 }
 
 /// Remote access as the desktop app shows it.
@@ -117,6 +120,9 @@ impl Access {
 
     /// Whether `kind` can publish with `exposure` now.
     pub async fn check(&self, kind: ProviderKind, exposure: Exposure) -> Readiness {
+        if let Err(blocked) = self.allowed(kind, exposure) {
+            return Readiness::Blocked { blocked };
+        }
         let provider = (self.providers)(kind);
         if !provider.exposures().contains(&exposure) {
             return Readiness::Blocked {
@@ -131,6 +137,7 @@ impl Access {
 
     /// Publishes Kubri through `kind` with `exposure`, in place of a publication before.
     pub async fn start(&self, kind: ProviderKind, exposure: Exposure) -> Result<Published, Blocked> {
+        self.allowed(kind, exposure)?;
         let mut current = self.current.lock().await;
         self.take_down(&mut current, None).await;
         let provider = (self.providers)(kind);
@@ -158,6 +165,18 @@ impl Access {
         });
         self.remote.publish(reach);
         Ok(published)
+    }
+
+    /// A public address only once the user turned it on in the experimental settings.
+    fn allowed(&self, kind: ProviderKind, exposure: Exposure) -> Result<(), Blocked> {
+        match exposure {
+            Exposure::Public if !self.remote.public_allowed() => Err(Blocked {
+                provider: kind,
+                problem: Problem::PublicOff,
+                help: None,
+            }),
+            Exposure::Public | Exposure::Private => Ok(()),
+        }
     }
 
     /// Takes Kubri's address down and signs every device out.
@@ -188,6 +207,7 @@ impl Access {
         let exposure = running.publication.published().exposure;
         let stopped = match running.publication.ended() {
             Some(message) => Some(Stopped::ProviderEnded { message }),
+            None if exposure == Exposure::Public && !self.remote.public_allowed() => Some(Stopped::PublicOff),
             None if idle(exposure, online, running.device_seen, now) => Some(Stopped::Idle),
             None => None,
         };

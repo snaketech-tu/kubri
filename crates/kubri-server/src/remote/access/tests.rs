@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use axum::http::StatusCode;
 use futures::FutureExt;
 use futures::future::BoxFuture;
-use kubri_core::{DeviceAccess, Locked};
+use kubri_core::{DeviceAccess, ExperimentalSettings, Locked};
 use kubri_remote::{
     Account, Blocked, Exposure, Problem, Provider, ProviderKind, Publication, Published, Running,
 };
@@ -117,6 +117,16 @@ fn access(test: &Test, provider: &StandInProvider) -> Arc<Access> {
     Access::new(Arc::clone(&test.remote), provider.providers())
 }
 
+/// Turns public addresses on or off, as the user does in the experimental settings.
+fn allow_public(test: &Test, allowed: bool) {
+    test.remote
+        .base
+        .set_experimental_settings(ExperimentalSettings {
+            public_remote_access: allowed,
+        })
+        .unwrap();
+}
+
 /// The port the stand-in was asked to publish.
 fn port(said: &str) -> u16 {
     said.rsplit(' ').next().unwrap().parse().unwrap()
@@ -160,6 +170,7 @@ async fn publishes_the_server_for_devices_until_stopped() {
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 
     // Starting again replaces the publication, on the same port.
+    allow_public(&test, true);
     access
         .start(ProviderKind::Tailscale, Exposure::Public)
         .await
@@ -266,6 +277,7 @@ async fn a_public_address_goes_down_after_hours_without_a_device() {
     access.look(start + PUBLIC_IDLE * 3).await;
     assert!(access.state().published.is_some());
 
+    allow_public(&test, true);
     let start = Instant::now();
     access
         .start(ProviderKind::Tailscale, Exposure::Public)
@@ -282,6 +294,59 @@ async fn a_public_address_goes_down_after_hours_without_a_device() {
     assert_eq!(state.published, None);
     assert_eq!(state.stopped, Some(Stopped::Idle));
     assert_eq!(provider.said().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test]
+async fn a_public_address_only_after_the_user_turned_it_on() {
+    let test = unpublished();
+    let provider = StandInProvider::default();
+    let access = access(&test, &provider);
+    let off = Blocked {
+        provider: ProviderKind::Tailscale,
+        problem: Problem::PublicOff,
+        help: None,
+    };
+    assert_eq!(
+        access.check(ProviderKind::Tailscale, Exposure::Public).await,
+        Readiness::Blocked { blocked: off.clone() }
+    );
+    assert_eq!(
+        access.start(ProviderKind::Tailscale, Exposure::Public).await,
+        Err(off)
+    );
+    // The provider was not even asked, and the user's own devices still work.
+    assert!(provider.said().is_empty());
+    assert!(access.state().published.is_none());
+    access
+        .start(ProviderKind::Tailscale, Exposure::Private)
+        .await
+        .unwrap();
+
+    allow_public(&test, true);
+    assert_eq!(
+        access.check(ProviderKind::Tailscale, Exposure::Public).await,
+        Readiness::Ready { account: account() }
+    );
+    access
+        .start(ProviderKind::Tailscale, Exposure::Public)
+        .await
+        .unwrap();
+    access.look(Instant::now()).await;
+    assert!(access.state().published.is_some());
+
+    // Turned off again, the public address goes down at the next look; a private one stays.
+    allow_public(&test, false);
+    access.look(Instant::now()).await;
+    let state = access.state();
+    assert_eq!(state.published, None);
+    assert_eq!(state.stopped, Some(Stopped::PublicOff));
+    assert_eq!(provider.said().last().map(String::as_str), Some("stop"));
+    access
+        .start(ProviderKind::Tailscale, Exposure::Private)
+        .await
+        .unwrap();
+    access.look(Instant::now()).await;
+    assert!(access.state().published.is_some());
 }
 
 #[test]

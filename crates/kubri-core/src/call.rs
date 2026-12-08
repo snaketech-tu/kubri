@@ -180,6 +180,8 @@ calls! {
         |kubri| kubri.set_connection_settings(settings).await?.shown();
     SetTerminalSettings { settings: TerminalSettings } -> Settings =>
         |kubri| kubri.set_terminal_settings(settings)?.shown();
+    SetExperimentalSettings { settings: ExperimentalSettings } -> Settings =>
+        |kubri| kubri.set_experimental_settings(settings)?.shown();
     SetLabelTemplates { templates: Vec<LabelTemplate> } -> Settings =>
         |kubri| kubri.set_label_templates(templates)?.shown();
     SetColumnSettings { kind: String, columns: ColumnSettings } -> Settings =>

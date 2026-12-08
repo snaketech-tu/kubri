@@ -2960,7 +2960,14 @@ const de: Record<string, string> = {
 	'{n} devices connected': '{n} Geräte verbunden',
 	'Remote access is only in the desktop app': 'Fernzugriff gibt es nur in der Desktop-App',
 	'Remote access is off. Devices are signed out.': 'Der Fernzugriff ist aus. Die Geräte sind abgemeldet.',
-	'Turned the device away': 'Gerät abgelehnt'
+	'Turned the device away': 'Gerät abgelehnt',
+	'Experimental': 'Experimentell',
+	'Features that are still new. Each stays off until you turn it on here.': 'Funktionen, die noch neu sind. Jede bleibt aus, bis du sie hier einschaltest.',
+	'Remote access over the internet': 'Fernzugriff über das Internet',
+	'Remote access then also offers Tailscale Funnel, so a phone without Tailscale can reach Kubri. Kubri’s sign-in page is then on the internet, and every session ends after 10 minutes. Turning this off takes such an address down at once.': 'Der Fernzugriff bietet dann auch Tailscale Funnel an, damit ein Handy ohne Tailscale Kubri erreicht. Die Anmeldeseite von Kubri ist dann im Internet, und jede Sitzung endet nach 10 Minuten. Schaltest du das aus, geht eine solche Adresse sofort vom Netz.',
+	'Remote access over the internet is off': 'Fernzugriff über das Internet ist aus',
+	'Turn it on under Settings, Experimental, then check again.': 'Schalte ihn unter Einstellungen, Experimentell ein und prüfe dann erneut.',
+	'Remote access over the internet went down because it was turned off in the settings.': 'Der Fernzugriff über das Internet ist aus, weil er in den Einstellungen ausgeschaltet wurde.'
 };
 
 export default de;

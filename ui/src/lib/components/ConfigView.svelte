@@ -39,6 +39,7 @@
 		...(app.remote.available ? ([['remote', t('Remote access')]] as [string, string][]) : []),
 		['agents', t('AI agents')],
 		['explain', t('Explain')],
+		...(app.remote.available ? ([['experimental', t('Experimental')]] as [string, string][]) : []),
 		['views', t('Views')],
 		...(config
 			? ([['files', t('k9s files')], ['skins', t('Skin')], ['hotkeys', t('Hotkeys')], ['plugins', t('Plugins')], ['aliases', t('Aliases')]] as [string, string][])
@@ -499,6 +500,28 @@
 		<AgentSettings />
 
 		<ExplainSettings />
+
+		{#if app.remote.available}
+			<div class="block">
+				<h2 id="config-experimental">{t('Experimental')}</h2>
+				<p class="muted">{t('Features that are still new. Each stays off until you turn it on here.')}</p>
+				<div class="diff-settings">
+					<label>
+						<input
+							type="checkbox"
+							checked={app.remote.publicAllowed}
+							onchange={(e) => app.remote.allowPublic(e.currentTarget.checked)}
+						/>
+						{t('Remote access over the internet')}
+					</label>
+				</div>
+				<p class="muted small">
+					{t(
+						'Remote access then also offers Tailscale Funnel, so a phone without Tailscale can reach Kubri. Kubri’s sign-in page is then on the internet, and every session ends after 10 minutes. Turning this off takes such an address down at once.'
+					)}
+				</p>
+			</div>
+		{/if}
 
 		<div class="block files">
 			<h2 id="config-views">{t('Views')} <span class="count">{app.views.loaded?.views.length ?? 0}</span></h2>
