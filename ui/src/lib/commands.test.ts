@@ -61,6 +61,15 @@ describe('the palette completes arguments', () => {
 		expect(suggest('snap sh', resources, contexts, namespaces)[0].action).toEqual({ type: 'snapshot', namespace: 'shop' });
 	});
 
+	it('opens remote access only where the app offers it', () => {
+		const desktop = { aliases: [], skins: [], remote: true };
+		expect(suggest('remote', resources, contexts, namespaces, desktop)).toEqual([expect.objectContaining({ action: { type: 'remote' } })]);
+		expect(suggest('phone', resources, contexts, namespaces, desktop)[0].action).toEqual({ type: 'remote' });
+		expect(suggest('rem', resources, contexts, namespaces, desktop).map((s) => s.action)).toContainEqual({ type: 'remote' });
+		expect(suggest('remote', resources, contexts, namespaces).map((s) => s.action)).not.toContainEqual({ type: 'remote' });
+		expect(suggest('rem', resources, contexts, namespaces).map((s) => s.action)).not.toContainEqual({ type: 'remote' });
+	});
+
 	it('puts contexts that start with the typed text first', () => {
 		expect(suggest('ctx prod', resources, contexts, namespaces).map((s) => s.label)).toEqual(['ctx prod', 'ctx prod-eu']);
 		expect(suggest('ns sh', resources, contexts, namespaces).map((s) => s.label)).toEqual(['ns shop', 'ns webshop']);

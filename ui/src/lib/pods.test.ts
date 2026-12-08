@@ -189,6 +189,8 @@ describe('secret values', () => {
 	it('decodes text and tells binary apart', () => {
 		expect(secretValue(btoa('s3cret'))).toEqual({ bytes: 6, text: 's3cret' });
 		expect(secretValue(btoa(String.fromCharCode(0xc3, 0xa9)))).toEqual({ bytes: 2, text: 'é' });
+		// A remote device sees a mark until the values are shown there.
+		expect(secretValue('<hidden, 12 bytes>')).toEqual({ bytes: 12, text: null, hidden: true });
 		expect(secretValue(btoa(String.fromCharCode(0xff, 0xfe, 0x00)))).toEqual({ bytes: 3, text: null });
 		expect(secretValue('not base64!')).toEqual({ bytes: 0, text: null });
 	});

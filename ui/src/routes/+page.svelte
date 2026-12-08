@@ -35,6 +35,8 @@
 	import ForbiddenDialog from '#lib/components/ForbiddenDialog.svelte';
 	import UpdateDialog from '#lib/components/UpdateDialog.svelte';
 	import AgentRequests from '#lib/components/AgentRequests.svelte';
+	import RemoteAccessDialog from '#lib/components/RemoteAccessDialog.svelte';
+	import RemoteApproval from '#lib/components/RemoteApproval.svelte';
 	import HelmView from '#lib/components/HelmView.svelte';
 	import KubectlDialog from '#lib/components/KubectlDialog.svelte';
 	import SnapshotDialog from '#lib/components/SnapshotDialog.svelte';
@@ -427,7 +429,8 @@
 				?
 			</button>
 			{#if session.required}
-				<button class="sign-out" onclick={signOut} title={session.person ? t('Signed in as {name}', { name: session.person.name }) : undefined}>{t('Sign out')}</button>
+				{@const who = session.person?.name ?? session.device?.name}
+				<button class="sign-out" onclick={signOut} title={who ? t('Signed in as {name}', { name: who }) : undefined}>{t('Sign out')}</button>
 			{/if}
 		</header>
 
@@ -529,6 +532,8 @@
 {#if app.tourOpen}<Tour />{/if}
 {#if app.menu}<ActionMenu menu={app.menu} />{/if}
 <AgentRequests />
+{#if app.remote.available}<RemoteApproval />{/if}
+{#if app.remote.open}<RemoteAccessDialog />{/if}
 {#if app.dialog?.kind === 'forbidden'}
 	<ForbiddenDialog dialog={app.dialog} />
 {:else if app.dialog?.kind === 'kubectl'}

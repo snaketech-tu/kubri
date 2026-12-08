@@ -84,7 +84,10 @@ export async function run(app: AppState, action: Action) {
 			app.showSnapshot(action.namespace);
 			break;
 		case 'kubeconfig':
-			app.kubeconfigFilesOpen = true;
+			app.showKubeconfigFiles();
+			break;
+		case 'remote':
+			app.remote.open = true;
 			break;
 		case 'object':
 			await app.openObject(action.target, action.kind);

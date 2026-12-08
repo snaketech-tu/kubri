@@ -6,6 +6,7 @@ import type { TemplateParams } from './create';
 import type { ChangesFilter } from './changes';
 import { dock } from './dock.svelte';
 import { reach } from './reach.svelte';
+import { session } from './session.svelte';
 import {
 	backend,
 	type ClusterInfo,
@@ -59,6 +60,7 @@ import {
 } from './state/model';
 import { Pins } from './state/pins.svelte';
 import { Releases } from './state/releases.svelte';
+import { RemoteAccess } from './state/remote.svelte';
 import { run as runAction } from './state/run';
 import { Preferences } from './state/settings.svelte';
 import { KindViews } from './state/views.svelte';
@@ -70,7 +72,7 @@ export { byNamespace, favoriteKey, favoriteLabel, favoriteRoute, isForwardOf } f
 /**
  * Global app state: kubeconfig contexts, the connected cluster and what is being browsed. The
  * settings, guard rails, appearance, layout, integrations, kind views, pins, favorite
- * port-forwards, activity and releases have stores of their own in `state/`.
+ * port-forwards, activity, releases and remote access have stores of their own in `state/`.
  */
 export class AppState {
 	/** Kubri's settings file: names, colors and guard rails per context, and preferences. */
@@ -81,6 +83,8 @@ export class AppState {
 	favorites = new FavoriteForwards(this);
 	activity = new Activities(this);
 	releases = new Releases(this);
+	/** Remote access from the user's other devices; only in the desktop app. */
+	remote = new RemoteAccess(this);
 	appearance = new Appearance(this);
 	layout = new Layout();
 	integrations = new ClusterIntegrations(this);
@@ -236,6 +240,8 @@ export class AppState {
 			this.menu !== null ||
 			this.dialog !== null ||
 			this.updateOpen ||
+			this.remote.open ||
+			!!this.remote.state?.status.request ||
 			this.pluginTerminal !== null ||
 			this.explaining !== null ||
 			drafts.pending !== null
@@ -253,7 +259,12 @@ export class AppState {
 	/** Whether local terminals are on: always in the desktop app; the web app asks the server. */
 	localTerminal = $state(backend.desktop);
 	#localTerminalAsked = false;
-	paletteConfig = $derived<PaletteConfig>({ aliases: this.k9s?.aliases ?? [], skins: this.k9s?.skins ?? [], terminal: this.localTerminal });
+	paletteConfig = $derived<PaletteConfig>({
+		aliases: this.k9s?.aliases ?? [],
+		skins: this.k9s?.skins ?? [],
+		terminal: this.localTerminal,
+		remote: this.remote.available
+	});
 
 	/** Kubri's settings file: names, colors and guard rails per context, and preferences. */
 	/** The settings of the connected context. */
@@ -384,7 +395,8 @@ export class AppState {
 	/** Reads the kubeconfig again. `quiet` keeps the old list on errors, for refreshes nobody asked for. */
 	async reloadContexts(quiet = false) {
 		try {
-			const list = await backend.call('reloadContexts');
+			// A remote device cannot read the computer's kubeconfig files; it lists what Kubri there has.
+			const list = await backend.call(session.remote ? 'contexts' : 'reloadContexts');
 			this.contexts = list.contexts;
 			if (this.contexts.length) this.kubeconfigProblem = null;
 			this.warm = list.warm ?? [];
@@ -416,8 +428,17 @@ export class AppState {
 
 	/** Opens the snapshot dialog, for the current namespace unless `namespace` says otherwise. */
 	showSnapshot(namespace?: string | null) {
+		// Snapshots are files on the computer Kubri runs on.
+		if (this.#onlyAtComputer()) return;
 		const current = this.namespace === ALL_NAMESPACES ? null : this.namespace;
 		this.dialog = { kind: 'snapshot', namespace: namespace === undefined ? current : namespace };
+	}
+
+	/** The kubeconfig files Kubri reads, to load more. */
+	showKubeconfigFiles() {
+		// They are files on the computer Kubri runs on.
+		if (this.#onlyAtComputer()) return;
+		this.kubeconfigFilesOpen = true;
 	}
 
 	/** Saves a namespace, or the whole cluster, to a snapshot file. */
@@ -836,12 +857,14 @@ export class AppState {
 
 	/** HTTP benchmarks, optionally showing one of them. */
 	showBenchmarks(id?: number) {
-		if (!this.#show('benchmarks', () => this.showBenchmarks(id))) return;
+		if (this.#onlyAtComputer() || !this.#show('benchmarks', () => this.showBenchmarks(id))) return;
 		if (id !== undefined) this.benchmarkId = id;
 		void this.refreshBenchmarks();
 	}
 
 	async refreshBenchmarks() {
+		// Benchmarks run on the computer Kubri runs on; a remote device has none.
+		if (session.remote) return;
 		try {
 			this.benchmarks = await backend.call('benchmarks');
 		} catch {
@@ -881,11 +904,19 @@ export class AppState {
 	}
 
 	showPortForwards() {
-		if (!this.#show('portforwards', () => this.showPortForwards())) return;
+		if (this.#onlyAtComputer() || !this.#show('portforwards', () => this.showPortForwards())) return;
 		void this.refreshForwards();
 	}
 
+	/** On a remote device, a tool that runs on the computer says so instead of opening. */
+	#onlyAtComputer(): boolean {
+		if (session.remote) this.toast(t('This runs on the computer Kubri runs on, so it is not offered on this device.'), 'bad');
+		return session.remote;
+	}
+
 	async refreshForwards() {
+		// Port-forwards listen on the computer Kubri runs on; a remote device has none.
+		if (session.remote) return;
 		try {
 			this.forwards = await backend.call('portForwards');
 		} catch {
@@ -990,7 +1021,8 @@ export class AppState {
 		this.#addressed = null;
 		// Hotkeys, plugins and skins can differ per context.
 		void this.loadK9s();
-		void this.favorites.startAll();
+		// Favorite port-forwards listen on the computer, so a remote device does not start them.
+		if (!session.remote) void this.favorites.startAll();
 		this.integrations.found = null;
 		void this.integrations.load(false);
 		void this.views.load();

@@ -10,6 +10,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 
+use crate::tether::Tether;
 use crate::{Exposure, Problem, Running};
 
 /// How long Tailscale may take to publish.
@@ -99,6 +100,7 @@ pub(super) async fn start(
                 },
             })
         })?;
+    let tether = Tether::tie(&child);
     let mut lines = output_lines(&mut child);
     match tokio::time::timeout(START_TIMEOUT, until_published(&mut lines, url)).await {
         Ok(Ok(())) => {
@@ -108,7 +110,7 @@ pub(super) async fn start(
                     tracing::debug!(line, "tailscale");
                 }
             });
-            Ok(Serving { child })
+            Ok(Serving { child, tether })
         }
         Ok(Err(start)) => Err(start),
         Err(_) => Err(Start::Problem(Problem::Failed {
@@ -165,23 +167,34 @@ async fn forward(stream: impl AsyncRead + Unpin, sender: mpsc::Sender<String>) {
     }
 }
 
-/// Tailscale publishing Kubri. The address goes down when the child ends.
+/// Tailscale publishing Kubri. The address goes down when the child ends, which it does with
+/// Kubri.
 pub(super) struct Serving {
     child: Child,
+    tether: Tether,
 }
 
 impl Running for Serving {
     fn ended(&mut self) -> Option<String> {
-        match self.child.try_wait() {
+        let ended = match self.child.try_wait() {
             Ok(Some(status)) => Some(format!("tailscale stopped publishing ({status})")),
             Ok(None) => None,
             Err(err) => Some(err.to_string()),
+        };
+        if ended.is_some() {
+            self.tether.release();
         }
+        ended
     }
 
     fn stop(mut self: Box<Self>) -> BoxFuture<'static, ()> {
         async move {
-            if let Err(err) = self.child.kill().await {
+            if let Err(err) = self.child.start_kill() {
+                tracing::warn!(%err, "could not stop tailscale");
+            }
+            // Before the child is reaped and its ID can go to another process.
+            self.tether.release();
+            if let Err(err) = self.child.wait().await {
                 tracing::warn!(%err, "could not stop tailscale");
             }
         }

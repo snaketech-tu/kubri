@@ -42,6 +42,7 @@ ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 jiff = "1.0"
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 tower = { version = "0.5", features = ["util"] }
 tracing.workspace = true
 ts-rs.workspace = true

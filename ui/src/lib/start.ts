@@ -1,6 +1,7 @@
 import { backend } from './api';
 import { errorMessage } from './format';
 import { t } from './i18n';
+import { session } from './session.svelte';
 import { app } from './state.svelte';
 
 /** The demo that comes with Kubri: a snapshot of a small shop, saved from a real cluster. */
@@ -14,7 +15,8 @@ function demoUrl(base: string): URL {
 /** Reads the kubeconfig files again and starts over, as when Kubri found none it could use. */
 export async function retryKubeconfig() {
 	// Reading again is what finds a file made since; load() then shows its contexts, or why not.
-	await backend.call('reloadContexts').catch(() => {});
+	// A remote device cannot read the computer's files: Kubri there reads them itself.
+	if (!session.remote) await backend.call('reloadContexts').catch(() => {});
 	await app.load();
 }
 

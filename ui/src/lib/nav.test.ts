@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceInfo } from './api';
-import { kindGroups, pluralKind, toolOf } from './nav';
+import { TOOLS, kindGroups, pluralKind, toolOf, toolsFor } from './nav';
 
 describe('pluralKind', () => {
 	it('keeps the kind casing and takes the ending of the plural', () => {
@@ -60,5 +60,15 @@ describe('toolOf', () => {
 		expect(toolOf('graph')).toBe('xray');
 		expect(toolOf('sanitizer')).toBe('sanitizer');
 		expect(toolOf('resources')).toBeNull();
+	});
+});
+
+describe('toolsFor', () => {
+	it('leaves out on a remote device the tools that run on the computer', () => {
+		expect(toolsFor(false)).toBe(TOOLS);
+		const remote = toolsFor(true).map((tool) => tool.id);
+		expect(remote).not.toContain('portforwards');
+		expect(remote).not.toContain('benchmarks');
+		expect(remote).toContain('helm');
 	});
 });

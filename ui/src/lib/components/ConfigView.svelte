@@ -9,6 +9,7 @@
 	import { kubriUses, parseShortcut, shortcutLabel, skinTheme, type SkinTheme } from '../k9s';
 	import { forControl } from '../keys';
 	import { resolveColor, type Scheme } from '../skin';
+	import { session } from '../session.svelte';
 	import { app } from '../state.svelte';
 	import { LANGUAGES, languageSetting, parts, plural, setLanguage, t, type LanguageSetting } from '../i18n';
 	import AgentSettings from './AgentSettings.svelte';
@@ -35,6 +36,7 @@
 		...(app.localTerminal ? ([['terminal', t('Terminal')]] as [string, string][]) : []),
 		['appearance', t('Appearance')],
 		['updates', t('Updates')],
+		...(app.remote.available ? ([['remote', t('Remote access')]] as [string, string][]) : []),
 		['agents', t('AI agents')],
 		['explain', t('Explain')],
 		['views', t('Views')],
@@ -147,6 +149,10 @@
 			</button>
 		{/snippet}
 	</PageHeader>
+
+	{#if session.remote}
+		<p class="device-note">{t('Settings are changed at the computer Kubri runs on. On this device, only its own colors and language change.')}</p>
+	{/if}
 
 	<div class="layout">
 	<nav class="sections" aria-label={t('Sections')}>
@@ -474,6 +480,21 @@
 				{/if}
 			</p>
 		</div>
+
+		{#if app.remote.available}
+			<div class="block">
+				<h2 id="config-remote">{t('Remote access')} <span class="count">{t('Preview')}</span></h2>
+				<p class="muted">
+					{t('Use Kubri from your phone or another device of yours, through Tailscale. You approve each device here once, it signs in with a passkey, and it confirms every change with it.')}
+				</p>
+				<div class="diff-settings">
+					<button class="btn" onclick={() => (app.remote.open = true)}>{t('Remote access…')}</button>
+					{#if app.remote.published}
+						<span class="muted small">{t('On at {address}', { address: app.remote.published.url })}</span>
+					{/if}
+				</div>
+			</div>
+		{/if}
 
 		<AgentSettings />
 
@@ -1046,5 +1067,14 @@
 		.block {
 			padding: 14px 12px;
 		}
+	}
+	.device-note {
+		margin: 0 0 12px;
+		padding: 10px 12px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--surface-2);
+		color: var(--text-muted);
+		font-size: 13px;
 	}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from '../i18n';
-	import { TOOLS } from '../nav';
+	import { toolsFor } from '../nav';
+	import { session } from '../session.svelte';
 	import { app } from '../state.svelte';
 	import Icon from './Icon.svelte';
 	import PageHeader from './PageHeader.svelte';
@@ -17,7 +18,7 @@
 <section class="page">
 	<PageHeader crumbs={[t('Tools')]} prefix="context" title={t('Tools')} subtitle={t('Everything beyond the lists. Each tool also opens from the command palette.')} />
 	<ul class="tiles">
-		{#each TOOLS as tool (tool.id)}
+		{#each toolsFor(session.remote) as tool (tool.id)}
 			<li>
 				<button class="tile" onclick={() => app.showTool(tool.id)}>
 					<span class="icon"><Icon name={tool.icon} size={20} /></span>
