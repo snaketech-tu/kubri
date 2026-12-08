@@ -286,6 +286,12 @@ impl Remote {
         }
     }
 
+    /// Whether the user turned on publishing Kubri on the internet, under the experimental
+    /// settings. Without it, only the user's own devices reach Kubri.
+    pub fn public_allowed(&self) -> bool {
+        self.base.settings().experimental.public_remote_access
+    }
+
     /// Whether a device is signed in now.
     pub fn any_online(&self, now: Instant) -> bool {
         self.state.locked().sessions.values().any(|s| s.live(now))

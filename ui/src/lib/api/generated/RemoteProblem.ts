@@ -3,4 +3,4 @@
 /**
  * Why Kubri cannot publish now. Each says what the user can do about it.
  */
-export type RemoteProblem = { "problem": "notInstalled" } | { "problem": "notRunning" } | { "problem": "signedOut" } | { "problem": "stopped" } | { "problem": "noOwner" } | { "problem": "httpsOff" } | { "problem": "publicNotAllowed" } | { "problem": "needsPermission", command: string, } | { "problem": "needsApproval", url: string, } | { "problem": "portsTaken" } | { "problem": "failed", message: string, };
+export type RemoteProblem = { "problem": "notInstalled" } | { "problem": "notRunning" } | { "problem": "signedOut" } | { "problem": "stopped" } | { "problem": "noOwner" } | { "problem": "httpsOff" } | { "problem": "publicNotAllowed" } | { "problem": "publicOff" } | { "problem": "needsPermission", command: string, } | { "problem": "needsApproval", url: string, } | { "problem": "portsTaken" } | { "problem": "failed", message: string, };

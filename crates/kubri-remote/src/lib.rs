@@ -87,6 +87,9 @@ pub enum Problem {
     HttpsOff,
     #[error("public addresses are not allowed for this computer")]
     PublicNotAllowed,
+    /// The user has not turned on public addresses in Kubri's own settings.
+    #[error("remote access on the internet is off; turn it on under Settings, Experimental")]
+    PublicOff,
     /// Publishing needs a permission on this computer, given once by running `command`.
     #[error("publishing needs a permission on this computer: run {command}")]
     NeedsPermission { command: String },

@@ -64,6 +64,11 @@ function describe(problem: RemoteProblem, name: string): ProblemText {
 				title: t('Funnel is not allowed for this computer'),
 				detail: t('Allow Funnel for it in your tailnet’s access controls, then check again.')
 			};
+		case 'publicOff':
+			return {
+				title: t('Remote access over the internet is off'),
+				detail: t('Turn it on under Settings, Experimental, then check again.')
+			};
 		case 'needsPermission':
 			return {
 				title: t('Kubri may not publish with {provider} yet', values),
@@ -87,6 +92,8 @@ export function stoppedText(stopped: RemoteStopped): string {
 	switch (stopped.reason) {
 		case 'providerEnded':
 			return t('Remote access went down because the provider stopped: {message}', { message: stopped.message });
+		case 'publicOff':
+			return t('Remote access over the internet went down because it was turned off in the settings.');
 		case 'idle':
 			return plural(PUBLIC_IDLE_HOURS, 'Remote access went down after {n} hour without a device.', 'Remote access went down after {n} hours without a device.');
 	}

@@ -141,6 +141,7 @@ fn help(problem: &Problem) -> Option<&'static str> {
             Some("https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission")
         }
         Problem::NotRunning
+        | Problem::PublicOff
         | Problem::SignedOut
         | Problem::Stopped
         | Problem::NoOwner

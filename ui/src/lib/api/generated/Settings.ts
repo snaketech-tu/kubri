@@ -5,6 +5,7 @@ import type { ConnectionSettings } from "./ConnectionSettings";
 import type { ContextSettings } from "./ContextSettings";
 import type { DebugSettings } from "./DebugSettings";
 import type { DiffSettings } from "./DiffSettings";
+import type { ExperimentalSettings } from "./ExperimentalSettings";
 import type { ExplainSettings } from "./ExplainSettings";
 import type { HistorySettings } from "./HistorySettings";
 import type { LabelTemplate } from "./LabelTemplate";
@@ -39,4 +40,8 @@ terminal: TerminalSettings,
 /**
  * Label names for logs, kept once and picked per context on the integrations page.
  */
-labelTemplates: Array<LabelTemplate>, };
+labelTemplates: Array<LabelTemplate>, 
+/**
+ * Features that are still new, each off until the user turns it on.
+ */
+experimental: ExperimentalSettings, };

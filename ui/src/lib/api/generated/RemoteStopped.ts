@@ -3,4 +3,4 @@
 /**
  * Why remote access went down without the user stopping it.
  */
-export type RemoteStopped = { "reason": "providerEnded", message: string, } | { "reason": "idle" };
+export type RemoteStopped = { "reason": "providerEnded", message: string, } | { "reason": "idle" } | { "reason": "publicOff" };

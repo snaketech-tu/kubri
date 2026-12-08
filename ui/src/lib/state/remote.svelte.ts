@@ -24,6 +24,17 @@ export class RemoteAccess {
 		return !!this.#api;
 	}
 
+	/** Whether the user turned on publishing Kubri on the internet, under the experimental settings. */
+	get publicAllowed(): boolean {
+		return this.#app.prefs.settings.experimental.publicRemoteAccess;
+	}
+
+	/** Turns publishing on the internet on or off; turned off, a public address goes down at once. */
+	async allowPublic(allowed: boolean) {
+		const saved = await this.#app.prefs.setExperimentalSettings({ ...this.#app.prefs.settings.experimental, publicRemoteAccess: allowed });
+		if (saved && !allowed && this.published?.exposure === 'public') await this.stop();
+	}
+
 	get published() {
 		return this.state?.published ?? null;
 	}

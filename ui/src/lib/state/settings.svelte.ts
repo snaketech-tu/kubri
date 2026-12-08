@@ -35,7 +35,8 @@ const DEFAULT_SETTINGS: Settings = {
 	history: { record: true, keepDays: 14, maxMb: 200 },
 	connections: { keepRecent: 3 },
 	terminal: { shell: '', args: [], startDir: '', fontSize: 13, fontFamily: '' },
-	labelTemplates: []
+	labelTemplates: [],
+	experimental: { publicRemoteAccess: false }
 };
 
 /** Per-context choices Kubri 0.2 kept in the browser, as settings, for contexts that have none yet. */
@@ -156,6 +157,11 @@ export class Preferences {
 		const saved = await this.#save(() => backend.call('setConnectionSettings', { settings: connections }));
 		if (saved) void this.#app.refreshWarm();
 		return saved;
+	}
+
+	/** Turns features that are still new on or off. */
+	setExperimentalSettings(experimental: Settings['experimental']): Promise<boolean> {
+		return this.#save(() => backend.call('setExperimentalSettings', { settings: experimental }));
 	}
 
 	setTerminalSettings(terminal: Settings['terminal']): Promise<boolean> {

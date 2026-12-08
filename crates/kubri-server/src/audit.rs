@@ -370,6 +370,7 @@ fn call_action(call: &str) -> Option<&'static str> {
         | "setHistorySettings"
         | "setConnectionSettings"
         | "setTerminalSettings"
+        | "setExperimentalSettings"
         | "setLabelTemplates"
         | "setColumnSettings"
         | "setAgentSettings"
