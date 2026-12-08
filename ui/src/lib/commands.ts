@@ -60,6 +60,8 @@ export type Action =
 	| { type: 'config'; section?: ConfigSection }
 	| { type: 'skin'; name: string | null }
 	| { type: 'help' }
+	/** The setup that opens the first time Kubri starts. */
+	| { type: 'setup' }
 	/** A new GitHub issue: a problem or an idea, with the version filled in. */
 	| { type: 'feedback'; kind: 'bug' | 'idea' }
 	/** Runs something of the app itself, from the palette. */
@@ -100,6 +102,7 @@ const CHANGES_COMMANDS = ['changes', 'changed', 'history', 'timeline'];
 const SNAPSHOT_COMMANDS = ['snapshot', 'snap', 'snapshots'];
 const KUBECONFIG_COMMANDS = ['kubeconfig', 'kubeconfigs'];
 const REMOTE_COMMANDS = ['remote', 'phone'];
+const SETUP_COMMANDS = ['setup', 'wizard'];
 const CONFIG_COMMANDS: Record<string, ConfigSection | undefined> = {
 	config: undefined,
 	settings: undefined,
@@ -133,6 +136,8 @@ export interface PaletteConfig {
 	terminal?: boolean;
 	/** Whether this app offers remote access to other devices: only the desktop app. */
 	remote?: boolean;
+	/** Whether the setup can run here: not on a remote device or a Kubri shared by a team. */
+	setup?: boolean;
 }
 
 /** Namespaces that win when several start the same way: `kube` is kube-system. */
@@ -500,6 +505,8 @@ function builtins(
 	}
 	const remote: Suggestion = { label: 'remote', detail: t('Use Kubri from your phone or another device'), action: { type: 'remote' } };
 	if (config.remote && REMOTE_COMMANDS.includes(cmd)) return [remote];
+	const setup: Suggestion = { label: 'setup', detail: t('Set Kubri up step by step: language and AI agents'), action: { type: 'setup' } };
+	if (config.setup && SETUP_COMMANDS.includes(cmd)) return [setup];
 
 	// `xray deploy kube-system`: the kind, then optionally a namespace.
 	const xray = (kind: string, namespace?: string) => {
@@ -606,6 +613,7 @@ function builtins(
 	if (cmd.length > 1 && CHANGES_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(changes(), changes({ hours: 1 }));
 	if (cmd.length > 2 && SNAPSHOT_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(snapshot());
 	if (config.remote && cmd.length > 2 && REMOTE_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(remote);
+	if (config.setup && cmd.length > 2 && SETUP_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(setup);
 	if (cmd.length > 2 && 'feedback'.startsWith(cmd) && cmd !== 'feedback') extra.push(...feedback);
 	if (cmd.length > 1 && 'config'.startsWith(cmd) && cmd !== 'config') {
 		extra.push(...builtins('config', resources, contexts, namespaces, config).slice(0, 1));

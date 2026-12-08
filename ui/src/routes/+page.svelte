@@ -44,6 +44,7 @@
 	import ActivityPanel from '#lib/components/ActivityPanel.svelte';
 	import HelpOverlay from '#lib/components/HelpOverlay.svelte';
 	import Tour from '#lib/components/Tour.svelte';
+	import SetupWizard from '#lib/components/SetupWizard.svelte';
 	import NamespacePicker from '#lib/components/NamespacePicker.svelte';
 	import PluginTerminal from '#lib/components/PluginTerminal.svelte';
 	import PortForwardsView from '#lib/components/PortForwardsView.svelte';
@@ -144,9 +145,12 @@
 	// k9s plugin and hotkey keys.
 	$effect(() => listenForBindings());
 
-	// The quick tour, once, the first time there is a cluster to look at.
+	// The setup, the first time Kubri starts.
+	$effect(() => untrack(() => app.maybeStartSetup()));
+
+	// The quick tour, once, the first time there is a cluster to look at, after the setup.
 	$effect(() => {
-		if (app.cluster) untrack(() => app.maybeStartTour());
+		if (app.cluster && app.setupStep === null) untrack(() => app.maybeStartTour());
 	});
 
 	$effect(() => {
@@ -530,6 +534,7 @@
 {#if app.paletteOpen}<CommandPalette />{/if}
 {#if app.helpOpen}<HelpOverlay />{/if}
 {#if app.tourOpen}<Tour />{/if}
+{#if app.setupStep !== null}<SetupWizard />{/if}
 {#if app.menu}<ActionMenu menu={app.menu} />{/if}
 <AgentRequests />
 {#if app.remote.available}<RemoteApproval />{/if}

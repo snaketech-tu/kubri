@@ -303,6 +303,15 @@
 				app.tourOpen = true;
 			}}>{t('Show the quick tour')}</button
 		>
+		{#if app.setupAvailable}
+			<button
+				class="tour-link"
+				onclick={() => {
+					app.helpOpen = false;
+					app.openSetup();
+				}}>{t('Open the setup')}</button
+			>
+		{/if}
 	</h2>
 	<input
 		class="filter"

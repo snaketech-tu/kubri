@@ -89,6 +89,9 @@ export async function run(app: AppState, action: Action) {
 		case 'remote':
 			app.remote.open = true;
 			break;
+		case 'setup':
+			app.openSetup();
+			break;
 		case 'object':
 			await app.openObject(action.target, action.kind);
 			break;

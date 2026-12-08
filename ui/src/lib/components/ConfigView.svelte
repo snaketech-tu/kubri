@@ -145,6 +145,9 @@
 		subtitle={t("Kubri's own settings, and the aliases, hotkeys, plugins and skins from your k9s files")}
 	>
 		{#snippet tools()}
+			{#if app.setupAvailable}
+				<button class="btn" onclick={() => app.openSetup()}>{t('Open the setup')}</button>
+			{/if}
 			<button class="btn" onclick={reload} disabled={reloading} title={t('Read the files again (Shift+R)')}>
 				{reloading ? t('Reading…') : t('Reload k9s files')}
 			</button>

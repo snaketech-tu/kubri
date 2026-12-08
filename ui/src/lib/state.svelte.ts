@@ -22,6 +22,7 @@ import {
 	type PortForwardInfo,
 	type ResourceInfo
 } from './api';
+import { startingStep } from './setup';
 import { suggest, type Action, type ConfigSection, type PaletteConfig } from './commands';
 import { errorMessage } from './format';
 import { plural, t } from './i18n';
@@ -173,8 +174,27 @@ export class AppState {
 		}
 	}
 
+	/** The step the setup shows, or null while it is closed. */
+	setupStep = $state<number | null>(null);
+
+	/** Whether the setup can run here: not on a remote device, nor on a Kubri shared by a team. */
+	get setupAvailable(): boolean {
+		return !session.remote && session.person === null;
+	}
+
+	openSetup(step = 0) {
+		if (this.setupAvailable) this.setupStep = step;
+	}
+
+	/** Opens the setup the first time Kubri starts, or where a change of language left it. */
+	maybeStartSetup() {
+		const step = startingStep();
+		if (step !== null) this.openSetup(step);
+	}
+
 	/** Shows the tour the first time Kubri has a cluster to show. */
 	maybeStartTour() {
+		if (this.setupStep !== null) return;
 		try {
 			if (localStorage.getItem('kubri.tour') === 'seen') return;
 		} catch {
@@ -263,7 +283,8 @@ export class AppState {
 		aliases: this.k9s?.aliases ?? [],
 		skins: this.k9s?.skins ?? [],
 		terminal: this.localTerminal,
-		remote: this.remote.available
+		remote: this.remote.available,
+		setup: this.setupAvailable
 	});
 
 	/** Kubri's settings file: names, colors and guard rails per context, and preferences. */
