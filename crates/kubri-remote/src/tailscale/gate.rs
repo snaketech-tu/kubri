@@ -54,12 +54,51 @@ impl Gate for TailscaleGate {
             },
             (Some(_), None) | (None, None) => Err(Refusal::NotThroughProvider),
             // Both come from the same profile in Tailscale, so they match exactly.
-            (None, Some(login)) if login == self.login => Ok(Sender::OwnDevice {
-                login: login.to_owned(),
+            (None, Some(login)) if is_login(login, &self.login) => Ok(Sender::OwnDevice {
+                login: self.login.clone(),
             }),
             (None, Some(_)) => Err(Refusal::OtherAccount),
         }
     }
+}
+
+/// Whether `value`, as Tailscale sends it, is `login`. Tailscale sends a login as it is, unless
+/// it has letters outside ASCII: then it sends it as encoded words of RFC 2047, such as
+/// `=?utf-8?q?j=C3=BCrgen@example.com?=`.
+fn is_login(value: &str, login: &str) -> bool {
+    // As Go's `mime.QEncoding` decides, which Tailscale uses.
+    let encoded = login.chars().any(|c| !(' '..='~').contains(&c) && c != '\t');
+    if encoded {
+        decoded(value).is_some_and(|value| value == login)
+    } else {
+        value == login
+    }
+}
+
+/// The text of `value`, encoded words in UTF-8 and the Q encoding as Go writes them: one or
+/// more, separated by a space.
+fn decoded(value: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    for word in value.split(' ') {
+        let text = word.strip_prefix("=?utf-8?q?")?.strip_suffix("?=")?;
+        let mut text = text.bytes();
+        while let Some(byte) = text.next() {
+            match byte {
+                b'_' => bytes.push(b' '),
+                b'=' => {
+                    let high = hex(text.next()?)?;
+                    let low = hex(text.next()?)?;
+                    bytes.push(high << 4 | low);
+                }
+                byte => bytes.push(byte),
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn hex(digit: u8) -> Option<u8> {
+    char::from(digit).to_digit(16).and_then(|d| u8::try_from(d).ok())
 }
 
 /// The one value of header `name`. Tailscale sets each once; a second value, or one that is
@@ -135,6 +174,53 @@ mod tests {
         );
         let name_only = headers(&[("tailscale-user-name", "Me")]);
         assert_eq!(gate.sender(HOST, &name_only), Err(Refusal::NotThroughProvider));
+    }
+
+    fn gate_for(login: &str) -> TailscaleGate {
+        let account = Account {
+            login: login.into(),
+            host: "pc.example.ts.net".into(),
+        };
+        TailscaleGate::new(&account, 443, Exposure::Private)
+    }
+
+    #[test]
+    fn reads_a_login_with_letters_outside_ascii() {
+        // As Tailscale encodes them, with Go's `mime.QEncoding`: a long one in two words.
+        let gate = gate_for("jürgen@exämple.de");
+        let sent = headers(&[(LOGIN, "=?utf-8?q?j=C3=BCrgen@ex=C3=A4mple.de?=")]);
+        assert_eq!(
+            gate.sender(HOST, &sent),
+            Ok(Sender::OwnDevice {
+                login: "jürgen@exämple.de".into()
+            })
+        );
+        let long =
+            gate_for("ünïcödé-with-a-very-long-local-part-that-goes-on-and-on@sehr-lange-domäne.example.de");
+        let sent = headers(&[(
+            LOGIN,
+            "=?utf-8?q?=C3=BCn=C3=AFc=C3=B6d=C3=A9-with-a-very-long-local-part-that-go?= \
+             =?utf-8?q?es-on-and-on@sehr-lange-dom=C3=A4ne.example.de?=",
+        )]);
+        assert!(long.sender(HOST, &sent).is_ok());
+
+        for other in [
+            "=?utf-8?q?j=C3=BCrgen@ex=C3=A4mple.de.evil.test?=",
+            "=?utf-8?b?asdf?=",
+            "=?iso-8859-1?q?j=FCrgen@ex=E4mple.de?=",
+            "=?utf-8?q?j=C3=BCrgen@ex=C3=A4mple.de",
+            "=?utf-8?q?j=C3=BCrgen@ex=C3=A4mple.de?= x",
+            "=?utf-8?q?j=C3=BCrgen@ex=C3=A4mple.d=?=",
+            "=?utf-8?q?j=C3?=",
+            "",
+        ] {
+            let sent = headers(&[(LOGIN, other)]);
+            assert_eq!(gate.sender(HOST, &sent), Err(Refusal::OtherAccount), "{other}");
+        }
+        // An ASCII login arrives as it is, so it is never decoded.
+        let gate = gate_for("me@example.com");
+        let sent = headers(&[(LOGIN, "=?utf-8?q?me@example.com?=")]);
+        assert_eq!(gate.sender(HOST, &sent), Err(Refusal::OtherAccount));
     }
 
     #[test]
