@@ -29,7 +29,7 @@ Fixes go into the newest release. Kubri updates itself on the desktop, and the D
 Kubri acts on a cluster with the credentials you give it, and can do whatever those credentials allow. These are the boundaries it is meant to keep, so a way around one of them is a security problem:
 
 - **The desktop app** listens on the network only when you turn on **Serve MCP on this computer** or **Remote access**, and then only on `127.0.0.1`: MCP only with its token, remote access as below.
-- **Remote access** answers only requests that Tailscale forwards for the computer's own address, from your own Tailscale account, or from the internet only while you put it there. A device gets in only after you approve it at the computer and only with its passkey, confirms every change with the passkey, and never runs anything on your computer. [Remote access](docs/REMOTE.md#how-it-is-protected) has the details.
+- **Remote access** answers only requests that Tailscale forwards for the computer's own address, from your own Tailscale account, or from the internet only while you put it there, which you first have to turn on under **Settings → Experimental**. A device gets in only after you approve it at the computer and only with its passkey, confirms every change with the passkey, and never runs anything on your computer. [Remote access](docs/REMOTE.md#how-it-is-protected) has the details.
 - **AI agents** connected over MCP need a token, and follow the same read-only and permission rules as the app.
 - **kubri-server on localhost** turns away requests from other websites and requests under other host names, so a web page you visit cannot use it.
 - **kubri-server on any other address** asks for a password or an OpenID Connect sign-in. Without one of them nobody gets in.
