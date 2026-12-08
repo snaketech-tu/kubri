@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { language, languageSetting, LANGUAGES, setLanguage, t, type LanguageSetting } from '../i18n';
+	import { languageSetting, LANGUAGES, setLanguage, systemLanguage, t, type LanguageSetting } from '../i18n';
 	import { keepStep } from '../setup';
+	import type { Scheme } from '../skin';
+	import { app } from '../state.svelte';
 
 	/** The first step: what Kubri is, and its language, chosen first since changing it starts the UI again. */
 	let { step }: { step: number } = $props();
@@ -10,6 +12,12 @@
 		...LANGUAGES
 	]);
 	const chosen = languageSetting();
+
+	const schemes = $derived<{ value: Scheme; label: string }[]>([
+		{ value: null, label: t('Like the system') },
+		{ value: 'light', label: t('Light') },
+		{ value: 'dark', label: t('Dark') }
+	]);
 
 	function pick(value: LanguageSetting) {
 		if (value === chosen) return;
@@ -30,11 +38,28 @@
 			<label class:chosen={choice.value === chosen}>
 				<input type="radio" name="language" value={choice.value} checked={choice.value === chosen} onchange={() => pick(choice.value)} />
 				<span>{choice.label}</span>
-				{#if choice.value === 'system'}<small>{LANGUAGES.find((l) => l.value === language)?.label}</small>{/if}
+				{#if choice.value === 'system'}<small>{LANGUAGES.find((l) => l.value === systemLanguage(navigator.languages))?.label}</small>{/if}
 			</label>
 		{/each}
 	</div>
 	<p class="note">{t('Kubri starts again in the new language and goes on here.')}</p>
+</fieldset>
+
+<fieldset>
+	<legend>{t('Appearance')}</legend>
+	<div class="choices">
+		{#each schemes as choice (choice.value)}
+			<label class:chosen={choice.value === app.appearance.scheme}>
+				<input
+					type="radio"
+					name="scheme"
+					checked={choice.value === app.appearance.scheme}
+					onchange={() => app.appearance.setScheme(choice.value)}
+				/>
+				<span>{choice.label}</span>
+			</label>
+		{/each}
+	</div>
 </fieldset>
 
 <style>
@@ -43,7 +68,7 @@
 		color: var(--text-muted);
 	}
 	fieldset {
-		margin: 0;
+		margin: 0 0 22px;
 		padding: 0;
 		border: 0;
 	}

@@ -19,7 +19,7 @@ describe('setup', () => {
 		keepStep(1);
 		expect(startingStep()).toBe(1);
 		keepStep(99);
-		expect(startingStep()).toBe(3);
+		expect(startingStep()).toBe(5);
 		setupDone();
 		expect(startingStep()).toBeNull();
 	});

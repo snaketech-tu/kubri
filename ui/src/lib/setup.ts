@@ -10,9 +10,9 @@ import { store, stored } from './storage';
 const KEY = 'kubri.setup';
 const TOUR_KEY = 'kubri.tour';
 
-export type SetupStep = 'welcome' | 'clusters' | 'agents' | 'done';
+export type SetupStep = 'welcome' | 'clusters' | 'agents' | 'watch' | 'safety' | 'done';
 
-export const SETUP_STEPS: readonly SetupStep[] = ['welcome', 'clusters', 'agents', 'done'];
+export const SETUP_STEPS: readonly SetupStep[] = ['welcome', 'clusters', 'agents', 'watch', 'safety', 'done'];
 
 /** The name of each step, as the list beside it shows. */
 export function stepName(step: SetupStep): string {
@@ -23,6 +23,10 @@ export function stepName(step: SetupStep): string {
 			return t('Clusters');
 		case 'agents':
 			return t('AI agents');
+		case 'watch':
+			return t('Monitoring');
+		case 'safety':
+			return t('Safety');
 		case 'done':
 			return t('Done');
 	}

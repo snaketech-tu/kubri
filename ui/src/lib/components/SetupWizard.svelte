@@ -6,6 +6,8 @@
 	import { app } from '../state.svelte';
 	import SetupAgents from './SetupAgents.svelte';
 	import SetupClusters from './SetupClusters.svelte';
+	import SetupSafety from './SetupSafety.svelte';
+	import SetupWatch from './SetupWatch.svelte';
 	import SetupDone from './SetupDone.svelte';
 	import SetupWelcome from './SetupWelcome.svelte';
 
@@ -77,6 +79,12 @@
 			{:else if SETUP_STEPS[step] === 'agents'}
 				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Connect AI agents')}</h2>
 				<SetupAgents />
+			{:else if SETUP_STEPS[step] === 'watch'}
+				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Metrics, dashboards and logs')}</h2>
+				<SetupWatch />
+			{:else if SETUP_STEPS[step] === 'safety'}
+				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Safety')}</h2>
+				<SetupSafety />
 			{:else}
 				<h2 id="setup-title" tabindex="-1" bind:this={heading}>{t('Kubri is ready')}</h2>
 				<SetupDone />
