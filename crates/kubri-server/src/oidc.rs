@@ -111,8 +111,7 @@ struct TokenError {
 
 impl Oidc {
     pub fn new(config: Config) -> Result<Self, String> {
-        // kube brings ring; reqwest uses whatever provider the process has.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        kubri_core::tls::install_provider();
         let mut http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none());
