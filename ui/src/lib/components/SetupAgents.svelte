@@ -6,6 +6,7 @@
 	import { agentFor, agentOf, setupDone, withAgent } from '../setup';
 	import { app } from '../state.svelte';
 	import AgentAppDialog from './AgentAppDialog.svelte';
+	import AgentLogo from './AgentLogo.svelte';
 	import Select from './Select.svelte';
 
 	/**
@@ -146,7 +147,7 @@
 			{#each found as info (info.app)}
 				{@const want = rights(info)}
 				<li>
-					<span class="icon" aria-hidden="true">{info.name.slice(0, 2)}</span>
+					<AgentLogo app={info.app} name={info.name} />
 					<div class="who">
 						<strong>
 							{info.name}
@@ -229,16 +230,6 @@
 	}
 	.apps li + li {
 		border-top: 1px solid var(--border-subtle);
-	}
-	.icon {
-		display: inline-grid;
-		place-items: center;
-		width: 30px;
-		height: 30px;
-		border-radius: 8px;
-		background: var(--surface-2);
-		font-size: 12px;
-		font-weight: 600;
 	}
 	.who {
 		display: flex;

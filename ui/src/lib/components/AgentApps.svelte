@@ -5,6 +5,7 @@
 	import { t } from '../i18n';
 	import { app } from '../state.svelte';
 	import AgentAppDialog from './AgentAppDialog.svelte';
+	import AgentLogo from './AgentLogo.svelte';
 
 	/** Adds `agent` to the apps on this computer that can use Kubri, after showing what changes. */
 	let { agent, url }: { agent: NamedAgent; url: string | null } = $props();
@@ -56,6 +57,7 @@
 			{@const mine = info.setUp && info.agent === agent.id}
 			{@const current = mine && info.connects === (url !== null)}
 			<li>
+				<AgentLogo app={info.app} name={info.name} size={22} />
 				<strong>{info.name}</strong>
 				<span class="muted" class:bad={info.problem !== null} class:good={current}>{status(info)}</span>
 				<span class="grow"></span>
@@ -117,7 +119,7 @@
 		font-size: 12.5px;
 	}
 	.apps strong {
-		min-width: 110px;
+		min-width: 96px;
 	}
 	.grow {
 		flex: 1;
