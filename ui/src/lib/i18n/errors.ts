@@ -58,7 +58,8 @@ export const CORE_TEXTS = [
 
 /**
  * Texts of the core's charts, local terminal, right-sizing and node checks, with the file each
- * comes from; `{0}` and `{1}` for values. A test checks that each still appears there.
+ * comes from (in `crates/kubri-core/src`, or from the repository's root); `{0}` and `{1}` for
+ * values. A test checks that each still appears there.
  */
 export const SOURCE_TEXTS: Record<string, string[]> = {
 	'prometheus.rs': ['CPU', 'Memory', 'Network', 'Container restarts', 'Requests', 'Received', 'Sent', 'Request', 'Limit'],
@@ -159,6 +160,16 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'Binds service account {0}, which does not exist',
 		'Cordoned, so no new pods are scheduled',
 		'{0} use is at {1}% of what is allocatable'
+	],
+	// Why the desktop app cannot install an update itself.
+	'ui/src-tauri/src/update.rs': [
+		'This is a development build.',
+		'This build cannot check the signature of updates.',
+		'Kubri was installed with a package manager; update it there.',
+		'Kubri runs as a Flatpak; Flatpak updates it.',
+		'Kubri was not installed from one of its packages.',
+		'The release has no update package for this install.',
+		'The release has no update package for this install yet.'
 	]
 };
 

@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { t } from '../i18n';
+	import { language, t } from '../i18n';
+	import { coreText } from '../i18n/errors';
 	import { lightDismiss } from '../dismiss';
 	import { backend, type UpdateCheck, type UpdateProgress } from '../api';
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
+	import Markdown from './Markdown.svelte';
 
 	let { release }: { release: UpdateCheck } = $props();
 
@@ -12,6 +14,7 @@
 	let progress = $state<UpdateProgress | null>(null);
 	let error = $state<string | null>(null);
 	const busy = $derived(progress !== null && error === null);
+	const changes = $derived(release.changes ?? []);
 
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
@@ -59,12 +62,38 @@
 	}}
 >
 	<h2>{t('Kubri {version} is out', { version: release.version })}</h2>
-	<p>
-		{t('You have {current}. Kubri can download the update, check its signature, install it and start again. Port-forwards, shells and log streams close when it does.', { current: release.current })}
-	</p>
-	<p class="muted">
-		<button class="link" onclick={() => backend.openUrl(release.url)}>{t('What\'s new in {version}', { version: release.version })}</button>
-	</p>
+	{#if release.installable}
+		<p>
+			{t('You have {current}. Kubri can download the update, check its signature, install it and start again. Port-forwards, shells and log streams close when it does.', { current: release.current })}
+		</p>
+	{:else}
+		<p>
+			{t('You have {current}.', { current: release.current })}
+			{#if release.manual}<span class="muted">{coreText(release.manual)}</span>{/if}
+		</p>
+	{/if}
+	{#if changes.length}
+		<h3>{changes.length > 1 ? t('What changed since {current}', { current: release.current }) : t('What\'s new in {version}', { version: release.version })}</h3>
+		<!-- It scrolls, so it is one stop for Tab and takes the arrow keys. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<section class="changes" tabindex="0" aria-label={t('Changes')}>
+			{#each changes as change (change.version)}
+				<h4>{change.version}{#if change.date}<span class="date">{change.date}</span>{/if}</h4>
+				<Markdown text={change.notes} />
+			{/each}
+		</section>
+		{#if language !== 'en' || release.installable}
+			<p class="muted small">
+				{#if language !== 'en'}{t('The changes are only written in English.')}{/if}
+				<!-- Without the updater, the download page is the main button already. -->
+				{#if release.installable}<button class="link" onclick={() => backend.openUrl(release.url)}>{t('Open the release page')}</button>{/if}
+			</p>
+		{/if}
+	{:else}
+		<p class="muted">
+			<button class="link" onclick={() => backend.openUrl(release.url)}>{t('What\'s new in {version}', { version: release.version })}</button>
+		</p>
+	{/if}
 
 	{#if progress && !error}
 		<div class="progress" role="status" aria-live="polite">
@@ -92,6 +121,10 @@
 			<button class="secondary" onclick={later}>{t('Close')}</button>
 			<button class="secondary" onclick={() => backend.openUrl(release.url)}>{t('Open the download page')}</button>
 			<button class="primary" onclick={install}>{t('Try again')}</button>
+		{:else if !release.installable}
+			<button class="secondary" onclick={() => app.releases.dismiss()}>{t('Skip this version')}</button>
+			<button class="secondary" onclick={later}>{t('Close')}</button>
+			<button class="primary" onclick={() => backend.openUrl(release.url)} bind:this={primary}>{t('Open the download page')}</button>
 		{:else}
 			<button class="secondary" onclick={() => app.releases.dismiss()} disabled={busy}>{t('Skip this version')}</button>
 			<button class="secondary" onclick={later} disabled={busy}>{t('Later')}</button>
@@ -105,7 +138,7 @@
 		position: fixed;
 		inset: 0;
 		z-index: 51;
-		width: min(480px, calc(100vw - 32px));
+		width: min(560px, calc(100vw - 32px));
 		max-height: 85dvh;
 		margin: auto;
 		overflow: auto;
@@ -123,8 +156,39 @@
 		margin: 0 0 12px;
 		font-size: 17px;
 	}
+	h3 {
+		margin: 16px 0 8px;
+		font-size: 14px;
+	}
 	p {
 		margin: 0 0 10px;
+	}
+	.changes {
+		max-height: min(360px, 45dvh);
+		margin-bottom: 8px;
+		padding: 12px 14px 2px;
+		overflow: auto;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--bg);
+	}
+	.changes:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	h4 {
+		margin: 0 0 6px;
+		font-size: 13.5px;
+	}
+	.date {
+		margin-left: 8px;
+		color: var(--text-muted);
+		font-weight: normal;
+	}
+	h4:not(:first-child) {
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1px solid var(--border);
 	}
 	.muted {
 		color: var(--text-muted);
