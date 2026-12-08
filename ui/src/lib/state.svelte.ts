@@ -64,6 +64,7 @@ import { RemoteAccess } from './state/remote.svelte';
 import { run as runAction } from './state/run';
 import { Preferences } from './state/settings.svelte';
 import { KindViews } from './state/views.svelte';
+import { touchScreen } from './touch';
 
 export * from './state/model';
 export { NO_CONTEXT_SETTINGS, legacyContextSettings } from './state/settings.svelte';
@@ -173,8 +174,12 @@ export class AppState {
 		}
 	}
 
-	/** Shows the tour the first time Kubri has a cluster to show. */
+	/**
+	 * Shows the tour the first time Kubri has a cluster to show. Not on a touch screen: it is
+	 * about keys, right clicks and the key bar, which a phone does not have.
+	 */
 	maybeStartTour() {
+		if (touchScreen()) return;
 		try {
 			if (localStorage.getItem('kubri.tour') === 'seen') return;
 		} catch {

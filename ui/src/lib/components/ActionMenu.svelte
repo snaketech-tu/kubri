@@ -184,7 +184,7 @@
 		z-index: 41;
 		min-width: 220px;
 		max-width: 320px;
-		max-height: calc(100vh - 16px);
+		max-height: calc(100dvh - 16px);
 		overflow-y: auto;
 		padding: 4px;
 		border: 1px solid var(--border);
@@ -264,5 +264,11 @@
 	}
 	.lock + kbd {
 		margin-left: 6px;
+	}
+	/* Rows a finger can hit on a touch screen. */
+	@media (hover: none) and (pointer: coarse) {
+		button {
+			min-height: 44px;
+		}
 	}
 </style>

@@ -706,6 +706,11 @@
 					bind:value={filter}
 					aria-label={t('Filter {kinds}', { kinds: midSentence(place.label) })}
 					placeholder={t('Filter by name, /regex/, -l app=web or -f text')}
+					autocapitalize="off"
+					autocorrect="off"
+					autocomplete="off"
+					spellcheck="false"
+					enterkeyhint="search"
 				/>
 				<kbd>/</kbd>
 			</label>

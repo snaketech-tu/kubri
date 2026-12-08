@@ -96,6 +96,7 @@
 		display: grid;
 		place-items: center;
 		min-height: 100vh;
+		min-height: 100dvh;
 		padding: 24px;
 	}
 	form,

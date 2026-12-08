@@ -6,6 +6,7 @@
 	import { isTauri } from '@tauri-apps/api/core';
 	import { stepZoom } from '../appearance';
 	import { app } from '../state.svelte';
+	import { session } from '../session.svelte';
 	import { t } from '../i18n';
 
 	let input = $state('');
@@ -79,13 +80,16 @@
 				detail: t('Command · appearance'),
 				action: { type: 'call', run: () => app.appearance.toggleScheme() }
 			},
-			{
+			{ label: t('Show the keyboard shortcuts'), detail: t('Command · help'), action: { type: 'help' } }
+		];
+		// Read-only is decided at the computer; a remote device cannot lock or unlock.
+		if (!session.remote) {
+			out.splice(1, 0, {
 				label: app.readOnly ? t('Turn read-only off') : t('Turn read-only on'),
 				detail: t('Command · this context'),
 				action: { type: 'call', run: () => app.rails.toggleReadOnly() }
-			},
-			{ label: t('Show the keyboard shortcuts'), detail: t('Command · help'), action: { type: 'help' } }
-		];
+			});
+		}
 		if (isTauri()) {
 			out.push(
 				{ label: t('Zoom in'), detail: t('Command · appearance'), action: { type: 'call', run: () => app.appearance.setZoom(stepZoom(app.appearance.zoom, 1)) } },

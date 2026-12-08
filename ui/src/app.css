@@ -365,3 +365,22 @@ table {
 		display: none !important;
 	}
 }
+
+/* Touch screens: a field under 16px makes iOS zoom in when it gets focus, and the page stays
+   zoomed. Components size their own fields, so this has to win. */
+@media (hover: none) and (pointer: coarse) {
+	input:not([type='checkbox'], [type='radio']),
+	select,
+	textarea,
+	.cm-editor {
+		font-size: 16px !important;
+	}
+	/* Pulling down at the top would reload Kubri and end its shells and log streams. */
+	html,
+	body {
+		overscroll-behavior-y: none;
+	}
+	body {
+		-webkit-tap-highlight-color: transparent;
+	}
+}

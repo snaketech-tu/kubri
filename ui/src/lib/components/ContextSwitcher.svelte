@@ -8,6 +8,7 @@
 	import { relative } from '../format';
 	import { switcherOrder } from '../places';
 	import { CHECK_AT_MOST, reach, STALE_MS } from '../reach.svelte';
+	import { touchScreen } from '../touch';
 
 	let query = $state('');
 	let input = $state<HTMLInputElement>();
@@ -34,7 +35,7 @@
 		if (!app.contextMenuOpen) return;
 		untrack(() => {
 			query = '';
-			queueMicrotask(() => input?.focus());
+			if (!touchScreen()) queueMicrotask(() => input?.focus());
 			// Picks up contexts added to the kubeconfig since Kubri started.
 			void app.reloadContexts(true);
 			// So that a context that is down says so before anyone waits for it.
@@ -95,7 +96,7 @@
 		<div class="menu" role="listbox">
 			<div class="search">
 				<input bind:this={input} bind:value={query} {onkeydown} aria-label={t('Search contexts')} placeholder={t('Search contexts…')} />
-				<button class="reload" onclick={() => app.reloadContexts()} title={t('Reload kubeconfig')}>↻</button>
+				<button class="reload" onclick={() => app.reloadContexts()} title={t('Reload kubeconfig')} aria-label={t('Reload kubeconfig')}>↻</button>
 			</div>
 			<ul>
 				{#each filtered as ctx (ctx.name)}
@@ -347,5 +348,15 @@
 	.empty {
 		padding: 12px;
 		color: var(--text-muted);
+	}
+	/* In a phone's header the button starts right of the menu button: the list spans the screen. */
+	@media (max-width: 720px) {
+		.menu {
+			position: fixed;
+			top: calc(env(safe-area-inset-top) + 52px);
+			right: calc(env(safe-area-inset-right) + 8px);
+			left: calc(env(safe-area-inset-left) + 8px);
+			width: auto;
+		}
 	}
 </style>

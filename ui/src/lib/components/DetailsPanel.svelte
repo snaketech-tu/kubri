@@ -1178,4 +1178,15 @@
 		padding: 20px;
 		color: var(--text-muted);
 	}
+	/* On a touch screen, closing is the way back to the list: buttons a finger can hit. */
+	@media (hover: none) and (pointer: coarse) {
+		.icon {
+			width: 40px;
+			height: 40px;
+		}
+		.copy {
+			width: 36px;
+			height: 36px;
+		}
+	}
 </style>

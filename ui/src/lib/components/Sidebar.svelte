@@ -265,7 +265,7 @@
 			<span class="label">{t('Activity')}</span>
 			{#if app.activity.entries.length}<span class="badge">{app.activity.entries.length}</span>{/if}
 		</button>
-		<button onclick={() => (app.helpOpen = true)} title="{t('Keys and commands')} (?)">
+		<button class="help" onclick={() => (app.helpOpen = true)} title="{t('Keys and commands')} (?)">
 			<Icon name="book" />
 			<span class="label">{t('Shortcuts & help')}</span>
 		</button>
@@ -647,17 +647,24 @@
 	}
 	@media (max-width: 720px) {
 		nav {
-			max-height: 150px;
+			max-height: min(240px, 45dvh);
 			border-right: 0;
 			border-bottom: 1px solid var(--border);
 		}
 		.brand,
-		.bottom,
+		.keys,
 		.shade,
 		h3,
 		hr,
 		.hint {
 			display: none;
+		}
+		/* Activity and Settings stay within reach, in a row below the pages. */
+		.bottom {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 4px;
+			padding: 8px 12px;
 		}
 		.scroll {
 			padding: 8px 12px;
@@ -670,6 +677,14 @@
 		button {
 			width: auto;
 			padding: 6px 10px;
+		}
+	}
+	/* On a touch screen: no keys to explain, and no unpin button that shows only on hover, where
+	   a tap meant for the pin could hit it. The page's pin button unpins. */
+	@media (hover: none) and (pointer: coarse) {
+		.help,
+		.pin .side {
+			display: none;
 		}
 	}
 </style>

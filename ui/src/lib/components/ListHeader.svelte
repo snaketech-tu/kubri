@@ -5,6 +5,7 @@
 	import type { DisplayColumn } from '../list-cells';
 	import { navPlace } from '../nav';
 	import { app, findResource, type ListScope } from '../state.svelte';
+	import { session } from '../session.svelte';
 	import Crumbs, { type Crumb } from './Crumbs.svelte';
 	import ColumnChooser from './ColumnChooser.svelte';
 	import Icon from './Icon.svelte';
@@ -100,28 +101,31 @@
 					{t('All columns')}
 				</button>
 			{/if}
-			<div class="chooser">
-				<button
-					class="toggle"
-					class:on={chooserOpen}
-					aria-expanded={chooserOpen}
-					onclick={() => (chooserOpen = !chooserOpen)}
-					title={t('Choose, order and add columns for {kind} lists', { kind: resource.kind })}
-				>
-					{t('Columns')}
-				</button>
-				{#if chooserOpen}
-					<ColumnChooser
-						kind={resource.kind}
-						{columns}
-						{settings}
-						defaults={defaultColumns(app.views.of(resource))}
-						{wide}
-						onchange={(next) => app.prefs.setColumnSettings(settingsKey, next)}
-						onclose={() => (chooserOpen = false)}
-					/>
-				{/if}
-			</div>
+			<!-- Columns are kept in Kubri's settings, which a remote device cannot change. -->
+			{#if !session.remote}
+				<div class="chooser">
+					<button
+						class="toggle"
+						class:on={chooserOpen}
+						aria-expanded={chooserOpen}
+						onclick={() => (chooserOpen = !chooserOpen)}
+						title={t('Choose, order and add columns for {kind} lists', { kind: resource.kind })}
+					>
+						{t('Columns')}
+					</button>
+					{#if chooserOpen}
+						<ColumnChooser
+							kind={resource.kind}
+							{columns}
+							{settings}
+							defaults={defaultColumns(app.views.of(resource))}
+							{wide}
+							onchange={(next) => app.prefs.setColumnSettings(settingsKey, next)}
+							onclose={() => (chooserOpen = false)}
+						/>
+					{/if}
+				</div>
+			{/if}
 			<button class="toggle csv" onclick={onexport} title={t('Save the list as CSV (Ctrl+S)')}>
 				<Icon name="download" size={15} /> CSV
 			</button>

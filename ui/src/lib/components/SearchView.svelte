@@ -6,6 +6,7 @@
 	import { connectError } from '../fleet';
 	import { parseSearch, unbounded } from '../search';
 	import { app } from '../state.svelte';
+	import { session } from '../session.svelte';
 	import Icon from './Icon.svelte';
 	import Phrase from './Phrase.svelte';
 	import PageHeader from './PageHeader.svelte';
@@ -99,10 +100,11 @@
 		subtitle={t('Objects by name, label and field, in this cluster or in several')}
 	>
 		{#snippet tools()}
-			{#if found && !saved && naming === null}
+			<!-- Saved searches are kept in Kubri's settings, which a remote device cannot change. -->
+			{#if found && !saved && naming === null && !session.remote}
 				<button class="btn" onclick={() => (naming = searched.trim())}><Icon name="bookmark" size={14} /> {t('Save search')}</button>
 			{/if}
-			{#if saved}
+			{#if saved && !session.remote}
 				<button class="btn" onclick={() => forget(saved.name)}>{t('Remove from sidebar')}</button>
 			{/if}
 		{/snippet}

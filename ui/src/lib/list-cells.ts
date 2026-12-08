@@ -257,12 +257,16 @@ export function statusIcon(column: DisplayColumn, tone: Tone): IconName | null {
 	return tone === 'ok' ? 'ok' : tone === 'warn' ? 'pending' : tone === 'bad' ? 'critical' : null;
 }
 
+/** Below this many pixels for the columns, a name gets half of them rather than 200. */
+const NARROW = 300;
+
 /**
  * The columns that fit in `space` pixels, the least important left out first, and how wide a
  * name may be: a long name is cut short before other columns go; its whole name is in the tooltip.
+ * On the narrowest phones it may take no more than half the width, so the status still fits beside it.
  */
 export function fitColumns(s: CellSource, columns: DisplayColumn[], rows: Row[], space: number) {
-	const nameMax = Math.max(200, Math.round(space * 0.4));
+	const nameMax = space < NARROW ? Math.round(space * 0.5) : Math.max(200, Math.round(space * 0.4));
 	const sample = rows.slice(0, 200);
 	const fit = columns.map((c) => {
 		const rank = columnRank(c.label, c.kind, isNameColumn(c));

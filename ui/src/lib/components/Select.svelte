@@ -4,6 +4,7 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import Icon, { type IconName } from './Icon.svelte';
 	import { centeredScroll, edge, filterOptions, step, typeahead, type SelectOption } from '../select';
+	import { touchScreen } from '../touch';
 
 	/*
 	 * A select box drawn by Kubri instead of the system: native ones take the GTK theme in the Linux app,
@@ -84,7 +85,8 @@
 		if (!popup) return;
 		if (canPopover) popup.showPopover();
 		position();
-		if (withFilter) filterInput?.focus();
+		// On a touch screen the list opens without the keyboard; a tap in the filter brings it.
+		if (withFilter && !touchScreen()) filterInput?.focus();
 		void reveal(true);
 	}
 
@@ -558,5 +560,11 @@
 	.empty {
 		padding: 8px 10px;
 		color: var(--text-muted);
+	}
+	/* Options a finger can hit on a touch screen. */
+	@media (hover: none) and (pointer: coarse) {
+		li[role='option'] {
+			min-height: 44px;
+		}
 	}
 </style>
