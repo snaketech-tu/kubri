@@ -244,6 +244,10 @@ impl Kubri {
             .into
             .as_ref()
             .filter(|into| Some(*into) != current.as_ref());
+        if let Some(into) = elsewhere {
+            // Before its settings, which would tell a device that a context it may not see exists.
+            self.ensure_context_allowed(into)?;
+        }
         if !request.dry_run {
             match elsewhere {
                 Some(into) => {
@@ -379,11 +383,10 @@ impl Kubri {
                 name: head.name.clone(),
             };
             if !request.dry_run
-                && elsewhere.is_none()
-                && self.agent.load(std::sync::atomic::Ordering::Relaxed)
-                && self.production_namespace(target.scope()).await
+                && let Some(rule) = self.production_namespace_rule()
+                && self.production_namespace_in(&session, target.scope()).await
             {
-                item.message = Some(crate::PRODUCTION_NAMESPACE.into());
+                item.message = Some(rule.into());
                 items.push(item);
                 continue;
             }

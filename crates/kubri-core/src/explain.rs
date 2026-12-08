@@ -298,7 +298,7 @@ impl Kubri {
         let moved = value.base_url != old_url;
         // On a Kubri shared by a team, a member's own address would get everyone's questions,
         // with what they show of the cluster.
-        if moved && !value.base_url.is_empty() && self.act_as.is_some() {
+        if moved && !value.base_url.is_empty() && self.act_as().is_some() {
             return Err(Error::Unsupported(NO_TEAM_ADDRESS.into()));
         }
         let settings = self.update_settings(|s| {

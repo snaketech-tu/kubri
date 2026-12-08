@@ -1102,7 +1102,7 @@ impl Kubri {
     /// database in memory when there is no settings file, as in tests.
     pub(crate) fn history_store(&self) -> Result<Arc<Store>> {
         // What one person's Kubri recorded is not for others to see.
-        let path = match self.act_as {
+        let path = match self.act_as() {
             Some(_) => None,
             None => self.settings_file().path.clone(),
         };
@@ -1152,6 +1152,7 @@ impl Kubri {
             Some(context) => context.clone(),
             None => self.session().await?.info.context.clone(),
         };
+        self.ensure_context_allowed(&context)?;
         let store = self.history_store()?;
         let (entries, more) = store.query(&context, query)?;
         let watched = store.watched(&context, query.since, query.until)?;
@@ -1190,6 +1191,8 @@ impl Kubri {
     pub fn history_detail(&self, id: i64) -> Result<HistoryDetail> {
         self.history_store()?
             .detail(id)?
+            // A change in a context a remote device does not see is not there for it.
+            .filter(|detail| self.sees_context(&detail.entry.context))
             .ok_or_else(|| Error::NotFound(format!("change {id}")))
     }
 }

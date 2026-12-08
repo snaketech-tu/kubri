@@ -93,6 +93,18 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 	'explain.rs': [
 		"On a Kubri shared by a team, Explain only uses the provider's own address, or the one in the server's settings file: another address would get everyone's questions."
 	],
+	'device.rs': [
+		'this works only at the computer Kubri runs on, not from a remote device',
+		'this device may only look at the clusters',
+		'this device never changes a production context',
+		'this device never changes a production namespace',
+		'a shell on a node reaches every namespace on it, and this context has production namespaces',
+		'the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer',
+		'this context is locked; a remote device cannot unlock it',
+		'from a remote device, a release can only be upgraded with the chart it already runs',
+		'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.',
+		'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.'
+	],
 	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	'apply.rs': ["{0} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it"],
 	'portforward.rs': ["On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost."],

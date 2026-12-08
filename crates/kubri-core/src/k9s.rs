@@ -669,7 +669,7 @@ impl Kubri {
     pub async fn k9s_config(&self) -> K9sConfig {
         let mut config = self.k9s_files().await;
         config.read_only |= self.read_only.load(Ordering::Relaxed);
-        if self.act_as.is_some() {
+        if self.is_remote() {
             config.plugins.clear();
             return config;
         }

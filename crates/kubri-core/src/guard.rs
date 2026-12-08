@@ -8,7 +8,8 @@ use std::time::Duration;
 use kube::Api;
 use serde::Serialize;
 
-use crate::{Error, Kubri, PRODUCTION_NAMESPACE, Result};
+use crate::session::Session;
+use crate::{Error, Kubri, Result};
 
 /// How long unlocking a locked context lasts.
 pub const UNLOCK_FOR: Duration = Duration::from_secs(15 * 60);
@@ -82,6 +83,9 @@ impl Kubri {
                 reason: Some("this context is set read-only in Kubri".into()),
                 ..Default::default()
             };
+        }
+        if let Some(guard) = self.device_guard(context, &settings) {
+            return guard;
         }
         if self.agent.load(Ordering::Relaxed) {
             let reason = if settings.production {
@@ -162,12 +166,14 @@ impl Kubri {
         }
     }
 
-    /// As [`Self::ensure_writable`], for a change in `namespace`: AI agents also never change a
-    /// namespace marked as production.
+    /// As [`Self::ensure_writable`], for a change in `namespace`: AI agents and remote devices
+    /// that may not change production also never change a namespace marked as production.
     pub(crate) async fn ensure_writable_in(&self, namespace: Option<&str>) -> Result<()> {
         self.ensure_writable().await?;
-        if self.agent.load(Ordering::Relaxed) && self.production_namespace(namespace).await {
-            return Err(Error::ReadOnly(PRODUCTION_NAMESPACE.into()));
+        if let Some(rule) = self.production_namespace_rule()
+            && self.production_namespace(namespace).await
+        {
+            return Err(Error::ReadOnly(rule.into()));
         }
         Ok(())
     }
@@ -176,10 +182,16 @@ impl Kubri {
     /// pattern, or by its labels. Labels are read only where a rule needs them; a namespace
     /// whose labels cannot be read counts as production then.
     pub(crate) async fn production_namespace(&self, namespace: Option<&str>) -> bool {
+        match self.session().await {
+            Ok(session) => self.production_namespace_in(&session, namespace).await,
+            Err(_) => false,
+        }
+    }
+
+    /// The same for `namespace` of the context `session` is connected to, which need not be
+    /// the connected one.
+    pub(crate) async fn production_namespace_in(&self, session: &Session, namespace: Option<&str>) -> bool {
         let Some(namespace) = namespace else { return false };
-        let Ok(session) = self.session().await else {
-            return false;
-        };
         let settings = self.settings().context(&session.info.context);
         if settings.production_by_name(namespace).is_some() {
             return true;

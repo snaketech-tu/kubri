@@ -152,7 +152,10 @@ impl Kubri {
     pub async fn contexts(&self) -> Result<ContextList> {
         let cluster = self.cluster().await;
         let contexts = match &*self.kubeconfig.read().await {
-            Ok(kubeconfig) => list_contexts(kubeconfig, &added::names()),
+            Ok(kubeconfig) => list_contexts(kubeconfig, &added::names())
+                .into_iter()
+                .filter(|context| self.sees_context(&context.name))
+                .collect(),
             // A snapshot opened at start needs no kubeconfig: it shows with no context to switch to.
             Err(_) if cluster.as_ref().is_some_and(|c| c.snapshot.is_some()) => Vec::new(),
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),
@@ -166,7 +169,7 @@ impl Kubri {
 
     /// The contexts of a kubeconfig the user picked, and why any cannot be added.
     pub async fn inspect_kubeconfig(&self, text: &str) -> Result<Vec<NewContext>> {
-        self.ensure_not_team(team::NO_ADDED_CONTEXTS)?;
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         let new = added::parse(text)?;
         let local = self.local_terminal.load(Ordering::Relaxed);
         Ok(added::inspect(&new, &self.context_names().await, local))
@@ -174,7 +177,7 @@ impl Kubri {
 
     /// Adds `names` from a kubeconfig the user picked, in Kubri's own folder.
     pub async fn add_contexts(&self, text: &str, names: &[String]) -> Result<ContextList> {
-        self.ensure_not_team(team::NO_ADDED_CONTEXTS)?;
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         let dir = added::dir()
             .ok_or_else(|| Error::Unsupported("Kubri has no config folder to keep contexts in".into()))?;
         let new = added::parse(text)?;
@@ -185,7 +188,7 @@ impl Kubri {
 
     /// Removes a context added in Kubri. Contexts from the user's kubeconfig stay.
     pub async fn remove_context(&self, name: &str) -> Result<ContextList> {
-        self.ensure_not_team(team::NO_ADDED_CONTEXTS)?;
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         if self.cluster().await.is_some_and(|c| c.context == name) {
             return Err(Error::Unsupported(format!(
                 "Kubri is connected to {name}; switch to another context first"
@@ -212,14 +215,14 @@ impl Kubri {
     /// Reads the kubeconfig files at `paths` from now on, where they are, after the user's
     /// own. Each must be a kubeconfig Kubri can read, or none is added.
     pub async fn add_kubeconfig_files(&self, paths: &[String]) -> Result<ContextList> {
-        self.ensure_not_team(team::NO_ADDED_CONTEXTS)?;
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         chosen::add(&kubeconfig::own_paths(), paths)?;
         self.reload().await
     }
 
     /// Stops reading a file chosen in Kubri. The user's own files stay.
     pub async fn remove_kubeconfig_file(&self, path: &str) -> Result<ContextList> {
-        self.ensure_not_team(team::NO_ADDED_CONTEXTS)?;
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         let file = self.kubeconfig_files().into_iter().find(|f| f.path == path);
         if let (Some(file), Some(cluster)) = (&file, self.cluster().await)
             && file.chosen
@@ -391,6 +394,7 @@ impl Kubri {
 
     /// A connection to `context`, without making it the current one.
     pub(crate) async fn connect(&self, context: &str) -> Result<Session> {
+        self.ensure_context_allowed(context)?;
         let kubeconfig = match &*self.kubeconfig.read().await {
             Ok(kubeconfig) => kubeconfig.clone(),
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),
@@ -407,7 +411,7 @@ impl Kubri {
             .unwrap_or_else(|| "default".to_owned());
 
         let session = tokio::time::timeout(CONNECT_TIMEOUT, async {
-            let config = client_config(&kubeconfig, context, self.act_as.as_ref()).await?;
+            let config = client_config(&kubeconfig, context, self.act_as()).await?;
             let server = config.cluster_url.to_string().trim_end_matches('/').to_owned();
             let mut once = config.clone();
             once.default_retry = false;

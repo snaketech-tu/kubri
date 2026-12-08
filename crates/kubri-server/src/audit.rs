@@ -566,6 +566,28 @@ mod tests {
         }
     }
 
+    /// The audit log and the rights of remote devices judge each call on their own lists, so
+    /// they must agree: what changes the cluster is written down, and nothing written down
+    /// passes for a read that any device may make.
+    #[test]
+    fn written_calls_are_never_reads_for_a_device() {
+        use kubri_core::{Call, Effect};
+        for &call in Call::ALL {
+            let name = call.name();
+            let written = call_action(&name).is_some();
+            match call.effect() {
+                Effect::ChangesCluster => {
+                    assert!(written, "{name} changes the cluster but is not written down")
+                }
+                Effect::Reads => assert!(
+                    !written,
+                    "{name} is written down but counts as a read for devices"
+                ),
+                Effect::UsesComputer => {}
+            }
+        }
+    }
+
     #[tokio::test]
     async fn changes_are_written_with_who_what_and_how_it_went() {
         let path = std::env::temp_dir().join(format!("kubri-audit-test-{}.jsonl", std::process::id()));

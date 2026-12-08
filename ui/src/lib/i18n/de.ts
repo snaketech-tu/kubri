@@ -2773,6 +2773,17 @@ const de: Record<string, string> = {
 	'{n} more did not work': '{n} weitere haben nicht geklappt',
 	'Stopped {n} favorite port-forward': '{n} favorisierten Port-Forward gestoppt',
 	'Stopped {n} favorite port-forwards': '{n} favorisierte Port-Forwards gestoppt',
+	// Remote access: what a remote device may not do.
+	'this works only at the computer Kubri runs on, not from a remote device': 'das geht nur an dem Rechner, auf dem Kubri läuft, nicht von einem entfernten Gerät',
+	'this device may only look at the clusters': 'dieses Gerät darf die Cluster nur ansehen',
+	'this device never changes a production context': 'dieses Gerät ändert nie einen Produktionskontext',
+	'this device never changes a production namespace': 'dieses Gerät ändert nie einen Produktions-Namespace',
+	'a shell on a node reaches every namespace on it, and this context has production namespaces': 'eine Shell auf einem Node erreicht jeden Namespace darauf, und dieser Kontext hat Produktions-Namespaces',
+	'the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer': 'das Chart dieses Releases hat Subcharts, die dieser Rechner neu laden müsste; aktualisiere es am Rechner',
+	'this context is locked; a remote device cannot unlock it': 'dieser Kontext ist gesperrt; ein entferntes Gerät kann ihn nicht entsperren',
+	'from a remote device, a release can only be upgraded with the chart it already runs': 'von einem entfernten Gerät lässt sich ein Release nur mit dem Chart aktualisieren, das es schon nutzt',
+	'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.': 'Ein entferntes Gerät hat kein lokales Terminal: Es wäre eine Shell auf dem Rechner, auf dem Kubri läuft.',
+	'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.': 'Ein entferntes Gerät kann Claude Code und Codex nicht nutzen: Sie würden auf dem Rechner laufen, auf dem Kubri läuft.'
 };
 
 export default de;

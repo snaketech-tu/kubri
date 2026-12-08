@@ -1139,7 +1139,7 @@ impl crate::Kubri {
         let endpoint = self.prometheus().await?;
         // On a Kubri shared by a team, a Prometheus given by URL is asked from the server: show
         // a namespace's use, or the cluster's, only to who may list its pods.
-        if self.act_as.is_some() && matches!(endpoint, Endpoint::Url { .. }) {
+        if self.act_as().is_some() && matches!(endpoint, Endpoint::Url { .. }) {
             let pods = crate::ResourceRef {
                 group: String::new(),
                 version: "v1".into(),
@@ -1448,7 +1448,7 @@ impl crate::Kubri {
         // On a Kubri shared by a team, a Loki given by URL is asked from the server, past the
         // person's own permissions: they get only the logs of the object, and only where
         // Kubernetes lets them read logs.
-        let team = self.act_as.is_some() && matches!(endpoint, Endpoint::Url { .. });
+        let team = self.act_as().is_some() && matches!(endpoint, Endpoint::Url { .. });
         let query = match custom {
             Some(query) if !team => query.to_owned(),
             _ => {

@@ -735,12 +735,14 @@ impl RawChart {
 }
 
 /// Installs or upgrades a release with `helm install` or `helm upgrade`, or with `dry_run`
-/// shows what that would render.
+/// shows what that would render. The subcharts of a stored chart are fetched again only with
+/// `fetch_subcharts`: from the addresses its record in the cluster names.
 pub(crate) async fn change(
     client: Client,
     access: &HelmAccess,
     context: &str,
     change: &HelmChange,
+    fetch_subcharts: bool,
 ) -> Result<HelmOutcome> {
     validate_name(&change.namespace)?;
     validate_name(&change.name)?;
@@ -760,6 +762,9 @@ pub(crate) async fn change(
             chart.write(&dir.0)?;
             let path = dir.0.to_string_lossy().into_owned();
             if chart.has_dependencies() {
+                if !fetch_subcharts {
+                    return Err(Error::Unsupported(crate::device::NO_SUBCHARTS.into()));
+                }
                 run(access, &["dependency", "build", &path], context).await.map_err(|e| {
                     Error::Unsupported(format!(
                         "the chart's subcharts are not stored with the release and could not be fetched again ({e}); give the chart's repository instead"
@@ -976,12 +981,25 @@ impl Kubri {
     /// Installs or upgrades a release, on the connected context. A dry run renders it against
     /// the cluster without changing anything, so it is allowed when Kubri may not change it.
     pub async fn helm_change(&self, change: &HelmChange) -> Result<HelmOutcome> {
+        if self.device().is_some() && change.chart.is_some() {
+            return Err(Error::Unsupported(crate::device::NO_NEW_CHART.into()));
+        }
         if !change.dry_run {
             self.ensure_writable_in(Some(&change.namespace)).await?;
         }
         let session = self.session().await?;
         let access = self.helm_access().await?;
-        self::change(session.client.clone(), &access, &session.info.context, change).await
+        // A device would have this computer fetch charts from addresses that anyone who can
+        // write the release's record in the cluster chose.
+        let fetch_subcharts = self.device().is_none();
+        self::change(
+            session.client.clone(),
+            &access,
+            &session.info.context,
+            change,
+            fetch_subcharts,
+        )
+        .await
     }
 
     /// A chart's default values as YAML, like `helm show values`.
