@@ -121,6 +121,10 @@ location / {
 
 If the proxy signs people in itself (oauth2-proxy, an identity-aware proxy), you can start Kubri with `KUBRI_NO_AUTH=true` and list the proxy's host name in `KUBRI_ALLOWED_HOSTS`. Make sure Kubri can then only be reached through the proxy.
 
+## On a phone
+
+Kubri in the browser works on a phone or tablet as well. Over HTTPS, you can add it to the home screen (Safari: **Share → Add to Home Screen**; Chrome: **Install app**), and it then opens in its own window, like an app, with Kubri's icon.
+
 ## Security
 
 What someone who signs in can do depends on how they sign in:
