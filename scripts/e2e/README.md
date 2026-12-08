@@ -3,8 +3,9 @@
 The web app's main flows, in a real browser against a real cluster: lists and filters, context
 switching and the browser's Back, logs, a shell, a port-forward, a favorite one, editing a favorite and favorites added from kubectl commands, editing YAML, scaling, restarting
 and deleting, read-only mode, snapshots, and MCP. A second check starts the desktop app on Linux
-and waits for it to show the overview. CI runs both on every pull request (`.github/workflows/ci.yml`,
-jobs **End-to-end** and **Desktop start**).
+and waits for it to show the overview. A third turns on remote access in the desktop app and uses
+it from a phone. CI runs them on every pull request (`.github/workflows/ci.yml`, jobs
+**End-to-end** and **Desktop start**).
 
 ## Running them
 
@@ -37,6 +38,16 @@ called `webkit2gtk-driver` on older Ubuntu), `tauri-driver`
 ```sh
 cargo build -p kubri-desktop --features tauri/custom-protocol
 xvfb-run -a node scripts/e2e/desktop.cjs
+```
+
+The remote access check also needs Playwright with Chromium and `openssl`. It puts a stand-in for
+`tailscale` first on the app's `PATH`, which "publishes" on port 8443, and a small HTTPS proxy on
+that port in front of Kubri adds the headers Tailscale Serve sends. A phone-sized Chromium with a
+virtual passkey then pairs, is approved in the desktop app, scales a Deployment, shows a Secret,
+opens a shell and signs in again, all in the namespace `e2e-remote`:
+
+```sh
+xvfb-run -a node scripts/e2e/remote.cjs
 ```
 
 ## Writing one
