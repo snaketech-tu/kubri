@@ -107,6 +107,32 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.',
 		'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.'
 	],
+	// What the server for remote devices answers them, and the desktop app at the computer.
+	'crates/kubri-server/src/remote/routes.rs': [
+		'sign in on this device first',
+		'confirm this with your passkey',
+		'the confirmation was not accepted; try again',
+		'this pairing code is used up or has expired; show a new one at the computer',
+		'the passkey was not accepted',
+		'the approval of this device has ended; approve it again at the computer',
+		'too many failed tries; wait 10 minutes',
+		"this request did not come from Kubri's page",
+		'the shell was not confirmed or the confirmation has expired; open it again',
+		'the request is too large'
+	],
+	'crates/kubri-server/src/remote/mod.rs': [
+		'this device no longer waits for an answer',
+		'give the device a name of up to 60 characters',
+		'remote access is off',
+		'this device is not approved'
+	],
+	'crates/kubri-remote/src/lib.rs': [
+		'the request is not for the published address',
+		"the request did not come through the provider from a person's device",
+		'the request came from another account than yours',
+		'Kubri is not published on the internet',
+		'the request names its sender more than once or in a way Kubri cannot read'
+	],
 	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	'apply.rs': ["{0} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it"],
 	'portforward.rs': ["On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost."],

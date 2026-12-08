@@ -427,7 +427,8 @@
 				?
 			</button>
 			{#if session.required}
-				<button class="sign-out" onclick={signOut} title={session.person ? t('Signed in as {name}', { name: session.person.name }) : undefined}>{t('Sign out')}</button>
+				{@const who = session.person?.name ?? session.device?.name}
+				<button class="sign-out" onclick={signOut} title={who ? t('Signed in as {name}', { name: who }) : undefined}>{t('Sign out')}</button>
 			{/if}
 		</header>
 

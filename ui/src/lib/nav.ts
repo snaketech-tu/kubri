@@ -63,6 +63,14 @@ export const TOOLS = [
 
 export type ToolId = (typeof TOOLS)[number]['id'];
 
+/** The tools that run on the computer: port-forwards listen there, benchmarks run from there. */
+const COMPUTER_TOOLS: readonly ToolId[] = ['portforwards', 'benchmarks'];
+
+/** The tools to offer: all of them, or on a remote device the ones that do not run on the computer. */
+export function toolsFor(remote: boolean): readonly (typeof TOOLS)[number][] {
+	return remote ? TOOLS.filter((tool) => !COMPUTER_TOOLS.includes(tool.id)) : TOOLS;
+}
+
 /** The tools the sidebar lists; the others are a click away on the Tools page. */
 export const SIDEBAR_TOOLS = 4;
 
