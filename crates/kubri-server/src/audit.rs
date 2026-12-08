@@ -156,6 +156,15 @@ impl AuditLog {
         })
     }
 
+    /// Keeps entries only in memory.
+    pub fn in_memory() -> Self {
+        Self {
+            out: None,
+            recent: Mutex::new(VecDeque::new()),
+            readers: Vec::new(),
+        }
+    }
+
     pub fn write(&self, entry: Entry) {
         if let Some(out) = &self.out
             && let Ok(line) = serde_json::to_string(&entry)

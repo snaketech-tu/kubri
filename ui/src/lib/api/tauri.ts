@@ -114,5 +114,16 @@ export const tauriBackend: Backend = {
 	openLocalTerminal: (options, onEvent) => terminalChannel('local_terminal_open', { options }, onEvent),
 	desktop: true,
 	openUrl: (url) => invoke('open_url', { url }),
-	saveText: (name, text) => invoke('save_text', { name, text })
+	saveText: (name, text) => invoke('save_text', { name, text }),
+	remote: {
+		state: () => invoke('remote_state'),
+		check: (provider, exposure) => invoke('remote_check', { provider, exposure }),
+		start: (provider, exposure) => invoke('remote_start', { provider, exposure }),
+		stop: () => invoke('remote_stop'),
+		offer: () => invoke('remote_offer'),
+		answer: (id, approval) => invoke('remote_answer', { id, approval }),
+		remove: (id) => invoke('remote_remove', { id }),
+		extend: (id) => invoke('remote_extend', { id }),
+		activity: () => invoke('remote_activity')
+	}
 };

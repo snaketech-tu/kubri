@@ -16,14 +16,14 @@ use super::passkey::{self, Assertion};
 use super::*;
 use crate::audit::AuditLog;
 
-const HOST: &str = "pc.example.ts.net";
-const ORIGIN: &str = "https://pc.example.ts.net";
+pub(super) const HOST: &str = "pc.example.ts.net";
+pub(super) const ORIGIN: &str = "https://pc.example.ts.net";
 const PHONE: &str = "100.64.0.7";
 const PAGE: &str = "<html><body><script>start()</script></body></html>";
 
 /// Lets in requests for [`HOST`] that name their sender in `test-sender`: `own` for one of the
 /// user's devices, `internet` for anyone, which only a public address lets in.
-struct StandIn(Exposure);
+pub(super) struct StandIn(pub(super) Exposure);
 
 impl Gate for StandIn {
     fn sender(&self, host: Option<&str>, headers: &HeaderMap) -> Result<Sender, Refusal> {
@@ -41,8 +41,8 @@ impl Gate for StandIn {
     }
 }
 
-struct Test {
-    remote: Arc<Remote>,
+pub(super) struct Test {
+    pub(super) remote: Arc<Remote>,
     app: Router,
     audit: Arc<AuditLog>,
     dir: std::path::PathBuf,
@@ -68,6 +68,13 @@ fn reach(exposure: Exposure) -> Reach {
 }
 
 fn setup(exposure: Exposure) -> Test {
+    let test = unpublished();
+    test.remote.publish(reach(exposure));
+    test
+}
+
+/// Remote access before the user starts it.
+pub(super) fn unpublished() -> Test {
     let dir = std::env::temp_dir().join(format!("kubri-remote-{}", super::random::<8>()));
     std::fs::create_dir_all(dir.join("_app/immutable")).unwrap();
     std::fs::write(dir.join("index.html"), PAGE).unwrap();
@@ -84,7 +91,6 @@ fn setup(exposure: Exposure) -> Test {
         keys: Keys(Arc::new(|_| None)),
         store: Some(dir.join("remote-devices.json")),
     });
-    remote.publish(reach(exposure));
     let app = remote.router();
     Test {
         remote,
@@ -105,10 +111,10 @@ fn request(method: &str, path: &str) -> axum::http::request::Builder {
         .header("x-forwarded-for", PHONE)
 }
 
-struct Reply {
-    status: StatusCode,
+pub(super) struct Reply {
+    pub(super) status: StatusCode,
     headers: HeaderMap,
-    body: Value,
+    pub(super) body: Value,
 }
 
 impl Test {
@@ -135,7 +141,7 @@ impl Test {
             .await
     }
 
-    async fn get(&self, path: &str, cookie: Option<&str>) -> Reply {
+    pub(super) async fn get(&self, path: &str, cookie: Option<&str>) -> Reply {
         let mut builder = request("GET", path);
         if let Some(cookie) = cookie {
             builder = builder.header(header::COOKIE, cookie);
@@ -156,7 +162,7 @@ impl Test {
 }
 
 /// A phone with a passkey, added to Kubri.
-struct Phone {
+pub(super) struct Phone {
     key: TestKey,
     id: Vec<u8>,
     user: String,
@@ -195,7 +201,7 @@ fn challenge_in(options: &Value) -> Vec<u8> {
 
 /// Pairs a phone the user approves with `access`, as the UI on the phone and the dialog at the
 /// computer do.
-async fn pair(test: &Test, access: DeviceAccess) -> Phone {
+pub(super) async fn pair(test: &Test, access: DeviceAccess) -> Phone {
     let offer = test.remote.offer_pairing().unwrap();
     let token = offer.url.strip_prefix(&format!("{ORIGIN}/#pair=")).unwrap();
     let asked = test

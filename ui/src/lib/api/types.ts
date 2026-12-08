@@ -2,6 +2,7 @@
 // the Rust types by `cargo test` (ts-rs); move a type there instead of copying it here.
 
 import type { Call } from './rpc';
+import type { RemoteApi } from './remote';
 import type { AccessCheck } from './generated/AccessCheck';
 import type { AgentCall } from './generated/AgentCall';
 import type { AgentConnection } from './generated/AgentConnection';
@@ -432,5 +433,7 @@ export interface Backend {
 	openUrl(url: string): Promise<void>;
 	/** Saves text as a file. Returns the path when the desktop app saved it to Downloads. */
 	saveText(name: string, text: string): Promise<string | null>;
+	/** Remote access from the user's other devices, such as a phone. Only in the desktop app. */
+	remote?: RemoteApi;
 }
 

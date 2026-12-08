@@ -2,8 +2,10 @@
 	import { footerHints } from '../hints';
 	import { t } from '../i18n';
 	import { keyFromLabel } from '../menu';
+	import { remoteChip } from '../remote';
 	import { roving } from '../roving';
 	import { app } from '../state.svelte';
+	import Icon from './Icon.svelte';
 
 	const hints = $derived(footerHints(app));
 
@@ -28,6 +30,12 @@
 					? t('Live · {name}', { name: app.prefs.contextName(app.cluster.context) })
 					: t('Not connected')}
 	</span>
+	{#if app.remote.published}
+		<button class="remote" class:danger={app.remote.published.exposure === 'public'} onclick={() => (app.remote.open = true)} title={t('Remote access…')}>
+			<Icon name="phone" size={13} />
+			{remoteChip(app.remote.published.exposure, app.remote.online.map((d) => d.name))}
+		</button>
+	{/if}
 	{#if app.releases.latest}
 		{@const release = app.releases.latest}
 		<span class="release">
@@ -68,6 +76,25 @@
 		gap: 6px;
 		flex: none;
 		white-space: nowrap;
+	}
+	.remote {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		flex: none;
+		padding: 1px 10px;
+		border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--border));
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--ok) 10%, var(--surface-1));
+		color: var(--ok);
+		font: inherit;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.remote.danger {
+		border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+		background: color-mix(in srgb, var(--bad) 10%, var(--surface-1));
+		color: var(--bad);
 	}
 	.release {
 		display: inline-flex;

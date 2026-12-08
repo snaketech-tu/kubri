@@ -12,6 +12,7 @@
 
 mod command;
 mod tailscale;
+mod tether;
 
 use std::sync::Arc;
 

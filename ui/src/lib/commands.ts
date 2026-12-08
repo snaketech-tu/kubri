@@ -4,7 +4,7 @@ import { CORE_GROUPS, parseShortForm, TEMPLATE_KINDS, type TemplateParams } from
 import { xrayResources } from './xray';
 import { t } from './i18n';
 
-export type ConfigSection = 'contexts' | 'diffs' | 'changes' | 'agents' | 'explain' | 'appearance' | 'updates' | 'views' | 'skins' | 'hotkeys' | 'plugins' | 'aliases';
+export type ConfigSection = 'contexts' | 'diffs' | 'changes' | 'remote' | 'agents' | 'explain' | 'appearance' | 'updates' | 'views' | 'skins' | 'hotkeys' | 'plugins' | 'aliases';
 
 export type Action =
 	| {
@@ -39,6 +39,8 @@ export type Action =
 	| { type: 'snapshot'; namespace?: string | null }
 	/** The kubeconfig files Kubri reads, where more can be loaded. */
 	| { type: 'kubeconfig' }
+	/** Remote access from the user's other devices, in the desktop app. */
+	| { type: 'remote' }
 	/** One object, in whichever context it is. */
 	| { type: 'object'; target: ObjectRef; kind?: string }
 	| { type: 'config'; section?: ConfigSection }
@@ -83,6 +85,7 @@ const GRAPH_COMMANDS = ['graph', 'topology'];
 const CHANGES_COMMANDS = ['changes', 'changed', 'history', 'timeline'];
 const SNAPSHOT_COMMANDS = ['snapshot', 'snap', 'snapshots'];
 const KUBECONFIG_COMMANDS = ['kubeconfig', 'kubeconfigs'];
+const REMOTE_COMMANDS = ['remote', 'phone'];
 const CONFIG_COMMANDS: Record<string, ConfigSection | undefined> = {
 	config: undefined,
 	settings: undefined,
@@ -114,6 +117,8 @@ export interface PaletteConfig {
 	skins: string[];
 	/** Whether a local terminal can be opened here; the web app needs the server's leave. */
 	terminal?: boolean;
+	/** Whether this app offers remote access to other devices: only the desktop app. */
+	remote?: boolean;
 }
 
 /** Namespaces that win when several start the same way: `kube` is kube-system. */
@@ -479,6 +484,8 @@ function builtins(
 	if (KUBECONFIG_COMMANDS.includes(cmd)) {
 		return [{ label: 'kubeconfig', detail: t('The kubeconfig files Kubri reads, and load more'), action: { type: 'kubeconfig' } }];
 	}
+	const remote: Suggestion = { label: 'remote', detail: t('Use Kubri from your phone or another device'), action: { type: 'remote' } };
+	if (config.remote && REMOTE_COMMANDS.includes(cmd)) return [remote];
 
 	// `xray deploy kube-system`: the kind, then optionally a namespace.
 	const xray = (kind: string, namespace?: string) => {
@@ -584,6 +591,7 @@ function builtins(
 	if (cmd.length > 1 && GRAPH_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(graph());
 	if (cmd.length > 1 && CHANGES_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(changes(), changes({ hours: 1 }));
 	if (cmd.length > 2 && SNAPSHOT_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(snapshot());
+	if (config.remote && cmd.length > 2 && REMOTE_COMMANDS.some((c) => c.startsWith(cmd))) extra.push(remote);
 	if (cmd.length > 2 && 'feedback'.startsWith(cmd) && cmd !== 'feedback') extra.push(...feedback);
 	if (cmd.length > 1 && 'config'.startsWith(cmd) && cmd !== 'config') {
 		extra.push(...builtins('config', resources, contexts, namespaces, config).slice(0, 1));

@@ -59,6 +59,7 @@ import {
 } from './state/model';
 import { Pins } from './state/pins.svelte';
 import { Releases } from './state/releases.svelte';
+import { RemoteAccess } from './state/remote.svelte';
 import { run as runAction } from './state/run';
 import { Preferences } from './state/settings.svelte';
 import { KindViews } from './state/views.svelte';
@@ -70,7 +71,7 @@ export { byNamespace, favoriteKey, favoriteLabel, favoriteRoute, isForwardOf } f
 /**
  * Global app state: kubeconfig contexts, the connected cluster and what is being browsed. The
  * settings, guard rails, appearance, layout, integrations, kind views, pins, favorite
- * port-forwards, activity and releases have stores of their own in `state/`.
+ * port-forwards, activity, releases and remote access have stores of their own in `state/`.
  */
 export class AppState {
 	/** Kubri's settings file: names, colors and guard rails per context, and preferences. */
@@ -81,6 +82,8 @@ export class AppState {
 	favorites = new FavoriteForwards(this);
 	activity = new Activities(this);
 	releases = new Releases(this);
+	/** Remote access from the user's other devices; only in the desktop app. */
+	remote = new RemoteAccess(this);
 	appearance = new Appearance(this);
 	layout = new Layout();
 	integrations = new ClusterIntegrations(this);
@@ -236,6 +239,8 @@ export class AppState {
 			this.menu !== null ||
 			this.dialog !== null ||
 			this.updateOpen ||
+			this.remote.open ||
+			!!this.remote.state?.status.request ||
 			this.pluginTerminal !== null ||
 			this.explaining !== null ||
 			drafts.pending !== null
@@ -253,7 +258,12 @@ export class AppState {
 	/** Whether local terminals are on: always in the desktop app; the web app asks the server. */
 	localTerminal = $state(backend.desktop);
 	#localTerminalAsked = false;
-	paletteConfig = $derived<PaletteConfig>({ aliases: this.k9s?.aliases ?? [], skins: this.k9s?.skins ?? [], terminal: this.localTerminal });
+	paletteConfig = $derived<PaletteConfig>({
+		aliases: this.k9s?.aliases ?? [],
+		skins: this.k9s?.skins ?? [],
+		terminal: this.localTerminal,
+		remote: this.remote.available
+	});
 
 	/** Kubri's settings file: names, colors and guard rails per context, and preferences. */
 	/** The settings of the connected context. */

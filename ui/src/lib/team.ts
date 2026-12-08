@@ -1,9 +1,11 @@
-/** The changes people made through a Kubri shared by a team, from its audit log. */
+/** A change made through a Kubri shared by a team, or by a remote device, from the audit log. */
 export interface AuditEntry {
 	/** RFC 3339, in UTC. */
 	time: string;
 	person?: string;
 	groups?: string[];
+	/** The remote device the change came from, by the name it was approved with. */
+	device?: string;
 	client?: string;
 	context?: string;
 	action: string;
