@@ -17,19 +17,24 @@ use crate::{Call, Error, Kubri, Result, team};
 pub(crate) const ONLY_HERE: &str = "this works only at the computer Kubri runs on, not from a remote device";
 /// Why a device that may only look cannot change anything.
 pub(crate) const LOOK_ONLY: &str = "this device may only look at the clusters";
+/// Why a device that may change cannot change a context marked as production.
 pub(crate) const NO_PRODUCTION_CONTEXT: &str = "this device never changes a production context";
+/// Why a device that may change cannot change a production namespace of any context.
+pub(crate) const NO_PRODUCTION_NAMESPACE: &str = "this device never changes a production namespace";
+/// Why a device cannot change a context the user locked at this computer.
+pub(crate) const LOCKED: &str = "this context is locked; a remote device cannot unlock it";
 /// Why a Kubri that keeps out of production namespaces opens no shell on a node.
 pub(crate) const NO_NODE_SHELL: &str =
     "a shell on a node reaches every namespace on it, and this context has production namespaces";
-/// Why a device cannot upgrade a release whose subcharts this computer would fetch.
-pub(crate) const NO_SUBCHARTS: &str = "the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer";
-pub(crate) const NO_PRODUCTION_NAMESPACE: &str = "this device never changes a production namespace";
-pub(crate) const LOCKED: &str = "this context is locked; a remote device cannot unlock it";
 /// A chart named by the device could be a folder on this computer or an address in its network.
 pub(crate) const NO_NEW_CHART: &str =
     "from a remote device, a release can only be upgraded with the chart it already runs";
+/// Why a device cannot upgrade a release whose subcharts this computer would fetch.
+pub(crate) const NO_SUBCHARTS: &str = "the chart of this release has subcharts that this computer would fetch again; upgrade it at the computer";
+/// Shown instead of the local terminal on a remote device.
 pub(crate) const NO_LOCAL_TERMINAL: &str =
     "A remote device has no local terminal: it would be a shell on the computer Kubri runs on.";
+/// Shown instead of Claude Code and Codex as providers on a remote device.
 pub(crate) const NO_EXPLAIN_CLI: &str =
     "A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.";
 
@@ -436,7 +441,7 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             let refused = rights.admit(call(name)).unwrap_err();
             assert_eq!(refused.to_string(), ONLY_HERE, "{name}");
         }
-        // Every call a setter of settings, so a new one cannot slip into the reads.
+        // Every setter of settings uses this computer, so a new one cannot slip into the reads.
         for call in Call::ALL {
             if call.name().starts_with("set") && call.name().ends_with("Settings") {
                 assert_eq!(call.effect(), Effect::UsesComputer, "{}", call.name());
