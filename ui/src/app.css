@@ -356,3 +356,12 @@ table {
 		scroll-behavior: auto !important;
 	}
 }
+
+/* On a touch screen without a keyboard, key hints beside buttons, tabs and fields only take
+   room. Keys named in a sentence stay. Components style their own hints, so this has to win. */
+@media (hover: none) and (pointer: coarse) {
+	button kbd,
+	label kbd {
+		display: none !important;
+	}
+}

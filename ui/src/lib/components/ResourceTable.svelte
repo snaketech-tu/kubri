@@ -63,6 +63,8 @@
 	} = $props();
 
 	let scroller = $state<HTMLDivElement>();
+	/** The last row was touched rather than clicked: a tap opens it, as a double click would be awkward. */
+	let touched = false;
 
 	// Long lists render only the rows in view and a few around them, so 10,000 pods stay quick.
 	const WINDOWED_FROM = 300;
@@ -152,7 +154,8 @@
 					aria-rowindex={windowed ? i + 2 : undefined}
 					class:cursor={i === cursor}
 					class:checked={selection.has(row.key)}
-					onclick={() => onpick(row)}
+					onpointerdown={(e) => (touched = e.pointerType === 'touch')}
+					onclick={() => (touched ? onopen(row) : onpick(row))}
 					ondblclick={() => onenter(row)}
 					oncontextmenu={(e) => {
 						e.preventDefault();
