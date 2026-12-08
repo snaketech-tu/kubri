@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use kubri_core::{Kubri, Locked};
 use kubri_remote::Exposure;
+use ring::hmac;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -23,8 +24,8 @@ pub(crate) const LONGEST_PUBLIC: Duration = Duration::from_secs(10 * 60);
 pub(crate) const CHALLENGE_FOR: Duration = Duration::from_secs(2 * 60);
 /// How long a device has to open a shell it confirmed.
 const TICKET_FOR: Duration = Duration::from_secs(30);
-/// Challenges open at once; the oldest goes first.
-const OPEN_CHALLENGES: usize = 64;
+/// Confirmations open at once for one session; the oldest goes first.
+const OPEN_CONFIRMS: usize = 8;
 /// Failed tries from one address before it has to wait.
 const MAX_FAILURES: u32 = 10;
 /// How long failed tries count, and how long an address waits after too many.
@@ -164,45 +165,117 @@ pub(crate) enum Purpose {
 
 struct Challenge {
     bytes: Vec<u8>,
-    purpose: Purpose,
+    session: String,
+    action: [u8; 32],
     until: Instant,
 }
 
 /// The challenges handed out and not signed yet. Each works once.
-#[derive(Default)]
-pub(crate) struct Challenges(VecDeque<Challenge>);
+///
+/// Anyone who reaches the address may ask for a sign-in challenge, so those are not kept:
+/// each carries when it ends and a MAC with a key only Kubri knows, and only used ones are
+/// remembered until they end. Asking for many cannot push out another device's challenge.
+/// Confirmations are kept, a few per session, so one session cannot push out another's.
+pub(crate) struct Challenges {
+    key: hmac::Key,
+    /// When the times in sign-in challenges count from.
+    epoch: Instant,
+    used: HashMap<Vec<u8>, Instant>,
+    confirms: VecDeque<Challenge>,
+}
+
+impl Default for Challenges {
+    fn default() -> Self {
+        Self {
+            key: hmac::Key::new(hmac::HMAC_SHA256, &super::random_array::<32>()),
+            epoch: Instant::now(),
+            used: HashMap::new(),
+            confirms: VecDeque::new(),
+        }
+    }
+}
+
+/// The length of a sign-in challenge: when it ends, random bytes and the MAC of both.
+const SIGN_IN_LENGTH: usize = 8 + 16 + 32;
 
 impl Challenges {
     pub fn issue(&mut self, purpose: Purpose, now: Instant) -> Vec<u8> {
-        self.0.retain(|c| c.until > now);
-        if self.0.len() >= OPEN_CHALLENGES {
-            self.0.pop_front();
+        match purpose {
+            Purpose::SignIn => self.sign_in(now),
+            Purpose::Confirm { session, action } => {
+                self.confirms.retain(|c| c.until > now);
+                let open = self.confirms.iter().filter(|c| c.session == session).count();
+                if open >= OPEN_CONFIRMS
+                    && let Some(oldest) = self.confirms.iter().position(|c| c.session == session)
+                {
+                    self.confirms.remove(oldest);
+                }
+                let bytes = super::random_array::<32>().to_vec();
+                self.confirms.push_back(Challenge {
+                    bytes: bytes.clone(),
+                    session,
+                    action,
+                    until: now + CHALLENGE_FOR,
+                });
+                bytes
+            }
         }
-        let bytes = super::random_array::<32>().to_vec();
-        self.0.push_back(Challenge {
-            bytes: bytes.clone(),
-            purpose,
-            until: now + CHALLENGE_FOR,
-        });
+    }
+
+    fn sign_in(&self, now: Instant) -> Vec<u8> {
+        let until = ms_since(self.epoch, now + CHALLENGE_FOR);
+        let mut bytes = until.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&super::random_array::<16>());
+        let tag = hmac::sign(&self.key, &bytes);
+        bytes.extend_from_slice(tag.as_ref());
         bytes
     }
 
     /// What `bytes` was handed out for, once.
     pub fn take(&mut self, bytes: &[u8], now: Instant) -> Option<Purpose> {
-        self.0.retain(|c| c.until > now);
-        let at = self.0.iter().position(|c| c.bytes == bytes)?;
-        self.0.remove(at).map(|c| c.purpose)
+        self.confirms.retain(|c| c.until > now);
+        if let Some(at) = self.confirms.iter().position(|c| c.bytes == bytes) {
+            return self.confirms.remove(at).map(|c| Purpose::Confirm {
+                session: c.session,
+                action: c.action,
+            });
+        }
+        self.take_sign_in(bytes, now).then_some(Purpose::SignIn)
+    }
+
+    fn take_sign_in(&mut self, bytes: &[u8], now: Instant) -> bool {
+        if bytes.len() != SIGN_IN_LENGTH {
+            return false;
+        }
+        let (signed, tag) = bytes.split_at(8 + 16);
+        if hmac::verify(&self.key, signed, tag).is_err() {
+            return false;
+        }
+        let mut until = [0; 8];
+        until.copy_from_slice(&signed[..8]);
+        let until = self.epoch + Duration::from_millis(u64::from_be_bytes(until));
+        self.used.retain(|_, until| *until > now);
+        if until <= now || self.used.contains_key(bytes) {
+            return false;
+        }
+        self.used.insert(bytes.to_vec(), until);
+        true
     }
 
     /// Forgets the challenges of `session`.
     pub fn forget(&mut self, session: &str) {
-        self.0
-            .retain(|c| !matches!(&c.purpose, Purpose::Confirm { session: s, .. } if s == session));
+        self.confirms.retain(|c| c.session != session);
     }
 
+    /// Forgets every challenge handed out so far.
     pub fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
     }
+}
+
+/// Milliseconds from `epoch` to `then`.
+fn ms_since(epoch: Instant, then: Instant) -> u64 {
+    u64::try_from(then.saturating_duration_since(epoch).as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Failed tries by address: too many, and the address waits.
@@ -283,15 +356,40 @@ mod tests {
         };
         let change = challenges.issue(confirm.clone(), now);
         assert_ne!(sign_in, change);
-        assert_eq!(challenges.take(&change, now), Some(confirm));
+        assert_eq!(challenges.take(&change, now), Some(confirm.clone()));
         assert_eq!(challenges.take(&change, now), None);
         assert_eq!(challenges.take(&sign_in, now + CHALLENGE_FOR), None);
 
-        let old = challenges.issue(Purpose::SignIn, now);
-        for _ in 0..OPEN_CHALLENGES {
+        // Asking for many sign-in challenges pushes out no other challenge.
+        let first = challenges.issue(Purpose::SignIn, now);
+        let open = Purpose::Confirm {
+            session: "t".into(),
+            action: [3; 32],
+        };
+        let other = challenges.issue(open.clone(), now);
+        for _ in 0..10_000 {
             challenges.issue(Purpose::SignIn, now);
         }
+        assert_eq!(challenges.take(&first, now), Some(Purpose::SignIn));
+        assert_eq!(challenges.take(&first, now), None);
+        assert_eq!(challenges.take(&other, now), Some(open));
+
+        // A session's own confirmations push out only its oldest.
+        let old = challenges.issue(confirm.clone(), now);
+        for _ in 0..OPEN_CONFIRMS {
+            challenges.issue(confirm.clone(), now);
+        }
         assert_eq!(challenges.take(&old, now), None);
+
+        // A sign-in challenge Kubri did not make, or changed, is no challenge.
+        let mut forged = challenges.issue(Purpose::SignIn, now);
+        forged[0] ^= 1;
+        assert_eq!(challenges.take(&forged, now), None);
+        assert_eq!(challenges.take(&[0; SIGN_IN_LENGTH], now), None);
+        // Nor is one from before the challenges were cleared.
+        let before = challenges.issue(Purpose::SignIn, now);
+        challenges.clear();
+        assert_eq!(challenges.take(&before, now), None);
 
         let mine = challenges.issue(
             Purpose::Confirm {
