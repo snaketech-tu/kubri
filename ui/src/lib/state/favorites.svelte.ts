@@ -1,9 +1,10 @@
-import { backend, type FavoriteForward, type FavoriteStart, type PortForwardInfo } from '../api';
+import { backend, type FavoriteCopy, type FavoriteForward, type FavoriteStart, type KubeObject, type PortForwardInfo } from '../api';
 import { errorMessage } from '../format';
 import { plural, t } from '../i18n';
 import { coreText } from '../i18n/errors';
 import type { AppState } from '../state.svelte';
-import { fewAtATime } from '../forward-import';
+import { fewAtATime, forwardKind, isSuggestionKept, refOfKind, suggestedEntries, type ForwardEntry, type ForwardKind } from '../forward-import';
+import { PORT_FORWARDS_KEY } from '../pods';
 import { sameResource } from './model';
 
 /** Whether a running forward is a favorite. */
@@ -79,10 +80,17 @@ export function byNamespace(favorites: FavoriteForward[]): { namespace: string; 
 	return [...groups].map(([namespace, favorites]) => ({ namespace, favorites }));
 }
 
+/** The workloads whose pod template can carry the k9s port-forwards annotation. */
+const ANNOTATED_KINDS: ForwardKind[] = ['deployments', 'statefulsets', 'daemonsets'];
+
 /** The port-forwards kept per context, to start with one click or whenever Kubri connects. */
 export class FavoriteForwards {
 	/** Favorites being started or stopped, so a second click waits for the first. */
 	switching = $state.raw<FavoriteForward[]>([]);
+	/** Forwards the workloads of a context ask for in their k9s annotation, looked for once per context. */
+	suggested = $state.raw<{ context: string; entries: ForwardEntry[] } | null>(null);
+	/** The contexts looked at for suggestions already. */
+	#looked: string[] = [];
 	#app: AppState;
 
 	constructor(app: AppState) {
@@ -216,12 +224,105 @@ export class FavoriteForwards {
 		return null;
 	}
 
-	async #change(favorite: FavoriteForward, change: Partial<FavoriteForward>) {
+	/** Puts a favorite of the connected context in a stack, empty for none, and names its variables. */
+	async setDetails(favorite: FavoriteForward, details: { group: string; env: string }) {
+		const group = details.group.trim() || undefined;
+		const env = details.env.trim() || undefined;
+		if ((group ?? '') === (favorite.group ?? '') && (env ?? '') === (favorite.env ?? '')) return true;
+		return this.#change(favorite, { group, env });
+	}
+
+	/** Renames a stack of the connected context; an empty name takes its favorites out of it. */
+	async renameStack(stack: string, name: string) {
+		name = name.trim();
+		if (name === stack) return true;
+		return this.#changeAll((f) => f.group === stack, { group: name || undefined });
+	}
+
+	/** Whether favorites of the connected context start whenever Kubri connects, all at once. */
+	async setStartOnConnectAll(favorites: FavoriteForward[], startOnConnect: boolean) {
+		return this.#changeAll((f) => favorites.includes(f), { startOnConnect });
+	}
+
+	/** Replaces the favorites of the connected context, as an import applied in full does. */
+	async replace(forwards: FavoriteForward[]) {
+		const context = this.#app.cluster?.context;
+		if (!context) return false;
+		return this.#app.prefs.setContextSettings(context, { ...this.#app.prefs.contextSettingsOf(context), forwards });
+	}
+
+	/** Copies favorites to another context on the same local ports; null when it failed, with a toast. */
+	async copyTo(context: string, favorites: FavoriteForward[]): Promise<FavoriteCopy | null> {
+		try {
+			const copy = await backend.call('copyFavoriteForwards', { to: context, favorites });
+			this.#app.prefs.settings = copy.settings;
+			return copy;
+		} catch (err) {
+			this.#app.toast(errorMessage(err), 'bad');
+			return null;
+		}
+	}
+
+	/** Suggested forwards of the connected context that are no favorites yet. */
+	get suggestions(): ForwardEntry[] {
+		const suggested = this.suggested;
+		if (!suggested || suggested.context !== this.#app.cluster?.context) return [];
+		const here = this.here;
+		return suggested.entries.filter((e) => !isSuggestionKept(e, here));
+	}
+
+	/**
+	 * Looks once per context for workloads whose pods ask for port-forwards in their k9s
+	 * annotation, in the namespaces this context shows: one search, then each such workload.
+	 */
+	async discover() {
+		const app = this.#app;
+		const context = app.cluster?.context;
+		if (!context || app.cluster?.snapshot || this.#looked.includes(context)) return;
+		const kinds = ANNOTATED_KINDS.flatMap((kind) => {
+			const resource = refOfKind(app.resources, kind);
+			return resource ? [resource] : [];
+		});
+		if (!kinds.length) return;
+		this.#looked.push(context);
+		try {
+			const path = `spec.template.metadata.annotations['${PORT_FORWARDS_KEY}']`;
+			const found = await backend.call('search', {
+				text: '',
+				kinds,
+				allKinds: false,
+				namespace: null,
+				labels: '',
+				fields: [{ path, op: '~', value: '.' }],
+				contexts: [],
+				limit: 200
+			});
+			const objects: { kind: ForwardKind; object: KubeObject }[] = [];
+			await fewAtATime(found.hits, async ({ object: target }) => {
+				const kind = forwardKind(target.resource.plural);
+				if (!kind) return;
+				try {
+					objects.push({ kind, object: await backend.call('getObject', { target: { ...target, context } }) });
+				} catch {
+					// One that went away or cannot be read is no suggestion.
+				}
+			});
+			if (app.cluster?.context === context) this.suggested = { context, entries: suggestedEntries(objects) };
+		} catch {
+			// Suggestions are a help; without them, favorites are added as always.
+		}
+	}
+
+	async #changeAll(which: (f: FavoriteForward) => boolean, change: Partial<FavoriteForward>) {
 		const context = this.#app.cluster?.context;
 		if (!context) return false;
 		const settings = this.#app.prefs.contextSettingsOf(context);
-		const forwards = (settings.forwards ?? []).map((f) => (f === favorite ? { ...f, ...change } : f));
+		const forwards = (settings.forwards ?? []).map((f) => (which(f) ? { ...f, ...change } : f));
 		return this.#app.prefs.setContextSettings(context, { ...settings, forwards });
+	}
+
+	#change(favorite: FavoriteForward, change: Partial<FavoriteForward>) {
+		return this.#changeAll((f) => f === favorite, change);
 	}
 
 	/** Keeps a running forward as a favorite of its context, under `name` if given, or forgets it. */

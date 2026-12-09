@@ -1,4 +1,5 @@
 /** The shapes and helpers the app state is built from, without any state of its own. */
+import type { ForwardEntry } from '../forward-import';
 import type { Fill } from '../resources';
 import type {
 	AccessCheck,
@@ -96,10 +97,12 @@ export type Dialog =
 	 */
 	| { kind: 'newForward'; favorite?: FavoriteForward }
 	/**
-	 * Port-forward favorites in bulk: for chosen objects or every Service of a namespace, or
-	 * else from pasted commands or a file.
+	 * Port-forward favorites in bulk: for chosen objects, every Service of a namespace or the
+	 * forwards the cluster suggests (`entries`), or else from pasted commands or a file.
 	 */
-	| { kind: 'addFavorites'; targets?: ObjectRef[]; namespace?: string }
+	| { kind: 'addFavorites'; targets?: ObjectRef[]; namespace?: string; entries?: ForwardEntry[] }
+	/** Copies favorites of the connected context, a stack or all of them, to another context. */
+	| { kind: 'copyFavorites'; favorites: FavoriteForward[]; label: string }
 	| { kind: 'benchmark'; forward: PortForwardInfo; preset?: BenchInfo }
 	| { kind: 'drain'; resource: ResourceInfo; target: ObjectRef }
 	| { kind: 'helmRollback'; release: HelmRelease; revision: number; done: () => void }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { FavoriteForward, ResourceInfo } from '../api';
+	import type { FavoriteGroup } from '../favorite-groups';
 	import logo from '../assets/logo.svg';
 	import { version } from '../../../package.json';
 	import { NAV_SECTIONS, SIDEBAR_TOOLS, pluralKind, toolOf, toolsFor } from '../nav';
@@ -9,7 +10,7 @@
 	import { roving } from '../roving';
 	import { stored, storedList, store } from '../storage';
 	import { session } from '../session.svelte';
-	import { app, byNamespace, favoriteKey, favoriteRoute, sameResource } from '../state.svelte';
+	import { app, byStack, favoriteKey, favoriteMatches, favoriteRoute, sameResource } from '../state.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 
 	// Resources are sorted with the core group first, so core events win over events.k8s.io.
@@ -30,14 +31,19 @@
 			.slice(0, 3)
 	);
 
-	/** With many favorites, the sidebar lists them by namespace, each folded until opened. */
-	const favoriteGroups = $derived(app.favorites.here.length > 5 ? byNamespace(app.favorites.here) : null);
+	/** With many favorites, a filter narrows them to a plain list of those that match. */
+	let favoriteFilter = $state('');
+	const filtering = $derived(app.favorites.here.length > 10 && !!favoriteFilter.trim());
+	const matching = $derived(filtering ? app.favorites.here.filter((f) => favoriteMatches(f, favoriteFilter)) : app.favorites.here);
+	/** With many favorites, the sidebar lists them by stack, the others by namespace, each folded until opened. */
+	const favoriteGroups = $derived(app.favorites.here.length > 5 && !filtering ? byStack(app.favorites.here) : null);
 	const GROUPS_KEY = 'kubri.favoriteGroups';
-	/** The groups opened, by context and namespace, kept in the browser. */
+	/** The groups opened, by context and stack or namespace, kept in the browser. */
 	let openGroups = $state<string[]>(storedList<string>(GROUPS_KEY));
-	const groupKey = (namespace: string) => `${app.cluster?.context ?? ''}/${namespace}`;
-	function toggleGroup(namespace: string) {
-		const key = groupKey(namespace);
+	// Namespaces keep the keys of the time before stacks, so groups opened then stay open.
+	const groupKey = (group: FavoriteGroup) => `${app.cluster?.context ?? ''}/${group.stack === null ? group.namespace : group.key}`;
+	function toggleGroup(group: FavoriteGroup) {
+		const key = groupKey(group);
 		openGroups = openGroups.includes(key) ? openGroups.filter((k) => k !== key) : [...openGroups, key];
 		store(GROUPS_KEY, JSON.stringify(openGroups));
 	}
@@ -184,26 +190,42 @@
 						{/if}
 					</button>
 					{#if entry.id === 'portforwards'}
+						{#if app.favorites.here.length > 10}
+							<input
+								class="favorite-filter"
+								bind:value={favoriteFilter}
+								placeholder={t('Filter favorites…')}
+								aria-label={t('Filter favorites')}
+								spellcheck="false"
+								onkeydown={(e) => {
+									if (e.key === 'Escape') {
+										favoriteFilter = '';
+										e.currentTarget.blur();
+									}
+								}}
+							/>
+						{/if}
 						{#if favoriteGroups}
-							{#each favoriteGroups as group (group.namespace)}
-								{@const opened = openGroups.includes(groupKey(group.namespace))}
+							{#each favoriteGroups as group (group.key)}
+								{@const opened = openGroups.includes(groupKey(group))}
 								{@const on = group.favorites.filter((f) => !!app.favorites.running(f)).length}
+								{@const name = group.stack ?? group.namespace}
 								<div class="pin">
 									<button
 										class="favorite-group"
 										aria-expanded={opened}
-										onclick={() => toggleGroup(group.namespace)}
-										title={t('{on} of {n} running in {namespace}', { on, n: group.favorites.length, namespace: group.namespace })}
+										onclick={() => toggleGroup(group)}
+										title={t('{on} of {n} running in {namespace}', { on, n: group.favorites.length, namespace: name })}
 									>
 										<span class="chevron" class:opened aria-hidden="true"><Icon name="chevron" size={14} /></span>
-										<span class="label mono">{group.namespace || t('No namespace')}</span>
+										<span class="label" class:mono={group.stack === null}>{group.stack ?? (group.namespace || t('No namespace'))}</span>
 										<span class="hint count">{on}/{group.favorites.length}</span>
 									</button>
 									<button
 										class="side all"
 										onclick={() => app.favorites.switchAll(group.favorites, on === 0)}
-										title={on ? t('Stop all in {namespace}', { namespace: group.namespace }) : t('Start all in {namespace}', { namespace: group.namespace })}
-										aria-label={on ? t('Stop all in {namespace}', { namespace: group.namespace }) : t('Start all in {namespace}', { namespace: group.namespace })}
+										title={on ? t('Stop all in {namespace}', { namespace: name }) : t('Start all in {namespace}', { namespace: name })}
+										aria-label={on ? t('Stop all in {namespace}', { namespace: name }) : t('Start all in {namespace}', { namespace: name })}
 									>{on ? '■' : '▶'}</button>
 								</div>
 								{#if opened}
@@ -213,7 +235,7 @@
 								{/if}
 							{/each}
 						{:else}
-							{#each app.favorites.here as favorite (favoriteKey(favorite))}
+							{#each matching as favorite (favoriteKey(favorite))}
 								{@render favoriteButton(favorite)}
 							{/each}
 						{/if}
@@ -334,6 +356,22 @@
 <style>
 	.favorite .hint {
 		font-family: var(--mono);
+	}
+	.favorite-filter {
+		width: calc(100% - 12px);
+		margin: 2px 6px 4px;
+		padding: 4px 8px;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		background: var(--surface-1);
+		color: var(--text);
+		font-size: 12.5px;
+	}
+	/* With only the icons, there is no room to type. */
+	@media (min-width: 721px) and (max-width: 900px) {
+		.favorite-filter {
+			display: none;
+		}
 	}
 	/* The local port tells favorites apart while the sidebar has room for it. */
 	@media (min-width: 1101px) {

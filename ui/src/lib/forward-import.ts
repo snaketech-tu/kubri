@@ -74,6 +74,12 @@ export interface ForwardEntry {
 	startOnConnect: boolean | null;
 	/** The kubectl context a command named, to point out one for another cluster. */
 	context: string | null;
+	/** The name of the port on the object, where it has one. */
+	portName: string | null;
+	/** The stack it goes in; empty for none. */
+	group: string;
+	/** The start of its environment variables' names; empty for one made from the target. */
+	env: string;
 }
 
 /** A line or entry that could not be read, and why. */
@@ -92,7 +98,21 @@ export interface ImportResult {
 }
 
 function entry(kind: ForwardKind, name: string, remote: number | string, more: Partial<ForwardEntry> = {}): ForwardEntry {
-	return { kind, namespace: null, name, remote, local: null, address: '', label: '', startOnConnect: null, context: null, ...more };
+	return {
+		kind,
+		namespace: null,
+		name,
+		remote,
+		local: null,
+		address: '',
+		label: '',
+		startOnConnect: null,
+		context: null,
+		portName: null,
+		group: '',
+		env: '',
+		...more
+	};
 }
 
 /** A port as typed: a number in range, or a port name. Null when it is neither. */
@@ -299,7 +319,9 @@ function readFile(text: string): { entries: ForwardEntry[]; problems: ImportProb
 				local,
 				address: text('address') === '127.0.0.1' ? '' : text('address'),
 				label: text('name'),
-				startOnConnect: typeof f.startOnConnect === 'boolean' ? f.startOnConnect : null
+				startOnConnect: typeof f.startOnConnect === 'boolean' ? f.startOnConnect : null,
+				group: text('group'),
+				env: text('env')
 			})
 		);
 	});
@@ -317,7 +339,9 @@ export function exportFavorites(favorites: FavoriteForward[]): string {
 			port: f.remotePort,
 			localPort: f.localPort,
 			...(f.address ? { address: f.address } : {}),
-			startOnConnect: f.startOnConnect
+			startOnConnect: f.startOnConnect,
+			...(f.group ? { group: f.group } : {}),
+			...(f.env ? { env: f.env } : {})
 		};
 	});
 	return `${FILE_HEADER}\n${stringify({ forwards })}`;
@@ -338,7 +362,8 @@ export function entriesOf(objects: { kind: ForwardKind; object: KubeObject }[]):
 		return forwardablePorts(object).map((p) =>
 			entry(kind, object.metadata.name ?? '', p.port, {
 				namespace: object.metadata.namespace ?? null,
-				local: wanted.get(p.port) ?? null
+				local: wanted.get(p.port) ?? null,
+				portName: p.name
 			})
 		);
 	});
@@ -373,19 +398,42 @@ export interface PlannedPort {
 /** The lowest port {@link assignPorts} counts up from when the usual ones are taken. */
 export const COUNT_FROM = 20000;
 
+/** How many ports from {@link COUNT_FROM} up a target's own port is taken from. */
+const HASHED_PORTS = 10000;
+
+/**
+ * The port from 20000 to 29999 that `key`, such as a target and its port, always gets: the same
+ * on every computer and in any order of import, so teammates get the same ports.
+ */
+export function hashedPort(key: string): number {
+	// FNV-1a: short, and spreads similar names such as orders-v1 and orders-v2 apart.
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < key.length; i++) {
+		hash ^= key.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return COUNT_FROM + ((hash >>> 0) % HASHED_PORTS);
+}
+
+/** A planned favorite: its remote port, the local port given if any, and what tells it apart. */
+export interface WantedPort {
+	remote: number;
+	local: number | null;
+	/** Names the target and its port; with one, a port from 20000 up is the target's own. */
+	key?: string;
+}
+
 /**
  * Local ports for planned favorites. A given port stays and is marked if another favorite or
  * something else already uses it. Kubri chooses a free one otherwise: the remote port itself where
- * it needs no admin rights, else the remote port plus 10000 (80 becomes 10080), else the first free
- * port from 20000 up.
+ * it needs no admin rights, else the remote port plus 10000 (80 becomes 10080), else the port from
+ * 20000 up that the target's key gives, or the next free one after it. Without a key it counts
+ * from 20000. Entries are given their ports in the order of their keys, not of the list, so the
+ * same targets get the same ports however they were listed.
  *
  * `favorites` are the local ports of favorites already kept, `inUse` those something listens on.
  */
-export function assignPorts(
-	wanted: { remote: number; local: number | null }[],
-	favorites: Iterable<number>,
-	inUse: Iterable<number>
-): PlannedPort[] {
+export function assignPorts(wanted: WantedPort[], favorites: Iterable<number>, inUse: Iterable<number>): PlannedPort[] {
 	const kept = new Set(favorites);
 	const busy = new Set(inUse);
 	const used = new Set<number>();
@@ -399,17 +447,91 @@ export function assignPorts(
 	});
 	const free = (port: number) => port >= 1024 && port <= 65535 && !used.has(port) && !kept.has(port) && !busy.has(port);
 	let next = COUNT_FROM;
-	wanted.forEach((w, i) => {
-		if (w.local !== null) return;
-		let local = [w.remote, w.remote + 10000].find(free);
-		if (local === undefined) {
-			while (next <= 65535 && !free(next)) next++;
-			local = next;
-		}
+	const counted = () => {
+		while (next <= 65535 && !free(next)) next++;
+		return next;
+	};
+	for (const i of byKey(wanted)) {
+		const w = wanted[i];
+		if (w.local !== null) continue;
+		const local = [w.remote, w.remote + 10000].find(free) ?? (w.key === undefined ? counted() : (ownPort(w.key, free) ?? counted()));
 		used.add(local);
 		out[i] = { local, chosen: true, conflict: null };
-	});
+	}
 	return out as PlannedPort[];
+}
+
+/** The indexes of `wanted` in the order of their keys, compared by code unit so every locale agrees. */
+function byKey(wanted: WantedPort[]): number[] {
+	return wanted
+		.map((_, i) => i)
+		.sort((a, b) => {
+			const [x, y] = [wanted[a].key ?? '', wanted[b].key ?? ''];
+			return x < y ? -1 : x > y ? 1 : a - b;
+		});
+}
+
+/** The port a key gives, or the next free one after it among those ports. */
+function ownPort(key: string, free: (port: number) => boolean): number | undefined {
+	const start = hashedPort(key) - COUNT_FROM;
+	for (let step = 0; step < HASHED_PORTS; step++) {
+		const port = COUNT_FROM + ((start + step) % HASHED_PORTS);
+		if (free(port)) return port;
+	}
+	return undefined;
+}
+
+/**
+ * Port names of metrics, profiling, debugging and health checks: seldom what a person forwards
+ * to, so taking every Service of a namespace leaves them out unless asked.
+ */
+const NOISE =
+	/(^|[-_.])(metrics?|prometheus|prom|pprof|profiler?|debug|health[a-z]*|livez|readyz|liveness|readiness|admin|management|monitoring|stats|jmx|exporter)($|[-_.])/i;
+
+/** Whether a port is named like one for metrics, profiling, debugging or health checks. */
+export function isNoisePort(name: string | null): boolean {
+	return !!name && NOISE.test(name);
+}
+
+/**
+ * The entries to plan from every Service of a namespace: without metrics, debug and health
+ * ports unless `noise`, and with `names` only the ports whose name or number has one of its
+ * words, such as `http, grpc`.
+ */
+export function pickPorts(entries: ForwardEntry[], { noise, names }: { noise: boolean; names: string }): ForwardEntry[] {
+	const words = names
+		.toLowerCase()
+		.split(/[\s,]+/)
+		.filter(Boolean);
+	return entries.filter((e) => {
+		if (!noise && isNoisePort(e.portName)) return false;
+		if (!words.length) return true;
+		const said = `${e.portName ?? ''} ${e.remote}`.toLowerCase();
+		return words.some((w) => said.includes(w));
+	});
+}
+
+/**
+ * The forwards workloads ask for in their pod template's k9s `k9scli.io/port-forwards`
+ * annotation, as favorites to suggest, on the local port it names where it names one.
+ */
+export function suggestedEntries(objects: { kind: ForwardKind; object: KubeObject }[]): ForwardEntry[] {
+	return objects.flatMap(({ kind, object }) =>
+		annotatedForwards(object, PORT_FORWARDS_KEY).map((a) =>
+			entry(kind, object.metadata.name, a.remote, { namespace: object.metadata.namespace ?? null, local: a.local })
+		)
+	);
+}
+
+/** Whether a suggested forward is a favorite already: the same target and port. */
+export function isSuggestionKept(e: ForwardEntry, favorites: FavoriteForward[]): boolean {
+	return favorites.some(
+		(f) =>
+			forwardKind(f.target.resource.plural) === e.kind &&
+			(f.target.namespace ?? null) === e.namespace &&
+			f.target.name === e.name &&
+			f.remotePort === e.remote
+	);
 }
 
 /** Runs `work` on each item, `at` at a time, so many objects do not flood the cluster with requests. */

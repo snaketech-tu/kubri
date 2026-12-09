@@ -1,0 +1,75 @@
+/**
+ * Port-forwards as environment variables, to paste into a `.env` file, a shell or a config:
+ * `ORDERS_URL=http://127.0.0.1:20001`, with `ORDERS_HOST` and `ORDERS_PORT` next to it.
+ */
+
+/** What a forward needs to become variables. */
+export interface EnvForward {
+	/** The start of the variable names set for it; empty for one made from `name`. */
+	env?: string;
+	/** The target's name, such as `orders`. */
+	name: string;
+	remotePort: number;
+	/** Where it listens; empty for 127.0.0.1. */
+	address: string;
+	localPort: number;
+}
+
+export type EnvFormat = 'dotenv' | 'json' | 'shell';
+
+/**
+ * A variable name made of a text: upper case, with letters, digits and underscores only, and
+ * not starting with a digit. `orders-api` becomes `ORDERS_API`.
+ */
+export function envName(text: string): string {
+	const name = text
+		.trim()
+		.toUpperCase()
+		.replace(/[^A-Z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '');
+	if (!name) return 'FORWARD';
+	return /^\d/.test(name) ? `_${name}` : name;
+}
+
+/** The host a program on this computer reaches a forward at. */
+function hostOf(address: string): string {
+	if (!address || address === '0.0.0.0') return '127.0.0.1';
+	return address === '::' ? '::1' : address;
+}
+
+/**
+ * The variables for forwards, in their order: `<NAME>_URL`, `<NAME>_HOST` and `<NAME>_PORT`.
+ * Two forwards that would share a name, like two ports of one Service, get their remote port
+ * added to it, and a number after that if they still would.
+ */
+export function envVariables(forwards: EnvForward[]): [string, string][] {
+	const bases = forwards.map((f) => envName(f.env?.trim() || f.name));
+	const shared = (base: string) => bases.filter((b) => b === base).length > 1;
+	const taken = new Set<string>();
+	return forwards.flatMap((f, i) => {
+		let name = shared(bases[i]) ? `${bases[i]}_${f.remotePort}` : bases[i];
+		for (let n = 2; taken.has(name); n++) name = `${bases[i]}_${f.remotePort}_${n}`;
+		taken.add(name);
+		const host = hostOf(f.address);
+		const url = `http://${host.includes(':') ? `[${host}]` : host}:${f.localPort}`;
+		return [
+			[`${name}_URL`, url],
+			[`${name}_HOST`, host],
+			[`${name}_PORT`, String(f.localPort)]
+		] as [string, string][];
+	});
+}
+
+/** The variables as a `.env` file, a JSON object or `export` lines for a POSIX shell. */
+export function envText(forwards: EnvForward[], format: EnvFormat): string {
+	const vars = envVariables(forwards);
+	switch (format) {
+		case 'dotenv':
+			return vars.map(([k, v]) => `${k}=${v}\n`).join('');
+		case 'json':
+			return `${JSON.stringify(Object.fromEntries(vars), null, 2)}\n`;
+		case 'shell':
+			// Quoted, as `[` of an IPv6 address would be a pattern to the shell.
+			return vars.map(([k, v]) => `export ${k}='${v}'\n`).join('');
+	}
+}

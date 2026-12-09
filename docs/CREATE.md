@@ -97,9 +97,10 @@ For many services, there is no need to add each favorite by hand. Each way below
 
 - **Keep as port-forward favorites…** in the menu of a Service, workload or pod, or **Keep N as port-forward favorites…** for several marked rows (<kbd>Space</kbd> marks a row, <kbd>Ctrl</kbd>+<kbd>A</kbd> all of them): one favorite for each TCP port they declare.
 - **Keep its Services as favorites…** in the menu of a namespace.
-- **Add favorites…** on the port-forwards page: paste `kubectl port-forward` commands or the script you start them with, or choose a favorites file. Other lines of a script are skipped. The same dialog can take every Service of a namespace, also only those with labels such as `tier=backend`.
+- **Add favorites…** on the port-forwards page: paste `kubectl port-forward` commands or the script you start them with, or choose a favorites file. Other lines of a script are skipped. The same dialog can take every Service of a namespace, also only those with labels such as `tier=backend`. It leaves out ports for metrics, profiling, debugging and health checks (named like `metrics`, `prometheus`, `pprof`, `debug`, `health` or `admin`) unless you turn on **Include metrics, debug and health ports**, and **Only ports named** keeps just the ports you name, such as `http, grpc`.
+- **Import N forwards suggested by the cluster** on the port-forwards page: Deployments, StatefulSets and DaemonSets whose pod template has the k9s annotation `k9scli.io/port-forwards`, in the namespaces the context shows, and not favorites yet. Kubri looks for them once per context while the page is open.
 
-The list shows each target, its port and the local port. Kubri checks that the target and its port exist, and chooses the local ports that are not given: the same port as the target if it is free and needs no admin rights, else the target's port plus 10000 (80 becomes 10080), else the first free port from 20000. It leaves out ports that other favorites or other programs use now. Change any local port in the list before you keep them. Two favorites on one port cannot be kept; one that something else listens on now is marked, but can be kept. With **Start them now**, they start right away.
+The list shows each target, its port and the local port. Kubri checks that the target and its port exist, and chooses the local ports that are not given: the same port as the target if it is free and needs no admin rights, else the target's port plus 10000 (80 becomes 10080), else a port from 20000 to 29999 made from the namespace, target and port. That port is the same on every computer, whatever order the favorites come in, so a team gets the same ports; if it is taken, Kubri takes the next free one. It leaves out ports that other favorites or other programs use now. Change any local port in the list before you keep them. Two favorites on one port cannot be kept; one that something else listens on now is marked, but can be kept. With **Start them now**, they start right away.
 
 **Export favorites** on the port-forwards page saves the favorites of the context as a file. Put it in your team's repository, and others can import it with **Add favorites…**. The file looks like this; only `target` and `port` are needed:
 
@@ -112,7 +113,22 @@ forwards:
     localPort: 8081         # chosen by Kubri when left out
     address: 127.0.0.1
     startOnConnect: false
+    group: Checkout flow    # the stack it is in
+    env: ORDERS             # its environment variables: ORDERS_URL, ORDERS_HOST, ORDERS_PORT
 ```
 
-With more than five favorites, the sidebar groups them by namespace. Click a namespace to open or close it; the button next to it starts or stops all of them. The port-forwards page groups them the same way, with **Start all** and **Stop all**.
+Importing a favorites file again keeps the favorites in step with it, so a team can keep the file in git. Before anything changes, the list shows what the file adds, what it changes (such as a new local port or stack) and which favorites it no longer has, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a stack the file has; check others to remove them too.
+
+### Stacks
+
+A stack is a named group of favorites, such as "Checkout flow", for the services you start together. **Stack…** next to a favorite puts it in a stack, or in none, and names its environment variables. Favorites in no stack are grouped by namespace.
+
+- Each stack, and each namespace, has **Start all**, **Stop all** and **Start on connect** for all its favorites. Click its name to fold it.
+- **⋯** next to a stack has **Rename stack**, **Copy to another context…** and the ways to copy its addresses. The one next to **Favorites in …** does the same for all favorites.
+- **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and stacks. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port.
+- **Copy as .env**, **Copy as JSON** and **Copy as shell exports** copy the addresses as environment variables, such as `ORDERS_URL=http://127.0.0.1:20001` with `ORDERS_HOST` and `ORDERS_PORT`. The name comes from the favorite's variable name, or else from its target. **Copy as…** at the top of the page does the same for the port-forwards that run now.
+- When two favorites share a local port, only one of them can run at a time; the page says which.
+- The filter at the top of the page (<kbd>/</kbd>) narrows the running port-forwards and the favorites by name, stack, target, namespace or port.
+
+With more than five favorites, the sidebar groups them by stack, and the others by namespace. Click a group to open or close it; the button next to it starts or stops all of them. With more than ten, a filter above them finds one by name.
 

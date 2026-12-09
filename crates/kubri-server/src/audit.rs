@@ -375,7 +375,8 @@ fn call_action(call: &str) -> Option<&'static str> {
         | "setColumnSettings"
         | "setAgentSettings"
         | "setExplainSettings"
-        | "setSavedSearches" => "change settings",
+        | "setSavedSearches"
+        | "copyFavoriteForwards" => "change settings",
         _ => return None,
     })
 }
