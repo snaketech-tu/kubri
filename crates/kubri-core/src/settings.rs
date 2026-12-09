@@ -75,6 +75,14 @@ pub struct FavoriteForward {
     /// did, so a missing value means yes.
     #[serde(default = "yes")]
     pub start_on_connect: bool,
+    /// How to reach it, such as `https` or `postgres`; empty to tell from the port.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub scheme: String,
+    /// A path to open after the address, such as `/admin`; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub path: String,
 }
 
 fn yes() -> bool {
@@ -990,9 +998,14 @@ mod tests {
         assert_eq!(favorite.address, "");
         assert_eq!(favorite.name, "");
         assert!(favorite.start_on_connect);
+        assert_eq!((favorite.scheme.as_str(), favorite.path.as_str()), ("", ""));
+        // Left out when empty, so the file stays as older versions wrote it.
+        assert!(serde_json::to_value(&favorite).unwrap().get("scheme").is_none());
         let mut prod = settings.context("prod");
         prod.forwards.push(FavoriteForward {
             name: "Shop".into(),
+            scheme: "https".into(),
+            path: "/admin".into(),
             ..favorite
         });
         settings.set_context("prod", prod).unwrap();

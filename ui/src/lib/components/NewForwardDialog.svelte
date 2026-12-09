@@ -4,6 +4,8 @@
 	import { copyLines, startPortForward } from '../actions';
 	import { backend, type FavoriteForward, type ObjectRef } from '../api';
 	import { errorMessage } from '../format';
+	import { withRememberedLocal } from '../forward-memory';
+	import { cleanPath, portScheme } from '../forward-url';
 	import { forwardKinds, targetKey, targetOptions } from '../forwards';
 	import { t } from '../i18n';
 	import { coreText } from '../i18n/errors';
@@ -52,6 +54,8 @@
 	let address = $state(untrack(() => (editing ? editing.address || '127.0.0.1' : (app.k9s?.portForwardAddress ?? '127.0.0.1'))));
 	let keep = $state(!!editing);
 	let name = $state(editing?.name ?? '');
+	let scheme = $state(editing?.scheme ?? '');
+	let path = $state(editing?.path ?? '');
 	/** The running forward of the favorite being changed; its local port is not taken by another. */
 	const own = untrack(() => (editing ? app.favorites.running(editing) : undefined));
 	/** The local port field, which takes the focus once a target is chosen: it is the one people change. */
@@ -119,7 +123,8 @@
 				ports = forwardablePorts(obj);
 				// A port typed while the ports loaded stays, and so does the place someone is typing.
 				const typing = localPort !== null || remotePort !== null;
-				({ remote: remotePort, local: localPort } = portsOnceLoaded(startingPort(obj), { remote: remotePort, local: localPort }));
+				const start = withRememberedLocal(context, chosen, startingPort(obj));
+				({ remote: remotePort, local: localPort } = portsOnceLoaded(start, { remote: remotePort, local: localPort }));
 				if (typing) return;
 				void tick().then(() => {
 					localField?.focus();
@@ -160,7 +165,8 @@
 		}
 		busy = true;
 		error = null;
-		const ok = await startPortForward({ target, remotePort, localPort: localPort || null, address: address.trim() || null }, keep, name);
+		const request = { target, remotePort, localPort: localPort || null, address: address.trim() || null };
+		const ok = await startPortForward(request, keep, name, portScheme(ports, remotePort));
 		busy = false;
 		if (ok) app.dialog = null;
 	}
@@ -183,7 +189,9 @@
 			name: name.trim(),
 			remotePort,
 			localPort,
-			address: at === '127.0.0.1' ? '' : at
+			address: at === '127.0.0.1' ? '' : at,
+			scheme: scheme || undefined,
+			path: cleanPath(path) || undefined
 		});
 		busy = false;
 		if (problem === null) app.dialog = null;
@@ -251,6 +259,8 @@
 					bind:address
 					bind:keep
 					bind:name
+					bind:scheme
+					bind:path
 					bind:firstField={localField}
 				/>
 			</div>

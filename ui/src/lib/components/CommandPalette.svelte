@@ -5,7 +5,8 @@
 	import type { RecentObject } from '../search';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { stepZoom } from '../appearance';
-	import { app } from '../state.svelte';
+	import { forwardLink, openForward } from '../actions';
+	import { app, favoriteLabel } from '../state.svelte';
 	import { lightDismiss } from '../dismiss';
 	import { session } from '../session.svelte';
 	import { t } from '../i18n';
@@ -102,12 +103,30 @@
 		return out;
 	});
 
+	/** The favorite port-forwards of this context, to start, stop or open by their name. */
+	const favoriteCommands = $derived.by((): Suggestion[] => {
+		if (session.remote || !app.cluster || app.cluster.snapshot) return [];
+		const detail = t('Port-forward favorite');
+		return app.favorites.here.flatMap((f): Suggestion[] => {
+			const name = favoriteLabel(f);
+			const running = app.favorites.running(f);
+			const toggle: Suggestion = {
+				label: running ? t('Stop {name}', { name }) : t('Start {name}', { name }),
+				detail,
+				action: { type: 'call', run: () => void app.favorites.switch(f) }
+			};
+			if (!running) return [toggle];
+			const label = forwardLink(running).web ? t('Open {name}', { name }) : t('Copy the address of {name}', { name });
+			return [{ label, detail, action: { type: 'call', run: () => openForward(running) } }, toggle];
+		});
+	});
+
 	/** Actions and commands whose name has the words typed, once there is something to match. */
 	const doings = $derived.by((): Suggestion[] => {
 		const words = term.toLowerCase().split(/\s+/).filter(Boolean);
 		if (!words.length) return [];
 		const matches = (s: Suggestion) => words.every((w) => s.label.toLowerCase().includes(w));
-		return [...forRow, ...appCommands].filter(matches).slice(0, 6);
+		return [...forRow, ...appCommands, ...favoriteCommands].filter(matches).slice(0, 6);
 	});
 
 	// A verb such as `restart` or `scale` asks for the action, so it comes before kinds that

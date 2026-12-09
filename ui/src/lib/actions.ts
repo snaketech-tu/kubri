@@ -8,12 +8,15 @@ import {
 	type ObjectRef,
 	type Plugin,
 	type PluginRun,
+	type PortForwardInfo,
 	type PortForwardRequest,
 	type ResourceInfo,
 	type ResourceRef
 } from './api';
 import { suggest } from './commands';
 import { errorMessage } from './format';
+import { rememberForward, recallForward } from './forward-memory';
+import { forwardHost, forwardUrl, inferScheme, isWeb } from './forward-url';
 import { plural, t } from './i18n';
 import { expandVariables, focusVariables } from './k9s';
 import { AUTO_PORT_FORWARDS_KEY, annotatedForwards, suggestedLocalPort } from './pods';
@@ -216,9 +219,14 @@ export async function saveFile(name: string, text: string) {
 }
 
 /** Starts a port-forward, and with `keep` also keeps it as a favorite of its context, named `name`. */
-export async function startPortForward(request: PortForwardRequest, keep = false, name = '') {
+/**
+ * Starts a port-forward, and remembers its local port for the next forward to the same port.
+ * `scheme` is what the port speaks, when the caller knows its name or appProtocol.
+ */
+export async function startPortForward(request: PortForwardRequest, keep = false, name = '', scheme?: string) {
 	try {
 		const f = await backend.call('startPortForward', request);
+		rememberForward(f.context, f.target, { remote: f.remotePort, local: f.localPort }, scheme);
 		app.toast(t('Forwarding {local} to {pod}', { local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
 		await app.refreshForwards();
 		if (keep && !app.favorites.of(f)) await app.favorites.toggle(f, name);
@@ -255,6 +263,41 @@ export async function stopPortForward(id: number) {
 	const ok = await runAction(t('Stopped the port-forward'), () => backend.call('stopPortForward', { id }));
 	void app.refreshForwards();
 	return ok;
+}
+
+/**
+ * How to reach a running forward: the scheme a favorite was given, else the one remembered from
+ * its port's name, else told from its port numbers; and the favorite's path.
+ */
+export function forwardLink(f: PortForwardInfo): { url: string; web: boolean } {
+	const favorite = app.favorites.of(f);
+	const remembered = recallForward(f.context, f.target, f.remotePort)?.scheme;
+	const scheme = favorite?.scheme || (remembered ?? (inferScheme({ port: f.remotePort }) || inferScheme({ port: f.podPort })));
+	const host = forwardHost(f.address, backend.desktop, location.hostname);
+	return { url: forwardUrl(host, f.localPort, scheme, favorite?.path), web: isWeb(scheme) };
+}
+
+/** Opens a forward in the browser when it speaks HTTP; otherwise copies its address. */
+export function openForward(f: PortForwardInfo) {
+	const { url, web } = forwardLink(f);
+	if (web) backend.openUrl(url).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
+	else void copyLines([url]);
+}
+
+/**
+ * Starts a forward to one port of an object at once, on the local port used for it last time,
+ * or the same number, when no other forward listens there; else on any free port.
+ */
+export function forwardPort(target: ObjectRef, port: number, scheme: string) {
+	const wanted = recallForward(app.cluster?.context, target, port)?.localPort ?? suggestedLocalPort(port);
+	const free = wanted && !app.forwards.some((f) => f.localPort === wanted) ? wanted : null;
+	const address = app.k9s?.portForwardAddress ?? null;
+	return startPortForward({ target, remotePort: port, localPort: free, address }, false, '', scheme);
+}
+
+/** Copies a forward's URL, or its address when it does not speak HTTP. */
+export function copyForward(f: PortForwardInfo) {
+	void copyLines([forwardLink(f).url]);
 }
 
 function contextInfo() {

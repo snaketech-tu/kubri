@@ -3,8 +3,12 @@
 	import { targetName } from '../action-dialog';
 	import { t } from '../i18n';
 	import { app } from '../state.svelte';
+	import { recallForward } from '../forward-memory';
+	import { SCHEMES } from '../forward-url';
 	import { suggestedLocalPort, type ForwardablePort } from '../pods';
+	import { plainOptions } from '../select';
 	import Phrase from './Phrase.svelte';
+	import Select from './Select.svelte';
 
 	let {
 		resource,
@@ -15,6 +19,8 @@
 		address = $bindable(),
 		keep = $bindable(),
 		name = $bindable(),
+		scheme = $bindable(''),
+		path = $bindable(''),
 		firstField = $bindable(),
 		intro = true,
 		favorite = false,
@@ -31,6 +37,10 @@
 		keep: boolean;
 		/** The favorite's name; empty shows its target. */
 		name: string;
+		/** How a favorite being changed is opened; empty tells it from the port. */
+		scheme?: string;
+		/** The path a favorite being changed opens. */
+		path?: string;
 		firstField?: HTMLInputElement | HTMLTextAreaElement;
 		/** Says what the forward goes to; off where the dialog chose it above. */
 		intro?: boolean;
@@ -43,11 +53,18 @@
 	/** A running forward that listens on the local port already; starting would fail. */
 	const taken = $derived(localPort ? app.forwards.find((f) => f.localPort === localPort && f.id !== ownForward) : undefined);
 
+	/** The local port for a port of the target: the one used for it last time, else the same number. */
+	function suggest(port: number) {
+		return recallForward(app.cluster?.context, target, port)?.localPort ?? suggestedLocalPort(port);
+	}
+
 	/** Takes a declared port; a local port typed in already stays. */
 	function pick(port: number) {
-		if (remotePort === null || localPort === suggestedLocalPort(remotePort)) localPort = suggestedLocalPort(port);
+		if (remotePort === null || localPort === suggest(remotePort)) localPort = suggest(port);
 		remotePort = port;
 	}
+
+	const schemes = [{ value: '', label: t('Tell from the port') }, ...plainOptions(SCHEMES)];
 </script>
 
 {#if intro}<p><Phrase text={t('Forward a local port to {name}.')} strong={{ name: targetName(target) }} /></p>{/if}
@@ -104,6 +121,18 @@
 		<input bind:value={name} placeholder={target.name} maxlength="60" />
 	</label>
 {/if}
+{#if favorite}
+	<div class="grid open-as">
+		<div class="field">
+			{t('Open as')}
+			<Select bind:value={scheme} options={schemes} mono aria-label={t('Open as')} />
+		</div>
+		<label class="field" title={t('Opened after the address, such as /admin')}>
+			{t('Path (optional)')}
+			<input bind:value={path} placeholder="/" maxlength="200" />
+		</label>
+	</div>
+{/if}
 {#if !backend.desktop}
 	<p class="muted">{t('The port opens on the computer kubri-server runs on.')}</p>
 {/if}
@@ -140,6 +169,9 @@
 	}
 	.grid input {
 		width: 100%;
+	}
+	.open-as {
+		grid-template-columns: 1fr 1.3fr;
 	}
 	.ports {
 		display: flex;

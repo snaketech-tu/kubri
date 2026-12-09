@@ -96,7 +96,7 @@ describe('port-forwards', () => {
 			metadata: { name: 'web' },
 			spec: { ports: [{ name: 'web', port: 80, targetPort: 'http' }, { port: 53, protocol: 'UDP' }] }
 		};
-		expect(forwardablePorts(service)).toEqual([{ port: 80, name: 'web', detail: 'targets http' }]);
+		expect(forwardablePorts(service)).toEqual([{ port: 80, name: 'web', appProtocol: null, detail: 'targets http' }]);
 	});
 
 	it('suggests unprivileged local ports', () => {
