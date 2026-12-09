@@ -3,11 +3,11 @@
 	import { forControl } from '../keys';
 	import { follow } from '../roving';
 	import { tick } from 'svelte';
-	import { saveFile, stopPortForward } from '../actions';
+	import { reconnectPortForward, saveFile, stopPortForward, stopPortForwards } from '../actions';
 	import { backend, type FavoriteForward, type PortForwardInfo } from '../api';
 	import { age, errorMessage } from '../format';
 	import { exportFavorites as favoritesFile } from '../forward-import';
-	import { lastEnd } from '../forwards';
+	import { lastEnd, movedFrom, toPod, trafficShort, trafficText } from '../forwards';
 	import { app, byNamespace, favoriteKey } from '../state.svelte';
 	import PageHeader from './PageHeader.svelte';
 	import Phrase from './Phrase.svelte';
@@ -57,6 +57,29 @@
 
 	function open(f: PortForwardInfo) {
 		backend.openUrl(url(f)).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
+	}
+
+	/** The forwards whose whole error is shown. */
+	let expanded = $state<number[]>([]);
+
+	function toggleError(id: number) {
+		expanded = expanded.includes(id) ? expanded.filter((i) => i !== id) : [...expanded, id];
+	}
+
+	/** Shows the Service, workload or pod a forward goes to. */
+	function openTarget(f: PortForwardInfo) {
+		void app.openObject({ ...f.target, context: f.context });
+	}
+
+	/** Shows the logs of the pod a forward uses. */
+	function openLogs(f: PortForwardInfo) {
+		// While it waits, its pod is the one it had, which is gone.
+		if (!f.pod || f.waiting) return;
+		void app.openObject({ context: f.context, resource: { group: '', version: 'v1', plural: 'pods' }, namespace: f.namespace, name: f.pod }, 'pods', 'logs');
+	}
+
+	function reconnect(f: PortForwardInfo) {
+		if (!toPod(f)) void reconnectPortForward(f.id);
 	}
 
 	function move(delta: number) {
@@ -142,6 +165,12 @@
 				case 's':
 					if (current) void app.favorites.toggle(current);
 					return true;
+				case 'r':
+					if (current) reconnect(current);
+					return true;
+				case 'l':
+					if (current) openLogs(current);
+					return true;
 				case 'F':
 					choose();
 					return true;
@@ -165,6 +194,7 @@
 			{#if canStart && app.favorites.here.length}<button class="btn" onclick={exportFavorites} title={t('Save the favorites of this context as a file to share')}>{t('Export favorites')}</button>{/if}
 			{#if canStart}<button class="btn" onclick={addFavorites} title={t('From kubectl commands, a file or every Service of a namespace')}>{t('Add favorites…')}</button>{/if}
 			{#if canStart && forwards.length}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
+			{#if forwards.length > 1}<button class="btn danger" onclick={() => stopPortForwards(forwards.map((f) => f.id))} title={t('Stop every running port-forward, of every context')}>{t('Stop all')}</button>{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -179,6 +209,7 @@
 							<th>{t('Pod')}</th>
 							<th>{t('Context')}</th>
 							<th class="numeric">{t('Conns')}</th>
+							<th>{t('Traffic')}</th>
 							<th>{t('Age')}</th>
 							<th></th>
 						</tr>
@@ -194,15 +225,25 @@
 								</td>
 								<td class="mono">
 									{#if kept?.name}<div class="kept-name">{kept.name}</div>{/if}
-									{f.target.resource.plural}/{f.target.name}{f.target.namespace ? ` · ${f.target.namespace}` : ''}
+									<button class="goto" onclick={() => openTarget(f)} title={t('Show its details')}>{f.target.resource.plural}/{f.target.name}</button>{f.target.namespace ? ` · ${f.target.namespace}` : ''}
 								</td>
 								<td class="mono">
-									{f.pod}:{f.podPort}
-									{#if f.error}<div class="error" title={f.error}>{f.error}</div>
+									{#if f.waiting}
+										<span class="waiting">{t('Waiting for a ready pod')}</span>
+									{:else}
+										<span class="ready" class:off={!f.podReady} aria-hidden="true"></span>
+										<button class="goto" onclick={() => openLogs(f)} title={t('Logs of this pod (l)')}>{f.pod}</button>:{f.podPort}
+										{#if !f.podReady}<span class="not-ready">{t('not ready')}</span>{/if}
+									{/if}
+									{#if movedFrom(f, now)}<div class="ended">{movedFrom(f, now)}</div>{/if}
+									{#if f.error}
+										{@const open = expanded.includes(f.id)}
+										<button class="error" class:open aria-expanded={open} onclick={() => toggleError(f.id)} title={open ? t('Show less') : t('Show the whole error')}>{f.error}</button>
 									{:else if lastEnd(f, now)}<div class="ended">{lastEnd(f, now)}</div>{/if}
 								</td>
 								<td class="muted">{f.context}</td>
-								<td class="numeric">{f.connections}</td>
+								<td class="numeric" title={t('Open now / since the start')}>{f.connections} <span class="muted">/ {f.totalConnections}</span></td>
+								<td class="muted traffic" title={trafficText(f)}>{trafficShort(f)}</td>
 								<td class="muted">{age(f.started, now)}</td>
 								<td>
 									<div class="buttons">
@@ -215,6 +256,7 @@
 										>
 											{favorite ? '★' : '☆'} {t('Favorite')}
 										</button>
+										{#if !toPod(f)}<button class="btn small" onclick={() => reconnect(f)} title={t('Move to the newest ready pod now (r)')}>{t('Reconnect')}</button>{/if}
 										<button class="btn small" onclick={() => (app.dialog = { kind: 'benchmark', forward: f })} title={t('HTTP benchmark (b)')}>{t('Benchmark')}</button>
 										<button class="btn small danger" onclick={() => stopPortForward(f.id)} title={t('Stop (Ctrl+D)')}>{t('Stop')}</button>
 									</div>
@@ -524,11 +566,63 @@
 		font-size: 11.5px;
 	}
 	.error {
+		display: block;
 		max-width: 360px;
+		padding: 0;
+		border: none;
+		background: none;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: left;
 		color: var(--bad);
+		font: inherit;
 		font-size: 11.5px;
+		cursor: pointer;
+	}
+	.error.open {
+		max-width: 480px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.goto {
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.goto:hover,
+	.goto:focus-visible {
+		color: var(--accent-strong);
+		text-decoration: underline;
+	}
+	.ready {
+		display: inline-block;
+		width: 7px;
+		height: 7px;
+		margin-right: 6px;
+		border-radius: 50%;
+		background: var(--ok);
+		vertical-align: middle;
+	}
+	.ready.off {
+		background: var(--warn);
+	}
+	.not-ready,
+	.waiting {
+		color: var(--warn);
+		font-family: var(--sans);
+		font-size: 12px;
+	}
+	.not-ready {
+		margin-left: 6px;
+	}
+	.traffic {
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
 	}
 	.numeric {
 		text-align: right;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FavoriteForward } from '../api';
-import { byNamespace, editProblem, mergeEdit, same, favoriteKey, favoriteLabel, favoriteRoute } from './favorites.svelte';
+import { byNamespace, editProblem, fewFailures, mergeEdit, same, favoriteKey, favoriteLabel, favoriteRoute } from './favorites.svelte';
 
 const favorite = (name = '', localPort = 8080): FavoriteForward => ({
 	target: { resource: { group: '', version: 'v1', plural: 'services' }, namespace: 'shop', name: 'web' },
@@ -12,6 +12,10 @@ const favorite = (name = '', localPort = 8080): FavoriteForward => ({
 });
 
 describe('favorite port-forwards', () => {
+	it('say what failed for the first few, and count the rest', () => {
+		expect(fewFailures(['a', 'b'])).toEqual(['a', 'b']);
+		expect(fewFailures(['a', 'b', 'c', 'd', 'e'])).toEqual(['a', 'b', 'c', '2 more did not work']);
+	});
 	it('show their name, or what they forward without one', () => {
 		expect(favoriteLabel(favorite())).toBe('services/web:80 on port 8080');
 		expect(favoriteLabel(favorite('  '))).toBe('services/web:80 on port 8080');

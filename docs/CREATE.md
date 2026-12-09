@@ -79,7 +79,9 @@ An empty list of a kind you may create offers **Create** right there, and an emp
 ## Port-forwards that stay
 
 - **Start a port-forward…** on the port-forwards page (<kbd>Shift</kbd>+<kbd>F</kbd> there) asks for the namespace, then a deployment, StatefulSet, DaemonSet, service or pod in it, and the ports. The local port comes first and takes the focus once the target is chosen. The list of a kind does the same with <kbd>Shift</kbd>+<kbd>F</kbd> on the selected row.
-- A forward to a Service or workload moves to another ready pod when its pod goes away, as after a restart or rollout. A forward straight to a pod keeps using that pod's name.
+- A forward to a Service or workload uses its newest ready pod. Kubri watches the pods, and the forward moves to another as soon as its pod goes away, starts shutting down or is no longer ready, as in a restart or rollout. The row says when it moved, and from which pod. A forward straight to a pod keeps using that pod's name.
+- A forward to a Service or workload with no ready pod, such as one scaled to zero, still starts: its local port is open, the row says it is waiting for a ready pod, and connections wait up to 30 seconds for one.
+- **Reconnect** (<kbd>r</kbd>) moves a forward to a Service or workload to the newest ready pod now. Click the target to see its details, or the pod (<kbd>l</kbd>) to see its logs. **Stop all** stops every running forward, of every context.
 - **Favorite** (<kbd>s</kbd> on the port-forwards page, or **Keep as a favorite** when you start one) keeps a forward in its context's settings, on the same local port.
 - The favorites of the connected context are listed under **Port-forwards** in the sidebar. Click one to start it, and click it again to stop it. A filled dot means it is running.
 - A favorite can have a name, such as "Shop database", which the sidebar and the port-forwards page show instead of the target. Type it when you keep the forward, or use **Rename** on the port-forwards page later. An empty name shows the target again.
@@ -89,7 +91,8 @@ An empty list of a kind you may create offers **Create** right there, and an emp
 - A client that stops sending after its request, as some HTTP and database clients do, still gets the whole answer. The cluster's port-forward cannot tell the pod that the client is done, so Kubri keeps the connection until the pod closes it, or until the pod has sent nothing for 15 seconds.
 - A client that connects and leaves without sending anything, such as a check whether the port is open, frees the pod's connection after a second. When the pod resets a connection whose client has already left, as MariaDB does with one that never signed in, that is not shown as an error.
 - With the address `localhost`, a forward listens on both 127.0.0.1 and ::1, like kubectl, so clients reach it whichever one they try.
-- Each row says how its last connection ended: closed by the pod, closed by the client, or the error, in red.
+- Each row shows its pod, with a dot that says whether the pod is ready, the connections open now and since the start, and the bytes sent to the pod and received from it. It says how its last connection ended: closed by the pod, closed by the client, or the error, in red. Click a long error to read all of it.
+- Favorites that start on connect start a few at a time. When several cannot start, the first three say why and the rest are counted.
 
 ### Many favorites at once
 

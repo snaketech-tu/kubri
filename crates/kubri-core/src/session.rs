@@ -169,21 +169,21 @@ impl Session {
         Ok(Api::namespaced(self.client.clone(), namespace))
     }
 
-    /// The pods behind `target`: the pod itself, or the pods a workload or Service selects.
-    /// The pod a forward to `target` reaches, and the port on it: the pod itself, or for a
-    /// Service or workload a ready pod, with a Service port mapped to the pod port it targets.
+    /// The pod a forward to `target` reaches now, and the port on it: the pod itself, or for a
+    /// Service or workload the newest ready pod, with a Service port mapped to the pod port it
+    /// targets. `None` while a Service or workload has no ready pod.
     pub(crate) async fn forward_destination(
         &self,
         target: &ObjectRef,
         remote_port: u16,
-    ) -> Result<(Pod, u16)> {
+    ) -> Result<Option<(Pod, u16)>> {
         let api = self.pod_api(target.namespace.as_deref())?;
         if self.is_core(&target.resource, "Pod")? {
-            return Ok((api.get(&target.name).await?, remote_port));
+            return Ok(Some((api.get(&target.name).await?, remote_port)));
         }
-        let pods = self.pods_of(target).await?;
-        let pod = portforward::pick_pod(pods)
-            .ok_or_else(|| Error::Unsupported(format!("{} has no ready pod", target.name)))?;
+        let Some(pod) = portforward::pick_pod(self.pods_of(target).await?) else {
+            return Ok(None);
+        };
         let port = if self.is_core(&target.resource, "Service")? {
             let services: Api<Service> =
                 Api::namespaced(self.client.clone(), api.namespace().unwrap_or_default());
@@ -192,9 +192,10 @@ impl Session {
         } else {
             remote_port
         };
-        Ok((pod, port))
+        Ok(Some((pod, port)))
     }
 
+    /// The pods behind `target`: the pod itself, or the pods a workload or Service selects.
     pub(crate) async fn pods_of(&self, target: &ObjectRef) -> Result<Vec<Pod>> {
         Ok(self.pods_and_selector(target).await?.0)
     }
@@ -202,7 +203,6 @@ impl Session {
     /// The pods behind `target`, and for a workload or Service the label selector that picks
     /// them.
     pub(crate) async fn pods_and_selector(&self, target: &ObjectRef) -> Result<(Vec<Pod>, Option<String>)> {
-        let info = self.info_for(&target.resource)?;
         if self.is_core(&target.resource, "Pod")? {
             let pod = self
                 .pod_api(target.namespace.as_deref())?
@@ -210,6 +210,16 @@ impl Session {
                 .await?;
             return Ok((vec![pod], None));
         }
+        let selector = self.pod_selector(target).await?;
+        let pods = self.pod_api(target.namespace.as_deref())?;
+        let mut pods = pods.list(&ListParams::default().labels(&selector)).await?.items;
+        pods.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
+        Ok((pods, Some(selector)))
+    }
+
+    /// The label selector that picks the pods of a workload or Service.
+    pub(crate) async fn pod_selector(&self, target: &ObjectRef) -> Result<String> {
+        let info = self.info_for(&target.resource)?;
         if !info.namespaced {
             return Err(Error::Unsupported(format!(
                 "a {} has no pods of its own",
@@ -220,13 +230,8 @@ impl Session {
             .api(&target.resource, target.namespace.as_deref())?
             .get(&target.name)
             .await?;
-        let selector = selector::pod_selector(&serde_json::to_value(object)?).ok_or_else(|| {
-            Error::Unsupported(format!("{} {} does not select pods", info.kind, target.name))
-        })?;
-        let pods = self.pod_api(target.namespace.as_deref())?;
-        let mut pods = pods.list(&ListParams::default().labels(&selector)).await?.items;
-        pods.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
-        Ok((pods, Some(selector)))
+        selector::pod_selector(&serde_json::to_value(object)?)
+            .ok_or_else(|| Error::Unsupported(format!("{} {} does not select pods", info.kind, target.name)))
     }
 
     /// An API handle for `resource`. `namespace` is ignored for cluster-scoped resources.

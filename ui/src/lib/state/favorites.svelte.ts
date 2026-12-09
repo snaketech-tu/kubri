@@ -4,6 +4,7 @@ import { plural, t } from '../i18n';
 import { coreText } from '../i18n/errors';
 import type { AppState } from '../state.svelte';
 import { fewAtATime } from '../forward-import';
+import { startedText } from '../forwards';
 import { sameResource } from './model';
 
 /** Whether a running forward is a favorite. */
@@ -69,6 +70,11 @@ export function same(a: unknown, b: unknown): boolean {
 	return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 }
 
+/** The messages to show for failures: one each for the first few, and the rest counted. */
+export function fewFailures(messages: string[]): string[] {
+	return messages.length > 3 ? [...messages.slice(0, 3), t('{n} more did not work', { n: messages.length - 3 })] : messages;
+}
+
 /** Favorites by namespace, in the order of their first favorite, for groups in lists. */
 export function byNamespace(favorites: FavoriteForward[]): { namespace: string; favorites: FavoriteForward[] }[] {
 	const groups = new Map<string, FavoriteForward[]>();
@@ -102,9 +108,11 @@ export class FavoriteForwards {
 		const failed = results.filter((r) => r.error);
 		const started = results.length - failed.length;
 		if (started) this.#app.toast(plural(started, 'Started {n} favorite port-forward', 'Started {n} favorite port-forwards'));
-		for (const { favorite, error } of failed) {
-			this.#app.toast(t('{name} did not start: {error}', { name: favoriteLabel(favorite), error: coreText(error ?? '') }), 'bad');
-		}
+		this.#failures(failed.map(({ favorite, error }) => t('{name} did not start: {error}', { name: favoriteLabel(favorite), error: coreText(error ?? '') })));
+	}
+
+	#failures(messages: string[]) {
+		for (const message of fewFailures(messages)) this.#app.toast(message, 'bad');
 	}
 
 	/** The favorite a running forward is, if it is one. */
@@ -143,7 +151,7 @@ export class FavoriteForwards {
 					localPort: favorite.localPort,
 					address: favorite.address || null
 				});
-				app.toast(t('Forwarding {local} to {pod}', { local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
+				app.toast(startedText(f));
 			}
 		} catch (err) {
 			app.toast(running ? errorMessage(err) : t('{name} did not start: {error}', { name: favoriteLabel(favorite), error: errorMessage(err) }), 'bad');
@@ -206,7 +214,8 @@ export class FavoriteForwards {
 				localPort: edited.localPort,
 				address: edited.address || null
 			});
-			app.toast(t('Saved {name}, now forwarding {local} to {pod}', { name: favoriteLabel(edited), local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
+			const values = { name: favoriteLabel(edited), local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` };
+			app.toast(f.waiting ? t('Saved {name}, now forwarding {local} once a pod is ready', values) : t('Saved {name}, now forwarding {local} to {pod}', values));
 		} catch (err) {
 			app.toast(t('Saved {name}, but it did not start again: {error}', { name: favoriteLabel(edited), error: errorMessage(err) }), 'bad');
 		} finally {
@@ -312,8 +321,6 @@ export class FavoriteForwards {
 					: plural(done, 'Stopped {n} favorite port-forward', 'Stopped {n} favorite port-forwards')
 			);
 		}
-		// One message each for the first few; the rest are counted.
-		for (const message of failed.slice(0, 3)) app.toast(message, 'bad');
-		if (failed.length > 3) app.toast(t('{n} more did not work', { n: failed.length - 3 }), 'bad');
+		this.#failures(failed);
 	}
 }

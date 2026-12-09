@@ -1,7 +1,43 @@
 import type { ObjectRef, PortForwardInfo, ResourceInfo, SearchHit } from './api';
 import type { SelectOption } from './select';
-import { relative } from './format';
-import { t } from './i18n';
+import { bytes, relative } from './format';
+import { plural, t } from './i18n';
+
+/** Whether a forward goes to a pod itself, which it cannot leave for another. */
+export function toPod(forward: Pick<PortForwardInfo, 'target'>): boolean {
+	return !forward.target.resource.group && forward.target.resource.plural === 'pods';
+}
+
+/** What to say when a forward started: the pod it goes to, or that it waits for one. */
+export function startedText(forward: Pick<PortForwardInfo, 'address' | 'localPort' | 'pod' | 'podPort' | 'waiting'>): string {
+	const local = `${forward.address}:${forward.localPort}`;
+	return forward.waiting ? t('Forwarding {local} once a pod is ready', { local }) : t('Forwarding {local} to {pod}', { local, pod: `${forward.pod}:${forward.podPort}` });
+}
+
+/** What to say after picking a forward's pod again. */
+export function reconnectedText(forward: Pick<PortForwardInfo, 'pod' | 'podReady' | 'waiting'>): string {
+	if (forward.waiting) return t('No pod is ready yet. The forward waits for one.');
+	return forward.podReady ? t('Now forwarding to {pod}', { pod: forward.pod }) : t('No pod is ready. The forward stays on {pod}.', { pod: forward.pod });
+}
+
+/** Where the forward came from when it last moved to another pod, for its row; null when it never moved. */
+export function movedFrom(forward: Pick<PortForwardInfo, 'moved'>, now: number): string | null {
+	const moved = forward.moved;
+	return moved ? t('Moved here from {pod}, {when}', { pod: moved.from, when: relative(moved.at, now) }) : null;
+}
+
+/** Bytes sent to the pod and received from it, in short for the row. */
+export function trafficShort(forward: Pick<PortForwardInfo, 'bytesSent' | 'bytesReceived'>): string {
+	return `↑ ${bytes(forward.bytesSent)} ↓ ${bytes(forward.bytesReceived)}`;
+}
+
+/** The same in words, with the connections since the start. */
+export function trafficText(forward: Pick<PortForwardInfo, 'totalConnections' | 'bytesSent' | 'bytesReceived'>): string {
+	return plural(forward.totalConnections, '{n} connection since the start: {sent} sent to the pod, {received} received', '{n} connections since the start: {sent} sent to the pod, {received} received', {
+		sent: bytes(forward.bytesSent),
+		received: bytes(forward.bytesReceived)
+	});
+}
 
 /** How the last connection through a forward ended, for its row; null before the first one ends. */
 export function lastEnd(forward: Pick<PortForwardInfo, 'lastEnd'>, now: number): string | null {
