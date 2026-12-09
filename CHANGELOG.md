@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.14.1 — 2026-12-09
+
+- **Easier on a phone.** Buttons and text are bigger on touch screens, the menu opens as a panel with its sections and the light/dark switch, controls a paired phone cannot use are hidden, the keyboard and zoom stay out of the way, and a row of extra keys sits below a shell.
+- **Lists show more rows.** The header and the list's title take less room, and rows show at once instead of waiting for CPU and memory, which fill in when they come.
+- **Numbers line up on the right**, so CPU, memory, restarts and counts are easy to compare.
+- **Mark every row at once** with the box in the list's header.
+- **Long logs stay fast.** Only the lines in view are drawn. Whether a log is live, has ended or shows history is a small badge in its toolbar, and Mark, Copy, Explain and Clear are buttons there.
+- **The inspector's actions are at its top**, under its tabs. The path above a list no longer repeats the context and namespace from the header.
+- **The read-only switch says what is safe.** It is calm when read-only is on, orange when changes are allowed and red on production.
+- **Messages can be closed**, wait while you point at them, and show at the bottom center, above any open dialog.
+- **Better with the keyboard and screen readers.** The command palette, help, tour and plugin terminal keep focus inside, every link in help can be reached with Tab, and the context switcher moves with the arrow keys.
+- **The "Your keys" tip can be hidden.**
+
 ## 1.14.0 — 2026-12-08
 
 - **Use Kubri from your phone (preview).** **Remote access…** in the desktop app (in Settings, the command palette and the status bar) makes the Kubri on your computer reachable from your phone through Tailscale, only for your own devices. Scan the QR code, compare the six digits and approve the phone with what it may do: only look, or also change, with or without production. The phone signs in with a passkey (Face ID, a fingerprint or its PIN) and confirms every change, every shell and showing the values of Secrets with it again. It never sees the values of Secrets until you show them, and it never uses your computer itself: no local terminal, port-forwards, plugins or settings. Approvals last 30 days, sessions end after 30 minutes without use, and the Activity panel shows what each device did. See [Remote access](docs/REMOTE.md).

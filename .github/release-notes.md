@@ -1,11 +1,13 @@
 ## What's new
 
-**Use Kubri from your phone (preview).** **Remote access…** in the desktop app makes the Kubri on your computer reachable from your phone through Tailscale, only for your own devices. You approve each phone at the computer with what it may do, it signs in with a passkey, and it confirms every change, every shell and showing the values of Secrets with the passkey again. It never uses your computer itself. See [Remote access](https://github.com/snaketech-tu/kubri/blob/main/docs/REMOTE.md).
+This update makes Kubri easier to use on a phone and quicker to read on any screen.
 
-- **Remote access over the internet** through Tailscale Funnel, for a phone without Tailscale, is experimental and stays off until you turn it on under **Settings → Experimental**.
-- Kubri fits on a phone and opens like an app from the home screen.
-- The update dialog shows what changed in every version since the one you run.
-- Updated dependencies, among them rustls and Tauri 2.13.
+- Bigger buttons and text on touch screens, and a menu panel with the light/dark switch on phones.
+- Lists show more rows and draw them at once; numbers line up on the right, and one box marks every row.
+- Long logs stay fast, with their state and tools in one toolbar.
+- The read-only switch is calm when read-only is on, orange when changes are allowed and red on production.
+- Messages can be closed and no longer cover buttons.
+- Better keyboard and screen-reader support in the command palette, help and the context switcher.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 
