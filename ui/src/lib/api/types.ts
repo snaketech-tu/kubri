@@ -62,6 +62,7 @@ import type { FavoriteStart } from './generated/FavoriteStart';
 import type { FieldTest } from './generated/FieldTest';
 import type { Finding } from './generated/Finding';
 import type { FleetCluster } from './generated/FleetCluster';
+import type { FleetProblem } from './generated/FleetProblem';
 import type { GitOpsAction } from './generated/GitOpsAction';
 import type { Grant } from './generated/Grant';
 import type { Graph } from './generated/Graph';
@@ -225,6 +226,7 @@ export type {
 	FieldTest,
 	Finding,
 	FleetCluster,
+	FleetProblem,
 	GitOpsAction,
 	Grant,
 	Graph,

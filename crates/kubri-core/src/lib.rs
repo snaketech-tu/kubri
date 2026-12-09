@@ -104,7 +104,7 @@ pub use error::{Error, Result};
 pub use explain::{ExplainAnswer, ExplainPrompt, ExplainSettings, ExplainSubject, Provider};
 pub use explain_cli::{ExplainCli, ExplainClis};
 pub use fixes::{MemoryFix, NearMiss, NodeFit, PodMatch, ServiceCheck};
-pub use fleet::FleetCluster;
+pub use fleet::{FleetCluster, FleetProblem};
 pub use gitops::{GitOpsAction, Manager};
 pub use grafana::{DashboardLink, Dashboards};
 pub use guard::{Guard, UNLOCK_FOR};

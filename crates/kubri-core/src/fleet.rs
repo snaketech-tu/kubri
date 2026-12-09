@@ -1,15 +1,18 @@
 //! The fleet home page: every context at once, how to reach it and how healthy it is.
 
 use crate::Locked;
+use std::fmt::Debug;
 use std::time::{Duration, Instant};
 
+use k8s_openapi::NamespaceResourceScope;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::core::v1::{Node, Pod};
 use kube::{Api, Client};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::health;
-use crate::pulse::{KindPulse, allocatable, list, reserved, summarize};
+use crate::pulse::{KindPulse, allocatable, reserved, summarize};
 use crate::{Error, Kubri, Result, client_config};
 
 /// How long one context may take before the page calls it unreachable.
@@ -26,6 +29,53 @@ pub(crate) struct Kept {
     client: Client,
 }
 
+/// Why the page could not check a context, so it can say what helps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FleetProblem {
+    /// The cluster turned the credentials down, or getting them failed, as with an expired
+    /// token or a sign-in command that did not work: signing in again helps.
+    SignIn,
+    /// The API server did not answer in time, as when a VPN is off.
+    TimedOut,
+    /// The API server could not be reached.
+    Unreachable,
+    /// The kubeconfig's settings for the context cannot be used.
+    Kubeconfig,
+}
+
+/// What kind of problem `err` is.
+fn problem_of(err: &Error) -> FleetProblem {
+    match err {
+        Error::Timeout => FleetProblem::TimedOut,
+        Error::InvalidKubeconfig(_) | Error::Kubeconfig(_) | Error::NoKubeconfig(_) => {
+            FleetProblem::Kubeconfig
+        }
+        Error::Kube(err) if signing_in_failed(err) => FleetProblem::SignIn,
+        _ => FleetProblem::Unreachable,
+    }
+}
+
+/// A 401, or credentials that could not be had: those of an exec plugin fail on the way to the
+/// cluster, wrapped in the client's other layers.
+fn signing_in_failed(err: &kube::Error) -> bool {
+    match err {
+        kube::Error::Api(status) => status.code == 401,
+        kube::Error::Auth(_) => true,
+        other => {
+            let mut source = std::error::Error::source(other);
+            while let Some(cause) = source {
+                if cause.downcast_ref::<kube::client::AuthError>().is_some() {
+                    return true;
+                }
+                source = cause.source();
+            }
+            false
+        }
+    }
+}
+
 /// One context on the fleet page.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +87,10 @@ pub struct FleetCluster {
     pub version: Option<String>,
     /// Why it could not be reached.
     pub error: Option<String>,
+    /// What kind of problem `error` is, when the API server did not answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub problem: Option<FleetProblem>,
     /// How long the API server took to say its version.
     pub millis: u64,
     /// Nodes, pods, Deployments, StatefulSets and DaemonSets, healthy or not.
@@ -45,21 +99,73 @@ pub struct FleetCluster {
     pub cpu: Option<(f64, f64)>,
     /// Memory reserved by pods a node has taken, and allocatable, in bytes.
     pub memory: Option<(f64, f64)>,
+    /// The namespaces pods and workloads were counted in, from the context's settings; empty
+    /// for the whole cluster.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub namespaces: Vec<String>,
+    /// Pods could not be listed across the cluster because RBAC does not allow it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub forbidden: bool,
 }
 
-/// Nodes, pods and workloads of the whole cluster.
-async fn gather(client: Client, cluster: &mut FleetCluster) {
-    let (nodes, pods, deployments, stateful_sets, daemon_sets) = futures::join!(
-        list(Api::<Node>::all(client.clone())),
-        list(Api::<Pod>::all(client.clone())),
-        list(Api::<Deployment>::all(client.clone())),
-        list(Api::<StatefulSet>::all(client.clone())),
-        list(Api::<DaemonSet>::all(client.clone())),
+/// A list, and whether RBAC refused it.
+type Listed<K> = (Result<Vec<K>, String>, bool);
+
+async fn fetch<K>(api: Api<K>) -> Listed<K>
+where
+    K: kube::Resource + Clone + DeserializeOwned + Debug,
+{
+    match crate::typed::list(api).await {
+        Ok(items) => (Ok(items), false),
+        Err(err) => {
+            let denied = err.api_status() == Some(403);
+            (Err(err.to_string()), denied)
+        }
+    }
+}
+
+/// The objects of a kind in `namespaces`, or in the whole cluster when there are none. One
+/// namespace that cannot be listed makes the count unknown rather than too low.
+async fn list_in<K>(client: &Client, namespaces: &[String]) -> Listed<K>
+where
+    K: kube::Resource<Scope = NamespaceResourceScope, DynamicType = ()> + Clone + DeserializeOwned + Debug,
+{
+    if namespaces.is_empty() {
+        return fetch(Api::<K>::all(client.clone())).await;
+    }
+    let lists = futures::future::join_all(
+        namespaces
+            .iter()
+            .map(|ns| fetch(Api::<K>::namespaced(client.clone(), ns))),
+    )
+    .await;
+    let mut items = Vec::new();
+    for (list, denied) in lists {
+        match list {
+            Ok(mut found) => items.append(&mut found),
+            Err(err) => return (Err(err), denied),
+        }
+    }
+    (Ok(items), false)
+}
+
+/// Nodes, and pods and workloads of the whole cluster or of `namespaces`.
+async fn gather(client: Client, namespaces: &[String], cluster: &mut FleetCluster) {
+    let ((nodes, _), (pods, pods_denied), (deployments, _), (stateful_sets, _), (daemon_sets, _)) = futures::join!(
+        fetch(Api::<Node>::all(client.clone())),
+        list_in::<Pod>(&client, namespaces),
+        list_in::<Deployment>(&client, namespaces),
+        list_in::<StatefulSet>(&client, namespaces),
+        list_in::<DaemonSet>(&client, namespaces),
     );
-    if let (Ok(nodes), Ok(pods)) = (&nodes, &pods) {
+    // What pods of a few namespaces reserve says little about how full the nodes are.
+    if let (Ok(nodes), Ok(pods), true) = (&nodes, &pods, namespaces.is_empty()) {
         cluster.cpu = Some((reserved(pods, "cpu") * 1000.0, allocatable(nodes, "cpu") * 1000.0));
         cluster.memory = Some((reserved(pods, "memory"), allocatable(nodes, "memory")));
     }
+    cluster.forbidden = pods_denied && namespaces.is_empty();
     cluster.kinds = vec![
         summarize(nodes, health::node),
         summarize(pods, health::pod),
@@ -67,6 +173,19 @@ async fn gather(client: Client, cluster: &mut FleetCluster) {
         summarize(stateful_sets, health::stateful_set),
         summarize(daemon_sets, health::daemon_set),
     ];
+}
+
+/// The namespaces the context's settings limit Kubri to, without the empty ones.
+fn limited_to(settings: &crate::ContextSettings) -> Vec<String> {
+    let mut names: Vec<String> = settings
+        .namespaces
+        .iter()
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 impl Kubri {
@@ -81,15 +200,19 @@ impl Kubri {
         if !kubeconfig.contexts.iter().any(|c| c.name == context) {
             return Err(Error::UnknownContext(context.to_owned()));
         }
+        let namespaces = limited_to(&self.settings().context(context));
         let mut cluster = FleetCluster {
             context: context.to_owned(),
             server: None,
             version: None,
             error: None,
+            problem: None,
             millis: 0,
             kinds: Vec::new(),
             cpu: None,
             memory: None,
+            namespaces: namespaces.clone(),
+            forbidden: false,
         };
         let reached = tokio::time::timeout(FLEET_TIMEOUT, async {
             let client = self.fleet_client(&kubeconfig, context).await?;
@@ -97,7 +220,7 @@ impl Kubri {
             let started = Instant::now();
             cluster.version = Some(client.client.apiserver_version().await?.git_version);
             cluster.millis = started.elapsed().as_millis() as u64;
-            gather(client.client, &mut cluster).await;
+            gather(client.client, &namespaces, &mut cluster).await;
             Ok::<_, Error>(())
         })
         .await;
@@ -107,12 +230,18 @@ impl Kubri {
         }
         match reached {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => cluster.error = Some(e.to_string()),
+            Ok(Err(e)) => {
+                cluster.problem = Some(problem_of(&e));
+                cluster.error = Some(e.to_string());
+            }
             // Reachable but slow to list: keep what came back, and say what is missing.
             Err(_) if cluster.version.is_some() => {
                 cluster.error = Some("timed out while listing nodes and pods".into());
             }
-            Err(_) => cluster.error = Some(Error::Timeout.to_string()),
+            Err(_) => {
+                cluster.problem = Some(FleetProblem::TimedOut);
+                cluster.error = Some(Error::Timeout.to_string());
+            }
         }
         Ok(cluster)
     }
@@ -138,6 +267,7 @@ impl Kubri {
 mod tests {
     use super::*;
     use crate::testing;
+    use std::sync::{Arc, Mutex};
 
     /// A Kubri whose kubeconfig has the context `far`, at an address nothing answers.
     fn kubri() -> Kubri {
@@ -152,26 +282,31 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         Kubri::from_kubeconfig(kubeconfig)
     }
 
-    fn keep(kubri: &Kubri, status: u16) {
-        let (client, _) = testing::client(move |r| {
-            if status != 200 {
-                return (status, testing::status(status, "Unauthorized"));
-            }
-            let body = match r.uri.as_str() {
-                "/version" => serde_json::json!({
-                    "major": "1", "minor": "36", "gitVersion": "v1.36.0", "gitCommit": "", "gitTreeState": "",
-                    "buildDate": "", "goVersion": "", "compiler": "", "platform": ""
-                }),
-                _ => serde_json::json!({ "apiVersion": "v1", "kind": "List", "metadata": {}, "items": [] }),
-            };
-            (200, body.to_string())
-        });
+    const VERSION: &str = r#"{"major": "1", "minor": "36", "gitVersion": "v1.36.0", "gitCommit": "", "gitTreeState": "",
+        "buildDate": "", "goVersion": "", "compiler": "", "platform": ""}"#;
+    const EMPTY: &str = r#"{"apiVersion": "v1", "kind": "List", "metadata": {}, "items": []}"#;
+
+    /// Keeps a client for `far` that answers with `respond`, and returns what it was asked.
+    fn keep_with<F>(kubri: &Kubri, respond: F) -> Arc<Mutex<Vec<testing::Recorded>>>
+    where
+        F: Fn(&testing::Recorded) -> (u16, String) + Send + Sync + 'static,
+    {
+        let (client, log) = testing::client(respond);
         let kept = Kept {
             made: Instant::now(),
             server: "https://far.example:6443".into(),
             client,
         };
         kubri.fleet.locked().insert("far".into(), kept);
+        log
+    }
+
+    fn keep(kubri: &Kubri, status: u16) {
+        keep_with(kubri, move |r| match (status, r.uri.as_str()) {
+            (200, "/version") => (200, VERSION.into()),
+            (200, _) => (200, EMPTY.into()),
+            _ => (status, testing::status(status, "Unauthorized")),
+        });
     }
 
     #[tokio::test]
@@ -180,6 +315,7 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         keep(&kubri, 200);
         let far = kubri.fleet_cluster("far").await.unwrap();
         assert_eq!(far.error, None);
+        assert_eq!(far.problem, None);
         assert_eq!(far.version.as_deref(), Some("v1.36.0"));
         assert_eq!(far.server.as_deref(), Some("https://far.example:6443"));
         assert!(kubri.fleet.locked().contains_key("far"));
@@ -192,6 +328,88 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         let far = kubri.fleet_cluster("far").await.unwrap();
         assert_eq!(far.version, None);
         assert!(far.error.is_some());
+        assert_eq!(far.problem, Some(FleetProblem::SignIn));
         assert!(!kubri.fleet.locked().contains_key("far"));
+    }
+
+    #[test]
+    fn tells_a_sign_in_from_an_unreachable_cluster() {
+        let api = |code: u16| {
+            Error::Kube(kube::Error::Api(
+                kube::core::Status::failure("no", "").with_code(code).boxed(),
+            ))
+        };
+        let exec = || kube::client::AuthError::ExecPluginFailed;
+        assert_eq!(problem_of(&api(401)), FleetProblem::SignIn);
+        assert_eq!(
+            problem_of(&Error::Kube(kube::Error::Auth(exec()))),
+            FleetProblem::SignIn
+        );
+        // A token from an exec plugin that runs out is fetched again on the way to the cluster.
+        let refresh = kube::Error::Service(Box::new(exec()));
+        assert_eq!(problem_of(&Error::Kube(refresh)), FleetProblem::SignIn);
+        let refused = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "Connection refused");
+        assert_eq!(
+            problem_of(&Error::Kube(kube::Error::Service(Box::new(refused)))),
+            FleetProblem::Unreachable
+        );
+        assert_eq!(problem_of(&api(503)), FleetProblem::Unreachable);
+        assert_eq!(problem_of(&Error::Timeout), FleetProblem::TimedOut);
+        let missing = Error::InvalidKubeconfig("exec: executable aws not found".into());
+        assert_eq!(problem_of(&missing), FleetProblem::Kubeconfig);
+    }
+
+    #[tokio::test]
+    async fn counts_only_the_namespaces_of_the_settings() {
+        let kubri = kubri();
+        let settings = crate::ContextSettings {
+            namespaces: vec!["shop".into(), " web ".into(), String::new()],
+            ..Default::default()
+        };
+        kubri.set_context_settings("far", settings).unwrap();
+        let log = keep_with(&kubri, |r| match r.uri.split('?').next().unwrap_or_default() {
+            "/version" => (200, VERSION.into()),
+            "/api/v1/namespaces/shop/pods" => (200, pods(2)),
+            "/api/v1/namespaces/web/pods" => (200, pods(1)),
+            "/api/v1/nodes" => (200, EMPTY.into()),
+            path if path.contains("/namespaces/") => (200, EMPTY.into()),
+            _ => (403, testing::status(403, "forbidden")),
+        });
+        let far = kubri.fleet_cluster("far").await.unwrap();
+        assert_eq!(far.namespaces, ["shop", "web"]);
+        let pods = far.kinds.iter().find(|k| k.kind == "Pod").unwrap();
+        assert_eq!((pods.total, pods.error.as_deref()), (3, None));
+        assert!(far.kinds.iter().all(|k| k.error.is_none()), "{:?}", far.kinds);
+        // Requests of a few namespaces' pods would make the nodes look empty.
+        assert_eq!(far.cpu, None);
+        assert!(!far.forbidden);
+        let asked = log.locked().iter().map(|r| r.uri.clone()).collect::<Vec<_>>();
+        assert!(
+            !asked.iter().any(|uri| uri.starts_with("/api/v1/pods")),
+            "{asked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn says_when_listing_across_the_cluster_is_forbidden() {
+        let kubri = kubri();
+        keep_with(&kubri, |r| match r.uri.as_str() {
+            "/version" => (200, VERSION.into()),
+            _ => (403, testing::status(403, "pods is forbidden")),
+        });
+        let far = kubri.fleet_cluster("far").await.unwrap();
+        assert!(far.forbidden);
+        assert!(far.namespaces.is_empty());
+        assert_eq!(far.problem, None);
+    }
+
+    /// A pod list of `n` running pods.
+    fn pods(n: usize) -> String {
+        let pod = serde_json::json!({
+            "metadata": { "name": "p", "namespace": "shop" },
+            "status": { "phase": "Running", "conditions": [{ "type": "Ready", "status": "True" }] }
+        });
+        serde_json::json!({ "apiVersion": "v1", "kind": "PodList", "metadata": {}, "items": vec![pod; n] })
+            .to_string()
     }
 }

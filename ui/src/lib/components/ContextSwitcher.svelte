@@ -44,8 +44,10 @@
 			if (!touchScreen()) queueMicrotask(() => input?.focus());
 			// Picks up contexts added to the kubeconfig since Kubri started.
 			void app.reloadContexts(true);
-			// So that a context that is down says so before anyone waits for it.
-			const others = app.contexts.map((c) => c.name).filter((name) => name !== app.cluster?.context);
+			// So that a context that is down says so before anyone waits for it; not those checked only when asked.
+			const others = app.contexts
+				.map((c) => c.name)
+				.filter((name) => name !== app.cluster?.context && !app.prefs.contextSettingsOf(name).manualCheck);
 			if (others.length <= CHECK_AT_MOST) void reach.refresh(others, STALE_MS);
 		});
 	});

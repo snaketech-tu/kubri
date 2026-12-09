@@ -46,6 +46,9 @@ pub struct ContextSettings {
     pub namespaces: Vec<String>,
     /// Namespaces to show by label, like `team=shop`, when `namespaces` is empty.
     pub namespace_selector: String,
+    /// The Clusters page checks this context only when asked, as for a cluster behind a VPN or
+    /// a sign-in that should not start on its own.
+    pub manual_check: bool,
     /// AI agents connected over MCP may change this context, each change confirmed in Kubri.
     /// Production contexts never allow it.
     pub agent_writes: bool,

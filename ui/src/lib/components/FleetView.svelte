@@ -1,17 +1,45 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { t } from '../i18n';
+	import { tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { plural, t } from '../i18n';
 	import { every } from '../poll';
-	import { backend, type FleetCluster, type KindPulse } from '../api';
-	import { connectError, eachLimited, fleetState, serverHost, workloads } from '../fleet';
-	import { cpuText, errorMessage, memoryText, relative } from '../format';
-	import { meterTone } from '../pulse';
+	import { backend, type FleetCluster, type KindPulse, type ResourceRef } from '../api';
+	import { eachLimited, workloads } from '../fleet';
+	import {
+		categoryOf,
+		filterEntries,
+		groupEntries,
+		healthOf,
+		loadFleetPrefs,
+		saveFleetPrefs,
+		shareOf,
+		sortEntries,
+		sourcesOf,
+		summaryOf,
+		tallyOf,
+		type FleetCategory,
+		type FleetEntry,
+		type FleetFilter,
+		type FleetPrefs,
+		type FleetSort
+	} from '../fleet-view';
+	import { errorMessage, relative } from '../format';
+	import { forControl, focusForKeys } from '../keys';
+	import { lightDismiss } from '../dismiss';
+	import { actionFor, type MenuAction } from '../menu';
 	import { reach } from '../reach.svelte';
-	import { app } from '../state.svelte';
+	import { nearestVertically } from '../roving';
+	import { session } from '../session.svelte';
+	import { app, findResource } from '../state.svelte';
 	import AddContextsDialog from './AddContextsDialog.svelte';
+	import ContextSettingsForm from './ContextSettingsForm.svelte';
+	import FleetCard from './FleetCard.svelte';
 	import HealthIcon from './HealthIcon.svelte';
 	import Icon from './Icon.svelte';
+	import LocalClusterDialog from './LocalClusterDialog.svelte';
 	import PageHeader from './PageHeader.svelte';
+	import SearchField from './SearchField.svelte';
+	import Select from './Select.svelte';
 
 	/** Checked again while the page is open. */
 	const REFRESH_MS = 120_000;
@@ -21,44 +49,115 @@
 	let found = $state<Record<string, FleetCluster>>({});
 	/** Why a context could not be asked at all, such as a broken kubeconfig. */
 	let failed = $state<Record<string, string>>({});
+	/** Contexts checked on their own, as with Check now. */
+	const checkingOne = new SvelteSet<string>();
 	let checking = $state(false);
+	/** Counts the rounds, so that Cancel leaves the rest of one unasked. */
+	let round = 0;
+	let progress = $state({ done: 0, total: 0 });
 	let checked = $state(0);
 	let now = $state(Date.now());
 	let adding = $state(false);
-	/** The added context whose Remove was pressed once, asking to press again. */
-	let removing = $state<string | null>(null);
+	let localCluster = $state(false);
+	let localAllowed = $state(false);
+	/** The context whose settings are open. */
+	let editing = $state<string | null>(null);
+	/** The kubeconfig file of each context, and how many files Kubri reads. */
+	let sources = $state<Record<string, string>>({});
+	let files = $state(0);
+	let query = $state('');
+	let filter = $state<FleetFilter>('all');
+	let prefs = $state<FleetPrefs>(loadFleetPrefs());
+	let search = $state<HTMLInputElement>();
+	let page = $state<HTMLElement>();
 
 	const contexts = $derived(app.contexts.map((c) => c.name));
 	/** The same contexts again, such as after the kubeconfig is read anew, start no new round. */
 	const contextList = $derived(contexts.join('\n'));
-	const states = $derived(Object.fromEntries(contexts.map((name) => [name, fleetState(found[name] ?? null)])));
-	const tally = $derived.by(() => {
-		const all = Object.values(states);
-		return {
-			ok: all.filter((s) => s.health === 'ok').length,
-			warning: all.filter((s) => s.health === 'warning').length,
-			failed: all.filter((s) => s.health === 'failed' && !s.unreachable).length,
-			unreachable: all.filter((s) => s.unreachable).length
-		};
-	});
+	const entries = $derived<FleetEntry[]>(
+		contexts.map((name) => {
+			const settings = app.prefs.contextSettingsOf(name);
+			return {
+				name,
+				title: app.prefs.contextName(name),
+				label: settings.production ? settings.label || t('Production') : settings.label,
+				production: settings.production,
+				cluster: found[name] ?? null,
+				failed: failed[name] ?? null,
+				manual: settings.manualCheck
+			};
+		})
+	);
+	const shown = $derived(sortEntries(filterEntries(entries, filter, query), prefs.sort));
+	const groups = $derived(prefs.group ? groupEntries(shown) : [{ label: '', entries: shown }]);
+	const tally = $derived(tallyOf(entries));
 
+	const SORTS: { value: FleetSort; label: string }[] = [
+		{ value: 'name', label: t('Name') },
+		{ value: 'problems', label: t('Problems first') },
+		{ value: 'production', label: t('Production first') },
+		{ value: 'cpu', label: t('CPU reserved') },
+		{ value: 'memory', label: t('Memory reserved') }
+	];
+	/** The pills, in the order they show. */
+	const PILLS: { key: Exclude<FleetFilter, 'all'>; text: (n: number) => string }[] = [
+		{ key: 'ok', text: (n) => t('{ok} healthy', { ok: n }) },
+		{ key: 'warning', text: (n) => t('{warning} need a look', { warning: n }) },
+		{ key: 'failed', text: (n) => t('{failed} with failing workloads', { failed: n }) },
+		{ key: 'unreachable', text: (n) => t('{unreachable} unreachable', { unreachable: n }) },
+		{ key: 'signIn', text: (n) => plural(n, '{n} needs a sign-in', '{n} need a sign-in') },
+		{ key: 'notChecked', text: (n) => t('{n} not checked', { n }) }
+	];
+
+	function setPrefs(change: Partial<FleetPrefs>) {
+		prefs = { ...prefs, ...change };
+		saveFleetPrefs(prefs);
+	}
+
+	/** Asks the cluster of `name` how it is, and tells the context switcher too. */
+	async function ask(name: string) {
+		try {
+			found[name] = await backend.call('fleetCluster', { context: name });
+			failed = without(failed, name);
+			reach.record(name, found[name]);
+		} catch (err) {
+			failed[name] = errorMessage(err);
+			reach.failed(name, failed[name]);
+		}
+	}
+
+	/** Checks every context but those checked only when asked, a few at once. */
 	async function check() {
 		if (checking) return;
+		const mine = ++round;
+		const names = contexts.filter((name) => !app.prefs.contextSettingsOf(name).manualCheck);
 		checking = true;
+		progress = { done: 0, total: names.length };
 		try {
-			await eachLimited([...contexts], AT_ONCE, async (name) => {
-				try {
-					found[name] = await backend.call('fleetCluster', { context: name });
-					delete failed[name];
-					reach.record(name, found[name]);
-				} catch (err) {
-					failed[name] = errorMessage(err);
-					reach.failed(name, failed[name]);
-				}
+			await eachLimited(names, AT_ONCE, async (name) => {
+				if (mine !== round) return;
+				await ask(name);
+				if (mine === round) progress.done++;
 			});
-			checked = now = Date.now();
+			if (mine === round) checked = now = Date.now();
 		} finally {
-			checking = false;
+			if (mine === round) checking = false;
+		}
+	}
+
+	/** Stops a round: the clusters being asked answer, the others are not asked. */
+	function cancel() {
+		round++;
+		checking = false;
+	}
+
+	async function checkOne(name: string) {
+		if (checkingOne.has(name)) return;
+		checkingOne.add(name);
+		try {
+			await ask(name);
+		} finally {
+			checkingOne.delete(name);
 		}
 	}
 
@@ -72,34 +171,198 @@
 		return () => {
 			stop();
 			clearInterval(clock);
+			cancel();
 		};
 	});
 
-	async function open(name: string) {
+	// Files, local clusters and port-forwards are on the computer, out of reach of a remote device.
+	$effect(() => {
+		if (session.remote) return;
+		void contextList;
+		void backend.call('kubeconfigFiles').then(
+			(list) => {
+				sources = sourcesOf(list);
+				files = list.filter((f) => !f.missing).length;
+			},
+			() => (sources = {})
+		);
+	});
+	$effect(() => {
+		if (session.remote) return;
+		void app.refreshForwards();
+		void backend.call('localClusters').then(
+			(clusters) => (localAllowed = clusters.allowed),
+			() => (localAllowed = false)
+		);
+	});
+
+	/** Connects to `name` unless Kubri is connected to it; true when it is now. */
+	async function connectTo(name: string): Promise<boolean> {
 		if (app.cluster?.context !== name) await app.switchContext(name);
-		if (app.cluster?.context === name) app.showPulses();
+		return app.cluster?.context === name;
+	}
+
+	async function open(name: string) {
+		if (await connectTo(name)) app.showPulses();
+	}
+
+	/** Opens a list of `name` across its namespaces; with `attention`, only the rows that need a look. */
+	async function openList(name: string, ref: ResourceRef, filterText = '', attention = false) {
+		if (!(await connectTo(name))) return;
+		const resource = findResource(app.resources, ref);
+		if (!resource) {
+			app.toast(t('{plural} is not served by this cluster', { plural: ref.plural }), 'bad');
+			return;
+		}
+		app.open(resource, 'all', filterText);
+		if (attention) app.attentionRequest = true;
 	}
 
 	async function remove(name: string) {
-		if (removing !== name) {
-			removing = name;
-			return;
-		}
-		removing = null;
 		try {
 			app.contexts = (await backend.call('removeContext', { name })).contexts;
-			delete found[name];
+			found = without(found, name);
 			app.toast(t('Removed {name} from Kubri', { name }));
 		} catch (err) {
 			app.toast(errorMessage(err), 'bad');
 		}
 	}
 
-	const percent = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
+	async function setManual(name: string, manual: boolean) {
+		const settings = app.prefs.contextSettingsOf(name);
+		const saved = await app.prefs.setContextSettings(name, { ...settings, manualCheck: manual });
+		if (saved && !manual) void checkOne(name);
+	}
+
+	/** What a cluster's menu offers; the keys work on the card that has the focus. */
+	function actionsFor(name: string): MenuAction[] {
+		const manual = app.prefs.contextSettingsOf(name).manualCheck;
+		const here = app.cluster?.context === name;
+		return [
+			{ group: 'Go to', label: here ? t('Show its overview') : t('Connect and show its overview'), keys: ['Enter'], hint: 'enter', run: () => void open(name) },
+			{ group: 'Go to', label: t('Pods that need a look'), keys: [], run: () => void openList(name, { group: '', version: 'v1', plural: 'pods' }, '', true) },
+			{ group: 'Go to', label: t('Warning events'), keys: [], run: () => void openList(name, { group: '', version: 'v1', plural: 'events' }, 'Warning') },
+			{ group: 'Change', label: t('Check again'), keys: ['r'], run: () => void checkOne(name) },
+			{ group: 'Change', label: t('Context settings…'), keys: ['e'], run: () => (editing = name) },
+			{
+				group: 'Change',
+				label: manual ? t('Check automatically') : t('Check only when asked'),
+				keys: [],
+				run: () => void setManual(name, !manual)
+			}
+		];
+	}
+
+	function openMenu(e: MouseEvent, name: string) {
+		const button = e.currentTarget instanceof HTMLElement && e.type === 'click' ? e.currentTarget.getBoundingClientRect() : null;
+		app.menu = button
+			? { actions: actionsFor(name), x: button.right, y: button.bottom + 4, align: 'right' }
+			: { actions: actionsFor(name), x: e.clientX, y: e.clientY };
+	}
+
+	// Settings that change what a check counts check the cluster again once they are closed.
+	let editedFrom = '';
+	$effect(() => {
+		const name = editing;
+		if (name) editedFrom = untrack(() => JSON.stringify(app.prefs.contextSettingsOf(name).namespaces));
+	});
+	function closeEditor() {
+		const name = editing;
+		editing = null;
+		if (name && JSON.stringify(app.prefs.contextSettingsOf(name).namespaces) !== editedFrom) void checkOne(name);
+	}
+	function modal(dialog: HTMLDialogElement) {
+		const previous = document.activeElement as HTMLElement | null;
+		dialog.showModal();
+		return () => previous?.focus();
+	}
+
+	// Keys: arrows between the clusters as they sit on the page, / to search, the menu's keys on a cluster.
+	const cards = () => [...(page?.querySelectorAll<HTMLElement>('[data-card]') ?? [])];
+	function focusCard(card: HTMLElement | undefined) {
+		const button = card?.querySelector<HTMLElement>('.open');
+		if (button) focusForKeys(button);
+		card?.scrollIntoView({ block: 'nearest' });
+	}
+	const STEPS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
+		ArrowLeft: 'left',
+		h: 'left',
+		ArrowRight: 'right',
+		l: 'right',
+		ArrowUp: 'up',
+		k: 'up',
+		ArrowDown: 'down',
+		j: 'down'
+	};
+	function move(direction: 'left' | 'right' | 'up' | 'down') {
+		const all = cards();
+		const at = all.findIndex((c) => c.contains(document.activeElement));
+		if (at === -1) {
+			focusCard(all[0]);
+			return;
+		}
+		const across = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
+		const next = across
+			? Math.max(0, Math.min(all.length - 1, at + across))
+			: nearestVertically(all.map((c) => c.getBoundingClientRect()), at, direction === 'down');
+		if (next !== null) focusCard(all[next]);
+	}
+
+	/** The cluster whose card or row has the focus. */
+	const focusedCluster = () => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-card]')?.dataset.card;
+
+	function onCardKey(e: KeyboardEvent, name: string): boolean {
+		if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+			const box = document.activeElement?.getBoundingClientRect();
+			app.menu = { actions: actionsFor(name), x: box?.left ?? 0, y: (box?.bottom ?? 0) + 4 };
+			return true;
+		}
+		const action = e.key === 'Enter' ? undefined : actionFor(actionsFor(name), e.key);
+		action?.run();
+		return !!action;
+	}
+
+	function handleKey(e: KeyboardEvent): boolean {
+		if (e.target === search) {
+			if (e.key !== 'ArrowDown') return false;
+			focusCard(cards()[0]);
+			return true;
+		}
+		if (forControl(e)) return false;
+		if (e.key === '/') {
+			search?.focus();
+			search?.select();
+			return true;
+		}
+		const name = focusedCluster();
+		if (name && onCardKey(e, name)) return true;
+		const direction = e.shiftKey ? undefined : STEPS[e.key];
+		if (direction) move(direction);
+		return !!direction;
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		const dialogOpen = adding || localCluster || editing !== null;
+		if (e.defaultPrevented || app.overlayOpen || dialogOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (handleKey(e)) e.preventDefault();
+	}
+
+	function pick(key: Exclude<FleetFilter, 'all'>) {
+		filter = filter === key ? 'all' : key;
+		void tick().then(() => page?.querySelector<HTMLElement>(`[data-pill="${key}"]`)?.focus());
+	}
+
+	/** `record` without `key`. */
+	const without = <T,>(record: Record<string, T>, key: string): Record<string, T> =>
+		Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 	const counted = (k: KindPulse | null | undefined) => (k && !k.error ? `${k.ok}/${k.total}` : '—');
+	const shareText = (share: number | null) => (share === null ? '—' : `${Math.round(share * 100)}%`);
+	const pillHealth = (key: FleetCategory) => healthOf(key);
 </script>
 
-<section class="page">
+<svelte:window {onkeydown} />
+
+<section class="page" bind:this={page}>
 	<PageHeader
 		crumbs={[t('Clusters')]} prefix="none"
 		title={t('Clusters')}
@@ -108,109 +371,167 @@
 	>
 		{#snippet tools()}
 			{#if checking}
-				<span class="muted small" role="status">{t('Checking…')}</span>
-			{:else if checked}
-				<span class="muted small">{t('Checked {when}', { when: relative(new Date(checked).toISOString(), now) })}</span>
+				<span class="muted small" role="status">{t('Checking {done} of {total}…', progress)}</span>
+				<button class="btn" onclick={cancel}>{t('Cancel')}</button>
+			{:else}
+				{#if checked}<span class="muted small">{t('Checked {when}', { when: relative(new Date(checked).toISOString(), now) })}</span>{/if}
+				<button class="btn" onclick={check}>{t('Check again')}</button>
 			{/if}
-			<button class="btn" onclick={check} disabled={checking}>{t('Check again')}</button>
 			<button class="btn" onclick={() => (adding = true)}>{t('Add clusters…')}</button>
+			{#if !session.remote}
+				<button class="btn" onclick={() => (app.kubeconfigFilesOpen = true)}>{t('Kubeconfig files…')}</button>
+				{#if localAllowed}<button class="btn" onclick={() => (localCluster = true)}>{t('Start a cluster…')}</button>{/if}
+			{/if}
 		{/snippet}
 	</PageHeader>
 
 	{#if !contexts.length}
 		<p class="muted">{t('No contexts in your kubeconfig.')}</p>
 	{:else}
-		<p class="tally" role="status">
-			{#if tally.ok}<span><HealthIcon health="ok" /> {t('{ok} healthy', { ok: tally.ok })}</span>{/if}
-			{#if tally.warning}<span><HealthIcon health="warning" /> {t('{warning} need a look', { warning: tally.warning })}</span>{/if}
-			{#if tally.failed}<span><HealthIcon health="failed" /> {t('{failed} with failing workloads', { failed: tally.failed })}</span>{/if}
-			{#if tally.unreachable}<span><HealthIcon health="failed" /> {t('{unreachable} unreachable', { unreachable: tally.unreachable })}</span>{/if}
-		</p>
-		<div class="grid">
-			{#each contexts as name (name)}
-				{@const settings = app.prefs.contextSettingsOf(name)}
-				{@const c = found[name]}
-				{@const state = states[name]}
-				{@const nodes = c?.kinds.find((k) => k.kind === 'Node')}
-				{@const pods = c?.kinds.find((k) => k.kind === 'Pod')}
-				{@const work = c ? workloads(c.kinds) : null}
-				{@const added = app.contexts.find((x) => x.name === name)?.added}
-				<article
-					class="cluster {state.health ?? 'checking'}"
-					class:current={app.cluster?.context === name}
-					style:--context-color={settings.color || null}
-				>
-					<span class="head">
-						{#if settings.color}<span class="swatch" aria-hidden="true"></span>{/if}
-						<span class="names">
-							<button
-								class="name open"
-								onclick={() => open(name)}
-								disabled={!!app.connecting}
-								title={app.cluster?.context === name ? t('Show its overview') : t('Connect to {name}', { name })}
-							>
-								{app.prefs.contextName(name)}
-							</button>
-							{#if settings.displayName}<span class="context mono">{name}</span>{/if}
-						</span>
-						{#if settings.production}<span class="tag prod">{t('Production')}</span>{:else if settings.label}<span class="tag">{settings.label}</span>{/if}
-						{#if app.cluster?.context === name}<span class="tag here">{t('Connected')}</span>{/if}
-					</span>
-					<span class="state">
-						{#if state.health}<HealthIcon health={state.health} size={11} />{:else}<Icon name="pending" size={13} />{/if}
-						<span>{failed[name] ? t('Could not be checked') : state.summary}</span>
-					</span>
-					{#if failed[name] || (c?.error && !c.version)}
-						<span class="error" title={failed[name] ?? c?.error ?? undefined}>{failed[name] ?? connectError(c?.error ?? '')}</span>
-					{:else if c?.version}
-						<span class="counts">
-							<span><small>{t('Nodes')}</small>{counted(nodes)}</span>
-							<span><small>{t('Pods')}</small>{counted(pods)}</span>
-							<span><small>{t('Workloads')}</small>{counted(work)}</span>
-						</span>
-						{#if c.cpu && c.memory}
-							{@const usage = [
-								[t('CPU reserved'), c.cpu, (v: number) => cpuText(v, true)],
-								[t('Memory reserved'), c.memory, (v: number) => memoryText(v)]
-							] as const}
-							<span class="meters">
-								{#each usage as [label, [reserved, capacity], format] (label)}
-									{@const share = percent(reserved, capacity)}
-									<span class="meter-row" title={t('{reserved} of {capacity} reserved', { reserved: format(reserved), capacity: format(capacity) })}>
-										<small>{label}</small>
-										<span class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(share * 100)} aria-label={label}>
-											<span class="fill {meterTone(share)}" style:width="{Math.min(share, 1) * 100}%"></span>
-										</span>
-										<span class="mono">{Math.round(share * 100)}%</span>
-									</span>
-								{/each}
-							</span>
-						{/if}
-						{#if c.error}<span class="note">{connectError(c.error)}</span>{/if}
-						<span class="meta mono">{serverHost(c.server)} · {c.version} · {c.millis} ms</span>
-					{/if}
-					{#if added}
-						<span class="added">
-							<small>{t('Added in Kubri')}</small>
-							<button class="btn small remove" class:danger={removing === name} onclick={() => remove(name)} onblur={() => removing === name && (removing = null)}>
-								{removing === name ? t('Remove from Kubri?') : t('Remove')}
-							</button>
-						</span>
-					{/if}
-				</article>
-			{/each}
+		<div class="toolbar">
+			<SearchField bind:value={query} bind:input={search} label={t('Find a cluster')} placeholder={t('Name, label or server…')} />
+			<Select value={prefs.sort} options={SORTS} onchange={(sort: FleetSort) => setPrefs({ sort })} aria-label={t('Sort by')} compact />
+			<button class="btn" class:on={prefs.group} aria-pressed={prefs.group} onclick={() => setPrefs({ group: !prefs.group })}>
+				{t('Group by label')}
+			</button>
+			<span class="layout" role="group" aria-label={t('Show as')}>
+				<button class="btn" class:on={prefs.layout === 'cards'} aria-pressed={prefs.layout === 'cards'} onclick={() => setPrefs({ layout: 'cards' })}>
+					{t('Cards')}
+				</button>
+				<button class="btn" class:on={prefs.layout === 'table'} aria-pressed={prefs.layout === 'table'} onclick={() => setPrefs({ layout: 'table' })}>
+					{t('Table')}
+				</button>
+			</span>
 		</div>
-		<p class="muted small">{t('Meters show what pods on the nodes reserve of what the nodes can hold. Opening a cluster connects Kubri to it.')}</p>
+		<p class="pills" role="group" aria-label={t('Show only')}>
+			{#each PILLS as pill (pill.key)}
+				{#if tally[pill.key] || filter === pill.key}
+					{@const health = pillHealth(pill.key)}
+					<button class="pill" data-pill={pill.key} aria-pressed={filter === pill.key} onclick={() => pick(pill.key)}>
+						{#if health}<HealthIcon {health} />{:else}<Icon name="pending" size={13} />{/if}
+						{pill.text(tally[pill.key])}
+					</button>
+				{/if}
+			{/each}
+			{#if filter !== 'all' || query}
+				<button class="pill clear" onclick={() => ((filter = 'all'), (query = ''))}>{t('Show all {n}', { n: contexts.length })}</button>
+			{/if}
+		</p>
+
+		{#if !shown.length}
+			<p class="muted">{t('No cluster matches.')}</p>
+		{/if}
+		{#each groups as group (group.label)}
+			{#if prefs.group}
+				<h2 class="group">{group.label || t('No label')} <span class="count">{group.entries.length}</span></h2>
+			{/if}
+			{#if prefs.layout === 'cards'}
+				<div class="grid">
+					{#each group.entries as entry (entry.name)}
+						<FleetCard
+							{entry}
+							source={sources[entry.name] ?? null}
+							showSource={files > 1}
+							busy={checkingOne.has(entry.name)}
+							onopen={() => open(entry.name)}
+							onmenu={(e: MouseEvent) => openMenu(e, entry.name)}
+							oncheck={() => checkOne(entry.name)}
+							onedit={() => (editing = entry.name)}
+							onremove={() => remove(entry.name)}
+						/>
+					{/each}
+				</div>
+			{:else}
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>{t('Cluster')}</th>
+								<th>{t('State')}</th>
+								<th>{t('Version')}</th>
+								<th class="num">{t('Nodes')}</th>
+								<th class="num">{t('Pods')}</th>
+								<th class="num">{t('Workloads')}</th>
+								<th class="num">{t('CPU')}</th>
+								<th class="num">{t('Memory')}</th>
+								<th class="num">{t('Latency')}</th>
+								<th><span class="hidden">{t('Actions')}</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each group.entries as entry (entry.name)}
+								{@const c = entry.cluster}
+								{@const health = healthOf(categoryOf(entry))}
+								{@const color = app.prefs.contextSettingsOf(entry.name).color}
+								<tr
+									data-card={entry.name}
+									class:current={app.cluster?.context === entry.name}
+									oncontextmenu={(e) => {
+										e.preventDefault();
+										openMenu(e, entry.name);
+									}}
+								>
+									<td>
+										<span class="title">
+										<button class="open" onclick={() => open(entry.name)} disabled={!!app.connecting} title={sources[entry.name] ?? entry.name}>
+											{#if color}<span class="swatch" style:background={color} aria-hidden="true"></span>{/if}
+											{entry.title}
+										</button>
+										{#if entry.label}<span class="tag" class:prod={entry.production}>{entry.label}</span>{/if}
+										</span>
+									</td>
+									<td class="state {health ?? ''}" title={c?.error ?? entry.failed ?? undefined}>
+										{#if health}<HealthIcon {health} size={11} />{:else}<Icon name="pending" size={13} />{/if}
+										{summaryOf(entry)}
+									</td>
+									<td class="mono">{c?.version ?? '—'}</td>
+									<td class="num">{counted(c?.kinds.find((k) => k.kind === 'Node'))}</td>
+									<td class="num">{counted(c?.kinds.find((k) => k.kind === 'Pod'))}</td>
+									<td class="num">{counted(c ? workloads(c.kinds) : null)}</td>
+									<td class="num">{shareText(shareOf(c, 'cpu'))}</td>
+									<td class="num">{shareText(shareOf(c, 'memory'))}</td>
+									<td class="num">{c?.version ? `${c.millis} ms` : '—'}</td>
+									<td class="end">
+										<button class="more" onclick={(e) => openMenu(e, entry.name)} aria-label={t('Actions for {name}', { name: entry.title })} title={t('Actions (right click, Shift+F10)')}>⋯</button>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{/if}
+		{/each}
+		<p class="muted small foot">{t('Meters show what pods on the nodes reserve of what the nodes can hold. Opening a cluster connects Kubri to it.')}</p>
 	{/if}
 </section>
 
 {#if adding}
 	<AddContextsDialog
-		onclose={(names) => {
+		onclose={(names: string[]) => {
 			adding = false;
 			if (names.length) void check();
 		}}
 	/>
+{/if}
+{#if localCluster}<LocalClusterDialog onclose={() => (localCluster = false)} />{/if}
+{#if editing}
+	<dialog
+		{@attach lightDismiss}
+		{@attach modal}
+		class="dialog"
+		aria-label={t('Context settings')}
+		oncancel={(e) => {
+			e.preventDefault();
+			closeEditor();
+		}}
+	>
+		<h2>{t('Settings for')} <strong>{app.prefs.contextName(editing)}</strong></h2>
+		<ContextSettingsForm context={editing} namespaces={editing === app.cluster?.context ? app.namespaces : []} />
+		<p class="muted small">{t("Kept in Kubri's settings file; the kubeconfig is never changed.")}</p>
+		<div class="buttons">
+			<button type="button" class="primary" onclick={closeEditor}>{t('Done')}</button>
+		</div>
+	</dialog>
 {/if}
 
 <style>
@@ -231,18 +552,63 @@
 	.mono {
 		font-family: var(--mono);
 	}
-	.tally {
+	.toolbar {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 16px;
-		margin: 0 0 12px;
-		font-size: 13px;
-		min-height: 18px;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
 	}
-	.tally span {
+	.toolbar :global(.search) {
+		flex: 1 1 220px;
+		max-width: 360px;
+		height: 32px;
+	}
+	.layout {
+		display: inline-flex;
+		gap: 4px;
+	}
+	.pills {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 0 0 12px;
+		min-height: 26px;
+	}
+	.pill {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		padding: 3px 10px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: var(--surface-1);
+		color: var(--text);
+		font-size: 13px;
+	}
+	.pill:hover {
+		border-color: var(--text-muted);
+	}
+	.pill[aria-pressed='true'] {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+		color: var(--accent-strong);
+	}
+	.pill.clear {
+		border-style: dashed;
+		color: var(--text-muted);
+	}
+	.group {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 14px 0 8px;
+		font-size: 13px;
+		font-weight: 650;
+		color: var(--text-muted);
+	}
+	.count {
+		font-weight: 500;
 	}
 	.grid {
 		display: grid;
@@ -250,71 +616,78 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 560px));
 		gap: 14px;
 	}
-	.cluster {
+	.table-wrap {
+		/* Holds the hidden header label too, so it scrolls with the table instead of widening the page. */
 		position: relative;
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 14px 16px 12px;
+		overflow-x: auto;
 		border: 1px solid var(--border);
 		border-radius: 10px;
 		background: var(--surface-1);
-		color: var(--text);
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+	th {
+		padding: 7px 10px;
+		border-bottom: 1px solid var(--border);
+		color: var(--text-muted);
+		font-size: 11.5px;
+		font-weight: 650;
 		text-align: left;
+		white-space: nowrap;
 	}
-	.cluster:hover {
-		border-color: var(--text-muted);
+	td {
+		padding: 6px 10px;
+		border-bottom: 1px solid var(--border-subtle);
+		white-space: nowrap;
 	}
-	/* The state line says how a cluster is and the swatch by its name which context it is; the
-	   border only marks the connected one. */
-	.cluster.checking {
-		opacity: 0.75;
+	tbody tr:last-child td {
+		border-bottom: none;
 	}
-	.cluster.current {
-		border-color: var(--accent);
-		box-shadow: 0 0 0 1px var(--accent);
+	tbody tr:hover {
+		background: var(--surface-2);
 	}
-	.head {
+	tr.current .open {
+		color: var(--accent-strong);
+	}
+	.num {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.title {
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		max-width: 320px;
+	}
+	.open {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
 		min-width: 0;
-	}
-	.swatch {
-		flex: none;
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		background: var(--context-color, var(--border));
-	}
-	.names {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-width: 0;
-	}
-	.name {
 		padding: 0;
 		border: none;
 		background: none;
 		color: inherit;
-		text-align: left;
-		font-size: 15px;
+		font: inherit;
 		font-weight: 650;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		white-space: nowrap;
+		text-align: left;
 	}
-	.context {
-		font-size: 11.5px;
-		color: var(--text-muted);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.open:not(:disabled) {
+		cursor: pointer;
+	}
+	.swatch {
+		flex: none;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
 	}
 	.tag {
-		flex: none;
-		padding: 2px 7px;
+		padding: 1px 7px;
 		border-radius: 999px;
 		background: var(--surface-2);
 		color: var(--text-muted);
@@ -325,127 +698,74 @@
 		background: color-mix(in srgb, var(--bad) 12%, var(--surface-1));
 		color: var(--bad);
 	}
-	.tag.here {
-		background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-		color: var(--accent-strong);
-	}
-	.state {
-		display: flex;
-		align-items: baseline;
-		gap: 7px;
-		font-size: 13px;
-		font-weight: 600;
-	}
-	.cluster.failed .state {
+	.state.failed {
 		color: var(--bad);
 	}
-	.cluster.warning .state {
+	.state.warning {
 		color: var(--warn);
 	}
-	.error,
-	.note {
-		font-size: 12px;
-		color: var(--bad);
-		overflow-wrap: anywhere;
-		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
+	.end {
+		width: 1%;
 	}
-	.note {
-		color: var(--warn);
-	}
-	.counts {
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 8px;
+	.more {
+		width: 28px;
+		height: 24px;
+		padding: 0;
+		border: 1px solid transparent;
+		border-radius: 6px;
+		background: none;
+		color: var(--text-muted);
 		font-size: 16px;
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
+		line-height: 1;
 	}
-	.counts span,
-	.meter-row {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-	}
-	small {
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--text-muted);
-	}
-	.meters {
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-	}
-	.meter-row {
-		display: grid;
-		grid-template-columns: 112px 1fr 38px;
-		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-	}
-	.meter-row .mono {
-		text-align: right;
-	}
-	.meter {
-		position: relative;
-		height: 5px;
-		border-radius: 3px;
+	.more:hover,
+	.more:focus-visible {
+		border-color: var(--border);
 		background: var(--surface-2);
+		color: var(--text);
 	}
-	.fill {
+	.hidden {
 		position: absolute;
-		inset: 0 auto 0 0;
-		border-radius: 3px;
-		background: var(--accent);
-	}
-	.fill.warn {
-		background: var(--warn-mark);
-	}
-	.fill.bad {
-		background: var(--bad);
-	}
-	/* The name's button covers the card, so the whole card opens the cluster. */
-	.open::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		border-radius: 10px;
-	}
-	.open:focus-visible {
-		outline: none;
-	}
-	.open:focus-visible::after {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-	.cluster:has(.open:disabled) {
-		cursor: progress;
-	}
-	.cluster:has(.open:not(:disabled)) {
-		cursor: pointer;
-	}
-	.added {
-		position: relative;
-		z-index: 1;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding-top: 8px;
-		border-top: 1px solid var(--border-subtle);
-	}
-	.meta {
-		font-size: 11.5px;
-		color: var(--text-muted);
+		width: 1px;
+		height: 1px;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		clip-path: inset(50%);
 	}
-	.page > .muted.small {
+	.foot {
 		margin-top: 14px;
+	}
+	.dialog {
+		position: fixed;
+		inset: 0;
+		z-index: 51;
+		width: min(560px, calc(100vw - 32px));
+		max-height: 88dvh;
+		margin: auto;
+		overflow: auto;
+		padding: 20px 22px;
+		border: 1px solid var(--border);
+		border-radius: 12px;
+		background: var(--surface-1);
+		box-shadow: var(--shadow);
+		color: var(--text);
+	}
+	.dialog::backdrop {
+		background: rgb(16 21 34 / 45%);
+	}
+	.dialog h2 {
+		margin: 0 0 12px;
+		font-size: 17px;
+		font-weight: 500;
+	}
+	.buttons {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+		margin-top: 12px;
+	}
+	@media (max-width: 640px) {
+		.page {
+			padding: 0 16px 16px;
+		}
 	}
 </style>

@@ -178,6 +178,13 @@
 			</small>
 		</span>
 	</label>
+	<label class="check">
+		<input type="checkbox" checked={current.manualCheck} onchange={(e) => save({ manualCheck: e.currentTarget.checked })} />
+		<span>
+			<strong>{t('Check only when asked')}</strong>
+			<small>{t('The Clusters page does not check it on its own, as for a cluster behind a VPN or a sign-in.')}</small>
+		</span>
+	</label>
 </div>
 
 <style>

@@ -302,6 +302,13 @@
 		app.filterRequest = null;
 	});
 
+	// Only the rows that need a look, as from a cluster's card on the Clusters page.
+	$effect(() => {
+		if (!app.attentionRequest) return;
+		app.attentionRequest = false;
+		showTab('attention');
+	});
+
 	// The object to put the cursor on, as after jumping to an owner.
 	$effect(() => {
 		const wanted = app.cursorRequest;
