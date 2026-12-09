@@ -215,6 +215,8 @@ export class AppState {
 	explaining = $state<ExplainSubject | null>(null);
 	/** A filter for the resource list to take, from a command like `:pods app=web`. */
 	filterRequest = $state<string | null>(null);
+	/** Asks the resource list to show only the rows that need a look, as Ctrl+Z does. */
+	attentionRequest = $state(false);
 	/** A filter for the RBAC page to take, like `can delete pods` from "Who may do this?". */
 	rbacFilterRequest = $state<string | null>(null);
 	/** The object the resource list puts its cursor on once it shows up, as after Shift+J. */

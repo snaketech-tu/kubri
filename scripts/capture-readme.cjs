@@ -47,6 +47,11 @@ const events = [
   event(podData[8][0],'FailedScheduling','0/3 nodes are available: insufficient memory',3,4),
   event(podData[5][0],'Unhealthy','Readiness probe failed: connection refused on port 8080',2,6),
 ];
+// What needs attention, as the core groups it: the failing workload with its warnings, then the pod that waits for room.
+const attention = [
+  {kind:'Deployment',object:{resource:ref('deployments','apps'),namespace:'shop',name:'emails'},health:'failed',state:'0/1 ready',objects:[{kind:'Pod',object:events[0].object,health:'failed',detail:'CrashLoopBackOff',container:'emails'}],unhealthy:1,event:events[0],reasons:['BackOff','Unhealthy'],warnings:10},
+  {kind:'Pod',object:events[1].object,health:'warning',state:'',objects:[{kind:'Pod',object:events[1].object,health:'warning',detail:'Unschedulable',container:null}],unhealthy:1,event:events[1],reasons:['FailedScheduling'],warnings:3},
+];
 const pulseKinds = [['Pod',17,15,1,1],['Node',3,3,0,0],['Deployment',12,11,0,1],['StatefulSet',1,1,0,0],['DaemonSet',2,2,0,0],['Job',2,2,0,0],['CronJob',1,1,0,0]].map(([kind,total,ok,warning,failed]) => ({kind,resource:resources.find(r=>r.kind===kind),total,ok,warning,failed,error:null}));
 const k9s = {dirs:[],files:[],aliases:[],hotkeys:[],plugins:[],skins:[],skin:null,readOnly:false,defaultView:null,thresholds:{cpu:{warn:70,critical:90},memory:{warn:70,critical:90}},logger:{tail:100,sinceSeconds:-1,showTime:true,textWrap:true,disableAutoscroll:false},portForwardAddress:null,jumps:[]};
 function object(name) {
@@ -94,7 +99,7 @@ const ALLOWED=['startFavoriteForwards'];
       if(call==='metrics')data=podData.filter(r=>r[3]!==null).map(r=>({name:r[0],namespace:'shop',cpu:r[3],memory:r[4]*1048576,requests:{cpu:125,memory:256*1048576},limits:{cpu:1000,memory:1024*1048576}}));
       if(call==='pulse'){
         const cpu=[2160,2040,2280,2440,2320,2560,2480,2640,2720][Math.min(samples++,8)];
-        data={certificates:[],cpu:{used:cpu,requested:3200,capacity:8000},memory:{used:Math.round((9.5+Math.min(samples,8)*.05)*1073741824),requested:8*1073741824,capacity:16*1073741824},kinds:pulseKinds,events:{normal:99,warning:13,recent:events,error:null}};
+        data={certificates:[],cpu:{used:cpu,requested:3200,capacity:8000},memory:{used:Math.round((9.5+Math.min(samples,8)*.05)*1073741824),requested:8*1073741824,capacity:16*1073741824},kinds:pulseKinds,events:{normal:99,warning:13,recent:events,error:null},waiting:[],rollouts:[],top:{cpu:[],memory:[]},attention};
       }
       if(call==='xray')data=tree;
       if(call?CHANGES.test(call)&&!ALLOWED.includes(call):!['GET','HEAD'].includes(request.method()))throw new Error(`Screenshot attempted a mutation: ${call??`${request.method()} ${p}`}`);

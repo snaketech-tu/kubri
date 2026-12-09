@@ -6,6 +6,7 @@
 mod access;
 mod added;
 mod apply;
+mod attention;
 mod bench;
 mod call;
 mod capacity;
@@ -53,6 +54,7 @@ pub mod redact;
 mod references;
 mod resource;
 mod rightsizing;
+mod rollouts;
 mod sanitizer;
 mod schema;
 mod search;
@@ -92,6 +94,7 @@ use session::Session;
 pub use access::{AccessCheck, Identity};
 pub use added::NewContext;
 pub use apply::{ApplyItem, ApplyOutcome, ApplyRequest, fetch_manifest};
+pub use attention::{Attention, AttentionObject};
 pub use bench::{
     BenchInfo, BenchRequest, BenchResults, BenchState, Bucket, ErrorCount, Percentile, StatusCount,
 };
@@ -130,12 +133,14 @@ pub use portforward::{FavoriteStart, PortForwardInfo, PortForwardRequest};
 pub use preview::{Change, Preview};
 pub use prometheus::{Chart, ChartLevel, Charts, Marker, Range, Series};
 pub use pulse::{
-    CertificateAlert, EventPulse, KindPulse, Pulse, RecentEvent, Utilization, WaitingPod, Workload,
+    CertificateAlert, Consumer, Consumers, EventPulse, KindPulse, Pulse, RecentEvent, Utilization,
+    WaitingPod, Workload,
 };
 pub use rbac::{Grant, Permissions, Rbac, RoleState, Rule, SubjectInfo};
 pub use references::Reference;
 pub use resource::{ResourceInfo, ResourceRef};
 pub use rightsizing::{ContainerResources, RightSizing, SizeAdvice, SizeReason};
+pub use rollouts::Rollout;
 pub use sanitizer::{Finding, Issue, Level, SanitizerReport, SanitizerSection};
 pub use search::{FieldTest, SearchHit, SearchProblem, SearchRequest, SearchResult};
 pub use settings::{
