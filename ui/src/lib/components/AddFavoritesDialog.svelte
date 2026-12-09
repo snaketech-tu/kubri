@@ -16,7 +16,7 @@
 		type ImportProblem,
 		type PortConflict
 	} from '../forward-import';
-	import { appliedSync, missingFrom, removedByDefault, synced, type FileFavorite, type SyncField } from '../forward-sync';
+	import { appliedSync, missingFrom, portPlan, removedByDefault, synced, usableRow, type FileFavorite, type SyncField } from '../forward-sync';
 	import { plural, t } from '../i18n';
 	import { coreText } from '../i18n/errors';
 	import { plainOptions } from '../select';
@@ -301,20 +301,19 @@
 		return sameResource(a.resource, b.resource) && (a.namespace ?? null) === (b.namespace ?? null) && a.name === b.name;
 	}
 
-	/** Rows that get a port: those that can be kept. */
-	const open = (r: Row) => !r.problem && !r.kept;
+	/** Rows that can be kept. */
+	const open = usableRow;
 
 	/**
-	 * Gives every row a local port: the one given or typed, else a free one. Ports something
-	 * listens on are asked for until the chosen ones are all free.
+	 * Gives every checked row a local port: the one given or typed, else a free one. Ports
+	 * something listens on are asked for until the chosen ones are all free.
 	 */
 	async function settlePorts() {
-		// The ports of favorites the import changes or removes are theirs to take.
-		const leaving = [...rows.flatMap((r) => (r.old ? [r.old] : [])), ...removals.filter((r) => r.remove).map((r) => r.favorite)];
-		const favorites = (app.prefs.contextSettingsOf(context ?? '').forwards ?? [])
-			.filter((f) => !leaving.some((l) => favoriteKey(l) === favoriteKey(f)))
-			.map((f) => f.localPort);
-		const planned = rows.filter(open);
+		const kept = app.prefs.contextSettingsOf(context ?? '').forwards ?? [];
+		const removed = removals.filter((r) => r.remove).map((r) => r.favorite);
+		const { planned, taken: favorites } = portPlan(rows, kept, removed);
+		// An unchecked row is in nobody's way.
+		for (const r of rows) if (!planned.includes(r)) r.conflict = null;
 		for (let round = 0; round < 6; round++) {
 			const busyPorts = planned.flatMap((r) => [...(inUse.get(r.entry.address) ?? [])]);
 			const ports = assignPorts(
@@ -577,6 +576,7 @@
 					onchange={(e) => {
 						const on = e.currentTarget.checked;
 						for (const r of all) r.keep = on;
+						settling = settlePorts();
 					}}
 				/>
 				<span>{t('Target')}</span>
@@ -589,6 +589,7 @@
 					<input
 						type="checkbox"
 						bind:checked={row.keep}
+						onchange={() => (settling = settlePorts())}
 						disabled={!usable}
 						aria-label={row.old ? t('Change {name}', { name: label(row) }) : t('Keep {name}', { name: label(row) })}
 					/>

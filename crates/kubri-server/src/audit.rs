@@ -291,7 +291,7 @@ pub async fn record(State(audit): State<Audit>, mut request: Request, next: Next
         return next.run(Request::from_parts(parts, Body::from(bytes))).await;
     }
     let target = target(&json, action);
-    let context = match json.pointer("/target/context").and_then(Value::as_str) {
+    let context = match named_context(&json) {
         Some(context) => Some(context.to_owned()),
         None => audit.kubri.cluster().await.map(|c| c.context),
     };
@@ -451,6 +451,17 @@ const UNRECORDED: &[&str] = &[
     "localTerminalInfo",
     "localClusters",
 ];
+
+/// The context a request names: its target's, or the one favorites are copied to. None for
+/// the connected context.
+fn named_context(json: &Value) -> Option<&str> {
+    let copied_to = (json.get("call").and_then(Value::as_str) == Some("copyFavoriteForwards"))
+        .then(|| json.get("to"))
+        .flatten();
+    json.pointer("/target/context")
+        .or(copied_to)
+        .and_then(Value::as_str)
+}
 
 /// The object a request names: an object reference as `target`, a whole object, or a
 /// node or Helm release by name.
@@ -709,6 +720,19 @@ mod tests {
         // Without people signing in by name, everyone shares one identity.
         assert_eq!(log.visible_to(&Caller::default()).len(), 3);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn favorites_copied_to_another_context_are_written_for_that_context() {
+        let log = Arc::new(AuditLog::open(None, vec![]).unwrap());
+        let app = app(log.clone());
+        let alice = caller("alice", &[]);
+        let copy = serde_json::json!({ "call": "copyFavoriteForwards", "to": "prod", "favorites": [] });
+        assert_eq!(send(&app, "POST", "/call", &alice, copy).await, StatusCode::OK);
+        let written = log.visible_to(&alice);
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].action, "change settings");
+        assert_eq!(written[0].context.as_deref(), Some("prod"));
     }
 
     #[test]

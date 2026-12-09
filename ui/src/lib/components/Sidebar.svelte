@@ -199,6 +199,11 @@
 								spellcheck="false"
 								onkeydown={(e) => {
 									if (e.key === 'Escape') {
+										// Clearing the filter is all Esc does then; the drawer stays open.
+										if (favoriteFilter) {
+											e.preventDefault();
+											e.stopPropagation();
+										}
 										favoriteFilter = '';
 										e.currentTarget.blur();
 									}

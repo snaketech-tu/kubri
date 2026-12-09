@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FavoriteForward } from './api';
-import { appliedSync, missingFrom, removedByDefault, synced, type FileFavorite } from './forward-sync';
+import { appliedSync, missingFrom, portPlan, removedByDefault, synced, type FileFavorite, type PortRow } from './forward-sync';
 
 const target = (name: string) => ({ resource: { group: '', version: 'v1', plural: 'services' }, namespace: 'shop', name });
 
@@ -54,5 +54,32 @@ describe('a favorites file imported again', () => {
 		const changedB = { ...b, localPort: 5 };
 		// Settings read again since hold equal favorites, not the same ones.
 		expect(appliedSync([{ ...a }, { ...b }, { ...c }], { changed: [[b, changedB]], removed: [a], added: [added] })).toEqual([changedB, c, added]);
+	});
+});
+
+describe('portPlan', () => {
+	const row = (more: Partial<PortRow> = {}): PortRow => ({ problem: null, kept: false, keep: true, old: null, ...more });
+	const orders = kept('orders', 20001);
+	const cart = kept('cart', 20002);
+
+	it('frees the ports of favorites a checked row changes or the import removes', () => {
+		const change = row({ old: orders });
+		const { planned, taken } = portPlan([change, row()], [orders, cart], [cart]);
+		expect(planned).toHaveLength(2);
+		expect(taken).toEqual([]);
+	});
+
+	it('leaves out unchecked rows, whose favorites keep their ports', () => {
+		const change = row({ old: orders, keep: false });
+		const other = row();
+		const { planned, taken } = portPlan([change, other], [orders, cart], []);
+		// Unchecked, the change is not made: its port stays taken, so no new row gets it.
+		expect(planned).toEqual([other]);
+		expect(taken).toEqual([20001, 20002]);
+	});
+
+	it('gives no port to rows that cannot be kept', () => {
+		const rows = [row({ problem: 'not found' }), row({ kept: true }), row()];
+		expect(portPlan(rows, [], []).planned).toEqual([rows[2]]);
 	});
 });

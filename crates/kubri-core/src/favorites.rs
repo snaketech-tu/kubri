@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::{Error, FavoriteForward, Kubri, Result, Settings};
+use crate::{ContextSettings, Error, FavoriteForward, Kubri, Result, Settings};
 
 /// What copying favorites to another context did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -37,6 +37,16 @@ fn same_forward(a: &FavoriteForward, b: &FavoriteForward) -> bool {
         && a.remote_port == b.remote_port
 }
 
+/// A favorite as another context gets it: for that context, not the one it was copied from,
+/// and never started on connect in a production context, where nobody asked for it to start.
+fn copied(mut favorite: FavoriteForward, to: &ContextSettings) -> FavoriteForward {
+    favorite.target.context = None;
+    if to.production {
+        favorite.start_on_connect = false;
+    }
+    favorite
+}
+
 /// Adds `favorites` to `kept` on their own local ports, leaving out those `kept` forwards
 /// already and those whose local port a favorite there uses.
 fn copy_into(kept: &mut Vec<FavoriteForward>, favorites: Vec<FavoriteForward>) -> FavoriteCopy {
@@ -59,7 +69,7 @@ fn copy_into(kept: &mut Vec<FavoriteForward>, favorites: Vec<FavoriteForward>) -
 
 impl Kubri {
     /// Copies favorite port-forwards into the settings of the context `to`, with their names,
-    /// stacks and local ports. Says which were there already and which were left out because
+    /// stacks and local ports; into a production context, they do not start on connect. Says which were there already and which were left out because
     /// their local port is taken there.
     pub async fn copy_favorite_forwards(
         &self,
@@ -73,6 +83,7 @@ impl Kubri {
         let mut copy = FavoriteCopy::default();
         self.update_settings(|settings| {
             let mut context = settings.context(to);
+            let favorites = favorites.into_iter().map(|f| copied(f, &context)).collect();
             copy = copy_into(&mut context.forwards, favorites);
             settings.set_context(to, context)
         })?;
@@ -84,7 +95,7 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ContextSettings, ObjectRef, ResourceRef};
+    use crate::{ObjectRef, ResourceRef};
 
     fn favorite(name: &str, remote_port: u16, local_port: u16) -> FavoriteForward {
         FavoriteForward {
@@ -133,6 +144,28 @@ mod tests {
         assert_eq!(conflicts, [("payments", "cart"), ("users", "search")]);
         assert_eq!(kept.len(), 3);
         assert_eq!(kept[2], favorite("search", 80, 20003));
+    }
+
+    #[test]
+    fn copies_are_for_their_context_and_start_on_their_own_only_outside_production() {
+        let starting = FavoriteForward {
+            target: ObjectRef {
+                context: Some("dev".into()),
+                ..favorite("orders", 80, 20001).target
+            },
+            start_on_connect: true,
+            ..favorite("orders", 80, 20001)
+        };
+        let staging = copied(starting.clone(), &ContextSettings::default());
+        assert_eq!(staging.target.context, None);
+        assert!(staging.start_on_connect);
+        let prod = ContextSettings {
+            production: true,
+            ..Default::default()
+        };
+        let prod = copied(starting, &prod);
+        assert_eq!(prod.target.context, None);
+        assert!(!prod.start_on_connect);
     }
 
     #[tokio::test]

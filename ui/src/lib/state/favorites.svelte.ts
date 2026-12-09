@@ -87,9 +87,9 @@ const ANNOTATED_KINDS: ForwardKind[] = ['deployments', 'statefulsets', 'daemonse
 export class FavoriteForwards {
 	/** Favorites being started or stopped, so a second click waits for the first. */
 	switching = $state.raw<FavoriteForward[]>([]);
-	/** Forwards the workloads of a context ask for in their k9s annotation, looked for once per context. */
-	suggested = $state.raw<{ context: string; entries: ForwardEntry[] } | null>(null);
-	/** The contexts looked at for suggestions already. */
+	/** Forwards the workloads of each context ask for in their k9s annotation, looked for once per context. */
+	suggested = $state.raw<Record<string, ForwardEntry[]>>({});
+	/** The contexts looked at for suggestions already, or being looked at. */
 	#looked: string[] = [];
 	#app: AppState;
 
@@ -265,10 +265,15 @@ export class FavoriteForwards {
 
 	/** Suggested forwards of the connected context that are no favorites yet. */
 	get suggestions(): ForwardEntry[] {
-		const suggested = this.suggested;
-		if (!suggested || suggested.context !== this.#app.cluster?.context) return [];
+		const context = this.#app.cluster?.context;
 		const here = this.here;
-		return suggested.entries.filter((e) => !isSuggestionKept(e, here));
+		return (context ? (this.suggested[context] ?? []) : []).filter((e) => !isSuggestionKept(e, here));
+	}
+
+	/** Leaves the connected context's suggestions out until Kubri starts again. */
+	dismissSuggestions() {
+		const context = this.#app.cluster?.context;
+		if (context) this.suggested = { ...this.suggested, [context]: [] };
 	}
 
 	/**
@@ -294,7 +299,8 @@ export class FavoriteForwards {
 				namespace: null,
 				labels: '',
 				fields: [{ path, op: '~', value: '.' }],
-				contexts: [],
+				// Named, so the search stays in this context if another is connected meanwhile.
+				contexts: [context],
 				limit: 200
 			});
 			const objects: { kind: ForwardKind; object: KubeObject }[] = [];
@@ -307,9 +313,10 @@ export class FavoriteForwards {
 					// One that went away or cannot be read is no suggestion.
 				}
 			});
-			if (app.cluster?.context === context) this.suggested = { context, entries: suggestedEntries(objects) };
+			this.suggested = { ...this.suggested, [context]: suggestedEntries(objects) };
 		} catch {
-			// Suggestions are a help; without them, favorites are added as always.
+			// Suggestions are a help; without them, favorites are added as always. Looked for again next time.
+			this.#looked = this.#looked.filter((c) => c !== context);
 		}
 	}
 

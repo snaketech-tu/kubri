@@ -3,7 +3,7 @@
 	import { forControl } from '../keys';
 	import { follow } from '../roving';
 	import { tick } from 'svelte';
-	import { saveFile, stopPortForward } from '../actions';
+	import { saveFile, stopPortForward, writeClipboard } from '../actions';
 	import { backend, type FavoriteForward, type PortForwardInfo } from '../api';
 	import { age, errorMessage } from '../format';
 	import { envName, envText, type EnvFormat, type EnvForward } from '../forward-env';
@@ -155,9 +155,10 @@
 	});
 
 	function copyEnv(list: EnvForward[], format: EnvFormat) {
-		void navigator.clipboard
-			.writeText(envText(list, format))
-			.then(() => app.toast(plural(list.length, 'Copied the variables of {n} port-forward', 'Copied the variables of {n} port-forwards')));
+		void writeClipboard(envText(list, format)).then(
+			() => app.toast(plural(list.length, 'Copied the variables of {n} port-forward', 'Copied the variables of {n} port-forwards')),
+			(err: unknown) => app.toast(errorMessage(err), 'bad')
+		);
 	}
 
 	/** Copy as .env, JSON or shell exports; `primary` keeps each on a line of its own. */
@@ -177,7 +178,7 @@
 
 	/** What else can be done with a group of favorites, or all of them when `group` is null. */
 	function groupMenu(e: MouseEvent, list: FavoriteForward[], group: FavoriteGroup | null) {
-		const label = group ? (group.stack ?? group.namespace) : t('all favorites');
+		const label = group ? (group.stack ?? group.namespace) : null;
 		const actions: MenuAction[] = [
 			...(group?.stack
 				? [{ label: t('Rename stack'), keys: [], group: 'Change', primary: 1, run: () => (renamingStack = group.stack) }]
@@ -359,8 +360,12 @@
 				</table>
 			{:else}
 				<div class="empty" role="status">
-					<p>{t('No port-forwards running.')}</p>
-					<p class="muted"><Phrase text={t('Select a pod, deployment or service and press {key} to start one.')} kbd={{ key: 'Shift+F' }} /></p>
+					{#if app.forwards.length}
+						<p>{t('No running port-forward matches the filter.')}</p>
+					{:else}
+						<p>{t('No port-forwards running.')}</p>
+						<p class="muted"><Phrase text={t('Select a pod, deployment or service and press {key} to start one.')} kbd={{ key: 'Shift+F' }} /></p>
+					{/if}
 					{#if canStart}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
 				</div>
 			{/if}
@@ -370,7 +375,7 @@
 					<button class="btn" onclick={() => (app.dialog = { kind: 'addFavorites', entries: app.favorites.suggestions })}>
 						{plural(app.favorites.suggestions.length, 'Import {n} forward suggested by the cluster', 'Import {n} forwards suggested by the cluster')}
 					</button>
-					<button class="btn" onclick={() => (app.favorites.suggested = null)}>{t('Not now')}</button>
+					<button class="btn" onclick={() => app.favorites.dismissSuggestions()}>{t('Not now')}</button>
 				</div>
 			{/if}
 			{#if app.favorites.here.length}
@@ -665,6 +670,7 @@
 	.details input {
 		padding: 4px 8px;
 		font-size: 13px;
+		color: var(--text);
 	}
 	.group-head h4 {
 		margin: 8px 0 0;
@@ -676,6 +682,7 @@
 	}
 	.group-buttons {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 	}

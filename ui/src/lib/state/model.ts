@@ -101,8 +101,11 @@ export type Dialog =
 	 * forwards the cluster suggests (`entries`), or else from pasted commands or a file.
 	 */
 	| { kind: 'addFavorites'; targets?: ObjectRef[]; namespace?: string; entries?: ForwardEntry[] }
-	/** Copies favorites of the connected context, a stack or all of them, to another context. */
-	| { kind: 'copyFavorites'; favorites: FavoriteForward[]; label: string }
+	/**
+	 * Copies favorites of the connected context, a stack or all of them, to another context.
+	 * `label` names the stack or namespace copied; null for all favorites.
+	 */
+	| { kind: 'copyFavorites'; favorites: FavoriteForward[]; label: string | null }
 	| { kind: 'benchmark'; forward: PortForwardInfo; preset?: BenchInfo }
 	| { kind: 'drain'; resource: ResourceInfo; target: ObjectRef }
 	| { kind: 'helmRollback'; release: HelmRelease; revision: number; done: () => void }

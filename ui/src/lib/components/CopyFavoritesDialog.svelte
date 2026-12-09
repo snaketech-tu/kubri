@@ -15,6 +15,15 @@
 	let to = $state(untrack(() => others[0]?.value ?? ''));
 	let busy = $state(false);
 	let copy = $state<FavoriteCopy | null>(null);
+	const starting = untrack(() => dialog.favorites.some((f) => f.startOnConnect));
+	const production = $derived(!!to && app.prefs.contextSettingsOf(to).production);
+	const lead = untrack(() => leadText(dialog.favorites.length, dialog.label));
+
+	function leadText(n: number, label: string | null): string {
+		return label === null
+			? plural(n, 'Copies {n} favorite with the same local port, name and stack. Favorites the other context has already stay as they are.', 'Copies {n} favorites with the same local ports, names and stacks. Favorites the other context has already stay as they are.')
+			: plural(n, 'Copies {n} favorite of {label} with the same local port, name and stack. Favorites the other context has already stay as they are.', 'Copies {n} favorites of {label} with the same local ports, names and stacks. Favorites the other context has already stay as they are.');
+	}
 
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
@@ -48,10 +57,7 @@
 	<h2>{t('Copy favorites to another context')}</h2>
 	{#if !copy}
 		<p class="lead">
-			<Phrase
-				text={plural(dialog.favorites.length, 'Copies {n} favorite of {label} with the same local ports, name and stack. Favorites the other context has already stay as they are.', 'Copies {n} favorites of {label} with the same local ports, names and stacks. Favorites the other context has already stay as they are.')}
-				strong={{ label: dialog.label }}
-			/>
+			<Phrase text={lead} strong={{ label: dialog.label ?? '' }} />
 		</p>
 		{#if others.length}
 			<label class="field">
@@ -60,6 +66,16 @@
 			</label>
 		{:else}
 			<p class="note">{t('There is no other context to copy to.')}</p>
+		{/if}
+		{#if starting && to}
+			<p class="note">
+				<Phrase
+					text={production
+						? t('{context} is a production context, so the copies do not start on connect there.')
+						: t('Favorites that start on connect start on connect in {context} too.')}
+					strong={{ context: app.prefs.contextName(to) }}
+				/>
+			</p>
 		{/if}
 		<div class="buttons">
 			<button type="button" class="secondary" onclick={close}>{t('Cancel')}</button>

@@ -111,7 +111,7 @@ forwards:
     target: service/api     # or deployment/, statefulset/, daemonset/, pod/
     port: 80                # the port of the target, or its name
     localPort: 8081         # chosen by Kubri when left out
-    address: 127.0.0.1
+    address: 127.0.0.1      # localhost or an IP; Kubri refuses anything else
     startOnConnect: false
     group: Checkout flow    # the stack it is in
     env: ORDERS             # its environment variables: ORDERS_URL, ORDERS_HOST, ORDERS_PORT
@@ -125,7 +125,7 @@ A stack is a named group of favorites, such as "Checkout flow", for the services
 
 - Each stack, and each namespace, has **Start all**, **Stop all** and **Start on connect** for all its favorites. Click its name to fold it.
 - **⋯** next to a stack has **Rename stack**, **Copy to another context…** and the ways to copy its addresses. The one next to **Favorites in …** does the same for all favorites.
-- **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and stacks. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port.
+- **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and stacks. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port. Favorites that start on connect do so in the other context too, except in a production context, where the copies do not start on connect until you turn it on.
 - **Copy as .env**, **Copy as JSON** and **Copy as shell exports** copy the addresses as environment variables, such as `ORDERS_URL=http://127.0.0.1:20001` with `ORDERS_HOST` and `ORDERS_PORT`. The name comes from the favorite's variable name, or else from its target. **Copy as…** at the top of the page does the same for the port-forwards that run now.
 - When two favorites share a local port, only one of them can run at a time; the page says which.
 - The filter at the top of the page (<kbd>/</kbd>) narrows the running port-forwards and the favorites by name, stack, target, namespace or port.

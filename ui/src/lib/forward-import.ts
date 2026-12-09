@@ -131,6 +131,23 @@ function localValue(value: unknown): number | null | undefined {
 	return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
 }
 
+const OCTET = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+const IPV4 = new RegExp(`^${OCTET}(\\.${OCTET}){3}$`);
+
+/**
+ * Whether a port-forward can listen on an address: empty for 127.0.0.1, `localhost`, or an IP,
+ * as the core accepts. A shared file or script could name anything else.
+ */
+export function isListenAddress(address: string): boolean {
+	if (!address || address === 'localhost' || IPV4.test(address)) return true;
+	if (!/^[0-9a-f:.]+$/i.test(address) || !address.includes(':')) return false;
+	try {
+		return new URL(`http://[${address}]/`).hostname !== '';
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Reads favorites from text: a favorites file (YAML or JSON) as Kubri exports it, or else any
  * lines with `kubectl port-forward` commands, as in a script. Lines without one are skipped.
@@ -243,6 +260,10 @@ export function parseCommands(text: string): { entries: ForwardEntry[]; problems
 			problem(t('names no target'));
 			continue;
 		}
+		if (!isListenAddress(address)) {
+			problem(t('{address} is not an address to listen on', { address }));
+			continue;
+		}
 		const slash = target.indexOf('/');
 		const kind = slash === -1 ? 'pods' : forwardKind(target.slice(0, slash));
 		const name = slash === -1 ? target : target.slice(slash + 1);
@@ -313,6 +334,10 @@ function readFile(text: string): { entries: ForwardEntry[]; problems: ImportProb
 			return;
 		}
 		const text = (key: string) => (typeof f[key] === 'string' ? (f[key]).trim() : '');
+		if (!isListenAddress(text('address'))) {
+			problem(t('{address} is not an address to listen on', { address: text('address') }));
+			return;
+		}
 		entries.push(
 			entry(kind, name, remote, {
 				namespace: text('namespace') || null,

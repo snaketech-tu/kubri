@@ -60,16 +60,29 @@ export function envVariables(forwards: EnvForward[]): [string, string][] {
 	});
 }
 
+/**
+ * A `.env` value: as it is when plain, else in double quotes with `\`, `"` and `$` escaped.
+ * Line breaks are left out everywhere, as they would start a variable or command of their own.
+ */
+function dotenvValue(value: string): string {
+	return /^[\w.:/[\]-]*$/.test(value) ? value : `"${value.replace(/[\\"$]/g, '\\$&')}"`;
+}
+
+/** A word for a POSIX shell, in single quotes: nothing in them is special but the quote itself. */
+function shellValue(value: string): string {
+	return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 /** The variables as a `.env` file, a JSON object or `export` lines for a POSIX shell. */
 export function envText(forwards: EnvForward[], format: EnvFormat): string {
-	const vars = envVariables(forwards);
+	const vars = envVariables(forwards).map(([k, v]) => [k, v.replace(/[\r\n]+/g, '')]);
 	switch (format) {
 		case 'dotenv':
-			return vars.map(([k, v]) => `${k}=${v}\n`).join('');
+			return vars.map(([k, v]) => `${k}=${dotenvValue(v)}\n`).join('');
 		case 'json':
 			return `${JSON.stringify(Object.fromEntries(vars), null, 2)}\n`;
 		case 'shell':
 			// Quoted, as `[` of an IPv6 address would be a pattern to the shell.
-			return vars.map(([k, v]) => `export ${k}='${v}'\n`).join('');
+			return vars.map(([k, v]) => `export ${k}=${shellValue(v)}\n`).join('');
 	}
 }

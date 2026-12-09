@@ -84,3 +84,29 @@ export function appliedSync(
 		...added
 	];
 }
+
+/** A row of an import, as far as giving it a local port goes. */
+export interface PortRow {
+	/** Why it cannot be kept: no such object or port. */
+	problem: string | null;
+	/** A favorite with this target and port is kept already, as the file has it. */
+	kept: boolean;
+	/** Checked to keep. */
+	keep: boolean;
+	/** The favorite kept already that it changes. */
+	old: FavoriteForward | null;
+}
+
+/** Whether a row can be kept at all. */
+export const usableRow = (r: PortRow) => !r.problem && !r.kept;
+
+/**
+ * The rows that get a local port, and the local ports of kept favorites they must leave alone:
+ * all but those of favorites the import changes or removes. A row left unchecked changes
+ * nothing, so it gets no port and its favorite keeps its own.
+ */
+export function portPlan<R extends PortRow>(rows: R[], kept: FavoriteForward[], removed: FavoriteForward[]): { planned: R[]; taken: number[] } {
+	const planned = rows.filter((r) => usableRow(r) && r.keep);
+	const leaving = [...planned.flatMap((r) => (r.old ? [r.old] : [])), ...removed];
+	return { planned, taken: kept.filter((f) => !leaving.some((l) => sameKept(l, f))).map((f) => f.localPort) };
+}
