@@ -116,6 +116,8 @@ mod tests {
             start_on_connect: false,
             group: "Checkout flow".into(),
             env: String::new(),
+            scheme: String::new(),
+            path: String::new(),
         }
     }
 

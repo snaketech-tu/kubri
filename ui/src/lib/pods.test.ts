@@ -96,7 +96,9 @@ describe('port-forwards', () => {
 			metadata: { name: 'web' },
 			spec: { ports: [{ name: 'web', port: 80, targetPort: 'http' }, { port: 53, protocol: 'UDP' }] }
 		};
-		expect(forwardablePorts(service)).toEqual([{ port: 80, name: 'web', detail: 'targets http' }]);
+		expect(forwardablePorts(service)).toEqual([{ port: 80, name: 'web', appProtocol: null, detail: 'targets http' }]);
+		const grpc: KubeObject = { kind: 'Service', metadata: { name: 'api' }, spec: { ports: [{ port: 9000, appProtocol: 'kubernetes.io/h2c' }] } };
+		expect(forwardablePorts(grpc)).toEqual([{ port: 9000, name: null, appProtocol: 'kubernetes.io/h2c', detail: 'targets 9000' }]);
 	});
 
 	it('suggests unprivileged local ports', () => {

@@ -75,6 +75,14 @@ pub struct FavoriteForward {
     /// did, so a missing value means yes.
     #[serde(default = "yes")]
     pub start_on_connect: bool,
+    /// How to reach it, such as `https` or `postgres`; empty to tell from the port.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub scheme: String,
+    /// A path to open after the address, such as `/admin`; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub path: String,
     /// The stack it belongs to, such as `Checkout flow`, to start and share with the others in
     /// it; empty for none, which groups it by its namespace.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -172,6 +180,10 @@ impl ContextSettings {
             }
         }
         self.production_labels = labels;
+        for forward in &mut self.forwards {
+            forward.scheme = forward.scheme.trim().to_ascii_lowercase();
+            forward.path = forward.path.trim().to_owned();
+        }
         self.color = self.color.trim().to_ascii_lowercase();
         self.integrations = self.integrations.normalized()?;
         let hex = self.color.strip_prefix('#').unwrap_or("");
@@ -1008,19 +1020,28 @@ mod tests {
         assert_eq!(favorite.address, "");
         assert_eq!(favorite.name, "");
         assert!(favorite.start_on_connect);
+        assert_eq!((favorite.scheme.as_str(), favorite.path.as_str()), ("", ""));
         // Favorites kept before stacks and variable names have neither, and keep none in the file.
         assert_eq!((favorite.group.as_str(), favorite.env.as_str()), ("", ""));
+        // Left out when empty, so the file stays as older versions wrote it.
         let json = serde_json::to_value(&favorite).unwrap();
-        assert!(json.get("group").is_none() && json.get("env").is_none());
+        assert!(
+            ["scheme", "path", "group", "env"]
+                .iter()
+                .all(|k| json.get(k).is_none())
+        );
         let mut prod = settings.context("prod");
         prod.forwards.push(FavoriteForward {
             name: "Shop".into(),
+            scheme: " HTTPS ".into(),
+            path: " /admin ".into(),
             group: " Checkout flow ".into(),
             env: " SHOP ".into(),
             ..favorite
         });
         settings.set_context("prod", prod).unwrap();
         let kept = &settings.context("prod").forwards[0];
+        assert_eq!((kept.scheme.as_str(), kept.path.as_str()), ("https", "/admin"));
         assert_eq!(
             (kept.group.as_str(), kept.env.as_str()),
             ("Checkout flow", "SHOP")

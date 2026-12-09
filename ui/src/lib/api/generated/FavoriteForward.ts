@@ -24,6 +24,14 @@ address: string,
  */
 startOnConnect: boolean, 
 /**
+ * How to reach it, such as `https` or `postgres`; empty to tell from the port.
+ */
+scheme?: string, 
+/**
+ * A path to open after the address, such as `/admin`; empty for none.
+ */
+path?: string, 
+/**
  * The stack it belongs to, such as `Checkout flow`, to start and share with the others in
  * it; empty for none, which groups it by its namespace.
  */

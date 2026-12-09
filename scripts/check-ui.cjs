@@ -12,7 +12,7 @@ const created=new Date(Date.now()-1200000).toISOString();
 const rows=['CrashLoopBackOff','Pending','Completed','Running'].map((status,i)=>({key:String(i),name:['emails','inventory','finished-job','api'][i],namespace:'shop',created,labels:{app:['emails','inventory','job','api'][i]},owners:[],cells:[['emails','inventory','finished-job','api'][i],status==='Running'?'1/1':'0/1',status,status==='CrashLoopBackOff'?8:0,'20m']}));
 const pod={apiVersion:'v1',kind:'Pod',metadata:{name:'emails',namespace:'shop',uid:'pod-1',resourceVersion:'10',creationTimestamp:created,labels:{app:'emails'}},spec:{nodeName:'worker-02',containers:[{name:'emails',image:'emails:1.0'}]},status:{phase:'Running',containerStatuses:[{name:'emails',ready:false,restartCount:8,state:{waiting:{reason:'CrashLoopBackOff'}},lastState:{terminated:{exitCode:1,reason:'Error'}}}]}};
 const event={kind:'Warning',reason:'BackOff',message:'Back-off restarting failed container',count:8,source:'kubelet',lastSeen:created,objectKind:'Pod',object:{resource:ref,namespace:'shop',name:'emails'}};
-const pulse={certificates:[],cpu:{used:2700,requested:2000,capacity:8000},memory:{used:900000000,requested:800000000,capacity:1600000000},kinds:[{kind:'Pod',resource:ref,total:4,ok:2,warning:1,failed:1,error:null}],events:{normal:4,warning:8,recent:[event,event],error:null}};
+const pulse={certificates:[],cpu:{used:2700,requested:2000,capacity:8000},memory:{used:900000000,requested:800000000,capacity:1600000000},kinds:[{kind:'Pod',resource:ref,total:4,ok:2,warning:1,failed:1,error:null}],events:{normal:4,warning:8,recent:[event,event],error:null},waiting:[],rollouts:[],top:{cpu:[],memory:[]},attention:[{kind:'Pod',object:event.object,health:'failed',state:'',objects:[{kind:'Pod',object:event.object,health:'failed',detail:'CrashLoopBackOff',container:'emails'}],unhealthy:1,event,reasons:['BackOff'],warnings:16}]};
 const k9s={dirs:[],files:[],aliases:[],hotkeys:[],plugins:[],skins:[],skin:null,readOnly:false,defaultView:null,thresholds:{cpu:{warn:70,critical:90},memory:{warn:70,critical:90}},logger:{tail:100,sinceSeconds:-1,showTime:false,textWrap:false,disableAutoscroll:false},portForwardAddress:null,jumps:[]};
 // The method of each change to an object, by its call.
 const CHANGES={replaceObject:'PUT',patchObject:'PATCH',deleteObject:'DELETE'};
@@ -62,9 +62,11 @@ const CHANGES={replaceObject:'PUT',patchObject:'PATCH',deleteObject:'DELETE'};
  await page.keyboard.press('Shift+Tab');await page.keyboard.press('Shift+Tab');assert.deepEqual(await marks(),['0']);
  await page.evaluate(()=>document.activeElement?.blur());
  await page.screenshot({path:path.join(out,'overview.png')});
+ // The pod that keeps restarting shows the last line its previous run logged.
+ await page.getByLabel('Needs attention').getByText('ERROR SMTP connection refused').waitFor();
  await page.locator('.signal').click();
  await page.getByRole('button',{name:'Read previous container logs',exact:true}).click();
- await page.getByText('ERROR SMTP connection refused',{exact:false}).waitFor();
+ await page.getByLabel('Pod inspector').getByText('ERROR SMTP connection refused',{exact:false}).waitFor();
  assert.match(await page.locator('.logs .live').getAttribute('title'),/Previous container/);
  await page.screenshot({path:path.join(out,'logs.png')});
  await page.getByRole('tab',{name:/^YAML/}).click();
