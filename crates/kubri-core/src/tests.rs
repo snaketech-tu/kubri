@@ -1386,6 +1386,8 @@ async fn favorites_start_a_few_at_a_time_and_report_in_their_order() {
             local_port: 0,
             address: String::new(),
             start_on_connect: true,
+            group: String::new(),
+            env: String::new(),
         })
         .collect();
     kubri

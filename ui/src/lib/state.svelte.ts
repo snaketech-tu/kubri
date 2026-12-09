@@ -70,6 +70,7 @@ import { Countdowns } from './countdowns';
 export * from './state/model';
 export { NO_CONTEXT_SETTINGS, legacyContextSettings } from './state/settings.svelte';
 export { byNamespace, favoriteKey, favoriteLabel, favoriteRoute, isForwardOf } from './state/favorites.svelte';
+export { byStack, favoriteMatches, matchesFilter, sharedPorts, stackNames, type FavoriteGroup } from './favorite-groups';
 
 /**
  * Global app state: kubeconfig contexts, the connected cluster and what is being browsed. The

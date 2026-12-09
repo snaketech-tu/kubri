@@ -57,6 +57,7 @@ import type { ExplainPrompt } from './generated/ExplainPrompt';
 import type { ExplainProvider } from './generated/ExplainProvider';
 import type { ExplainSettings } from './generated/ExplainSettings';
 import type { ExplainSubject } from './generated/ExplainSubject';
+import type { FavoriteCopy } from './generated/FavoriteCopy';
 import type { FavoriteForward } from './generated/FavoriteForward';
 import type { FavoriteStart } from './generated/FavoriteStart';
 import type { FieldTest } from './generated/FieldTest';
@@ -220,6 +221,7 @@ export type {
 	ExplainProvider,
 	ExplainSettings,
 	ExplainSubject,
+	FavoriteCopy,
 	FavoriteForward,
 	FavoriteStart,
 	FieldTest,
