@@ -132,10 +132,17 @@
 		void endEdit(f, e.currentTarget.form, false);
 	}
 
+	/** Saves the stack's name typed in, or with `save` false leaves it; the focus goes to the stack again. */
 	async function endStackRename(stack: string, input: HTMLInputElement, save: boolean) {
 		if (renamingStack !== stack) return;
 		renamingStack = null;
-		if (save) await app.favorites.renameStack(stack, input.value);
+		const hadFocus = document.activeElement === input;
+		const name = input.value.trim();
+		if (save && !(await app.favorites.renameStack(stack, name))) return;
+		if (!hadFocus) return;
+		await tick();
+		const key = `stack/${save ? name : stack}`;
+		list?.querySelector<HTMLButtonElement>(`button.fold[data-group="${CSS.escape(key)}"]`)?.focus();
 	}
 
 	const envOfFavorite = (f: FavoriteForward): EnvForward => ({ env: f.env, name: f.target.name, remotePort: f.remotePort, address: f.address, localPort: f.localPort });
@@ -281,7 +288,7 @@
 		subtitle={t('Local ports tunneled to pods. They keep running while you work elsewhere in Kubri, and move to another pod when theirs goes away.')}
 	>
 		{#snippet tools()}
-			{#if app.forwards.length || app.favorites.here.length > 5}
+			{#if app.forwards.length || app.favorites.here.length > 5 || filter}
 				<div class="filter"><SearchField bind:value={filter} bind:input={filterInput} label={t('Filter port-forwards and favorites')} /></div>
 			{/if}
 			{#if forwards.length}
@@ -406,7 +413,7 @@
 									/>
 								{:else}
 									<h4 class:mono={!group.stack}>
-										<button class="fold" aria-expanded={!folds} onclick={() => toggleFold(group)}>
+										<button class="fold" data-group={group.key} aria-expanded={!folds} onclick={() => toggleFold(group)}>
 											<span class="chevron" class:opened={!folds} aria-hidden="true">▾</span>
 											{group.stack ?? (group.namespace || t('No namespace'))}
 										</button>
