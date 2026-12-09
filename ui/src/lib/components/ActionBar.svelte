@@ -236,8 +236,9 @@
 	/* Room for a finger. */
 	@media (pointer: coarse) {
 		button {
-			min-height: 40px;
+			min-height: 44px;
 			padding-inline: 14px;
+			font-size: 15px;
 		}
 	}
 </style>

@@ -66,6 +66,11 @@
 	/** The last row was touched rather than clicked: a tap opens it, as a double click would be awkward. */
 	let touched = false;
 
+	/** Whether a click landed in the mark's cell, which marks the row instead of picking it. */
+	function inMark(e: MouseEvent): boolean {
+		return e.target instanceof Element && e.target.closest('td.check') !== null;
+	}
+
 	// Long lists render only the rows in view and a few around them, so 10,000 pods stay quick.
 	const WINDOWED_FROM = 300;
 	const OVERSCAN = 20;
@@ -155,8 +160,13 @@
 					class:cursor={i === cursor}
 					class:checked={selection.has(row.key)}
 					onpointerdown={(e) => (touched = e.pointerType === 'touch')}
-					onclick={() => (touched ? onopen(row) : onpick(row))}
-					ondblclick={() => onenter(row)}
+					onclick={(e) => {
+						// The mark's cell marks the row: its label passes the click on to the box.
+						if (inMark(e)) return;
+						if (touched) onopen(row);
+						else onpick(row);
+					}}
+					ondblclick={(e) => !inMark(e) && onenter(row)}
 					oncontextmenu={(e) => {
 						e.preventDefault();
 						onmenu(row, e.clientX, e.clientY);
@@ -167,16 +177,19 @@
 					}}
 				>
 					<td class="check">
-						<input
-							type="checkbox"
-							tabindex="-1"
-							aria-label={t('Mark {name}', { name: row.name })}
-							checked={selection.has(row.key)}
-							onclick={(e) => {
-								e.stopPropagation();
-								onmark(row);
-							}}
-						/>
+						<!-- The whole cell marks the row, so a finger need not hit the box itself. -->
+						<label>
+							<input
+								type="checkbox"
+								tabindex="-1"
+								aria-label={t('Mark {name}', { name: row.name })}
+								checked={selection.has(row.key)}
+								onclick={(e) => {
+									e.stopPropagation();
+									onmark(row);
+								}}
+							/>
+						</label>
 					</td>
 					{#each columns as column (column.label + column.index)}
 						{@const raw = cellText(cells, row, column)}
@@ -432,7 +445,14 @@
 	}
 	.check {
 		width: 34px;
-		padding: 0 0 0 14px;
+		padding: 0;
+	}
+	.check label {
+		display: flex;
+		align-items: center;
+		min-height: 40px;
+		padding-left: 14px;
+		cursor: pointer;
 	}
 	/* The marks stay in sight, quieter until the row is pointed at, chosen or marked. */
 	.check input {
@@ -580,5 +600,39 @@
 	}
 	.bad {
 		color: var(--bad);
+	}
+	/* Nothing is pointed at on a touch screen: the marks and the row menu show all the time, the
+	   menu button big enough for a finger. Rows are taller and their text a step bigger, by
+	   TOUCH_TEXT in list-cells.ts, which fits the columns to it. */
+	@media (hover: none) and (pointer: coarse) {
+		table {
+			font-size: 14px;
+		}
+		th {
+			font-size: 13px;
+		}
+		.sort {
+			padding: 13px 0;
+		}
+		td {
+			height: 52px;
+		}
+		td.name {
+			font-size: 14px;
+		}
+		.check label {
+			min-height: 52px;
+		}
+		.check input {
+			opacity: 1;
+		}
+		.more {
+			padding: 0 2px;
+		}
+		.more button {
+			width: 36px;
+			height: 36px;
+			opacity: 1;
+		}
 	}
 </style>

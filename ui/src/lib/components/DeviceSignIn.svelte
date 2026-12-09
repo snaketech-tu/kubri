@@ -18,11 +18,15 @@
 
 	/** How often a device that asked to be added looks whether the computer answered. */
 	const POLL_MS = 1000;
+	/** Looks in a row without an answer before the page says that the computer does not answer. */
+	const UNANSWERED = 5;
 
 	let step = $state<Step>(session.pairing ? { kind: 'name' } : { kind: 'sign-in' });
 	let name = $state(guessedName(navigator.userAgent));
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	/** Whether the computer stopped answering while this device waits for approval. */
+	let unreachable = $state(false);
 	const works = passkeysWork();
 	const named = $derived(name.trim().length > 0 && name.trim().length <= 60);
 
@@ -62,14 +66,19 @@
 	$effect(() => {
 		if (step.kind !== 'waiting') return;
 		const id = step.id;
+		let missed = 0;
 		const timer = setInterval(() => {
 			pairingProgress(id).then(
 				(progress) => {
+					missed = 0;
+					unreachable = false;
 					if (step.kind !== 'waiting' || step.id !== id || progress.state === 'waiting') return;
 					step = progress.state === 'approved' ? { kind: 'approved', id, options: progress.options } : { kind: progress.state };
 				},
 				() => {
-					// The next look asks again.
+					// The next look asks again; after a few, the page says so.
+					missed++;
+					unreachable = missed >= UNANSWERED;
 				}
 			);
 		}, POLL_MS);
@@ -118,7 +127,11 @@
 			<h1>{t('Approve it at the computer')}</h1>
 			<p class="intro">{t('Check that your computer shows the same code, then approve this device there.')}</p>
 			<p class="code" aria-label={step.code}>{step.code.slice(0, 3)}<span class="gap"></span>{step.code.slice(3)}</p>
-			<p class="hint waiting" role="status">{t('Waiting for the computer…')}</p>
+			{#if unreachable}
+				<p class="error" role="alert">{t('Kubri on your computer does not answer. Check that it still runs there; this page keeps asking.')}</p>
+			{:else}
+				<p class="hint waiting" role="status">{t('Waiting for the computer…')}</p>
+			{/if}
 		{:else if step.kind === 'approved'}
 			{@const { id, options } = step}
 			<h1>{t('Approved')}</h1>

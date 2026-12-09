@@ -133,4 +133,16 @@
 	.fill.full {
 		background: var(--bad);
 	}
+	/* Text a step bigger on a touch screen. */
+	@media (hover: none) and (pointer: coarse) {
+		.glance {
+			font-size: 14px;
+		}
+		h3 {
+			font-size: 15px;
+		}
+		.strain {
+			font-size: 12.5px;
+		}
+	}
 </style>

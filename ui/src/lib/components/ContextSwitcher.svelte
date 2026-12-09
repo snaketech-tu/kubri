@@ -8,6 +8,7 @@
 	import { relative } from '../format';
 	import { switcherOrder } from '../places';
 	import { CHECK_AT_MOST, reach, STALE_MS } from '../reach.svelte';
+	import { touchScreen } from '../touch';
 
 	let query = $state('');
 	let input = $state<HTMLInputElement>();
@@ -34,7 +35,7 @@
 		if (!app.contextMenuOpen) return;
 		untrack(() => {
 			query = '';
-			queueMicrotask(() => input?.focus());
+			if (!touchScreen()) queueMicrotask(() => input?.focus());
 			// Picks up contexts added to the kubeconfig since Kubri started.
 			void app.reloadContexts(true);
 			// So that a context that is down says so before anyone waits for it.
@@ -49,11 +50,12 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') app.contextMenuOpen = false;
 		if (e.key === 'Enter' && filtered[0]) choose(filtered[0].name);
 	}
 
 	function onwindowkeydown(e: KeyboardEvent) {
+		// Here, not on the search field: on touch screens the field does not take focus when it opens.
+		if (e.key === 'Escape' && app.contextMenuOpen) app.contextMenuOpen = false;
 		// Ctrl/Cmd+Shift+C opens the switcher from anywhere.
 		if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
 			e.preventDefault();
@@ -95,7 +97,7 @@
 		<div class="menu" role="listbox">
 			<div class="search">
 				<input bind:this={input} bind:value={query} {onkeydown} aria-label={t('Search contexts')} placeholder={t('Search contexts…')} />
-				<button class="reload" onclick={() => app.reloadContexts()} title={t('Reload kubeconfig')}>↻</button>
+				<button class="reload" onclick={() => app.reloadContexts()} title={t('Reload kubeconfig')} aria-label={t('Reload kubeconfig')}>↻</button>
 			</div>
 			<ul>
 				{#each filtered as ctx (ctx.name)}
@@ -347,5 +349,41 @@
 	.empty {
 		padding: 12px;
 		color: var(--text-muted);
+	}
+	/* In a phone's header the button starts right of the menu button: the list spans the screen. */
+	@media (max-width: 720px) {
+		.menu {
+			position: fixed;
+			top: calc(env(safe-area-inset-top) + 52px);
+			right: calc(env(safe-area-inset-right) + 8px);
+			left: calc(env(safe-area-inset-left) + 8px);
+			width: auto;
+		}
+	}
+	/* Rows a finger can pick, below a header made taller for it. */
+	@media (hover: none) and (pointer: coarse) {
+		.current {
+			min-height: 44px;
+		}
+		li button {
+			padding: 12px;
+			font-size: 15px;
+		}
+		li button .meta {
+			font-size: 13px;
+		}
+		.reload {
+			width: 44px;
+		}
+	}
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		.menu {
+			top: calc(env(safe-area-inset-top) + 60px);
+		}
+		/* Beside the header's bigger buttons, every pixel goes to the context's name. */
+		.current {
+			gap: 6px;
+			padding-inline: 6px;
+		}
 	}
 </style>

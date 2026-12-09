@@ -365,3 +365,56 @@ table {
 		display: none !important;
 	}
 }
+
+/* Touch screens: a field under 16px makes iOS zoom in when it gets focus, and the page stays
+   zoomed. Components size their own fields, so this has to win. */
+@media (hover: none) and (pointer: coarse) {
+	input:not([type='checkbox'], [type='radio']),
+	select,
+	textarea,
+	.cm-editor {
+		font-size: 16px !important;
+	}
+	/* Pulling down at the top would reload Kubri and end its shells and log streams. */
+	html,
+	body {
+		overscroll-behavior-y: none;
+	}
+	body {
+		-webkit-tap-highlight-color: transparent;
+	}
+}
+
+/* Touch screens: controls a finger can hit, about 44px as phones recommend, and text a step
+   bigger, as it is held further away than a mouse is used. Components that size their own
+   controls do so beside their other styles. */
+@media (hover: none) and (pointer: coarse) {
+	body {
+		font-size: 15px;
+	}
+	.btn {
+		min-height: 40px;
+		padding: 8px 14px;
+		font-size: 14px;
+	}
+	.btn.small {
+		min-height: 32px;
+		font-size: 13px;
+	}
+	.segmented button {
+		min-height: 36px;
+		padding-inline: 12px;
+		font-size: 14px;
+	}
+	.notice {
+		font-size: 14px;
+	}
+	input[type='checkbox'] {
+		width: 20px;
+		height: 20px;
+	}
+	input[type='checkbox']::before {
+		width: 12px;
+		height: 12px;
+	}
+}

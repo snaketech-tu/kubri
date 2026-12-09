@@ -37,11 +37,12 @@ The approval holds for 30 days. Once paired, open the address again on the phone
 
 ## On the phone
 
-Kubri on a phone shows the clusters you allowed, with the same lists and details as on your computer, laid out for a small screen. What differs:
+Kubri on a phone shows the clusters you allowed, with the same lists and details as on your computer, laid out for a small screen, with buttons and text big enough for a finger. What differs:
 
 - **Every change asks for the passkey.** Scaling, restarting, deleting, editing YAML, a shell, and showing the values of Secrets each open a sheet that says what you confirm. Cancel, and nothing happens.
 - **Secrets show their size, not their values**, such as "hidden, 12 bytes". **Show values** shows them on this device for 5 minutes, after the passkey. To edit a Secret, show its values first.
-- **What runs on the computer is not offered**: port-forwards, benchmarks, snapshots, plugins, the local terminal and kubeconfig files. Kubri's settings are changed at the computer; on the phone, only its own colors and language change.
+- **What runs on the computer is not offered**: port-forwards, benchmarks, snapshots, plugins, the local terminal and kubeconfig files. Kubri's settings are changed at the computer, and so are columns, saved searches and read-only; on the phone, only its own colors and language change.
+- **A shell has the keys a phone lacks**: a row below it with Esc, Tab, Ctrl+C, Ctrl+D and the arrows.
 - **Guard rails stay.** Read-only and locked contexts stay that way. A device approved with **Never change production** cannot change a context or namespace marked as production. This keeps production safe from a slip, not from someone set on misusing the device: objects outside namespaces, such as a ClusterRoleBinding, reach every namespace. Give change rights only to devices you would trust with your laptop.
 - **Sessions end.** With **Only my devices**, after 30 minutes without use and after 12 hours at the latest. On the internet, after 10 minutes. The phone then asks for the passkey again. Signing out starts the page over, so nothing of your clusters stays on it.
 

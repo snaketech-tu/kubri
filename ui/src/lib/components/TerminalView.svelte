@@ -2,8 +2,10 @@
 	import { t } from '../i18n';
 	import { untrack } from 'svelte';
 	import { backend, type ObjectRef, type TerminalMode } from '../api';
+	import type { Terminal } from '@xterm/xterm';
 	import { mountTerminal, TERMINAL_BACKGROUND } from '../terminal';
 	import { plainOptions } from '../select';
+	import { SOFT_KEYS, softKeyData, type SoftKey } from '../softkeys';
 	import Select from './Select.svelte';
 
 	let {
@@ -30,6 +32,32 @@
 	let connectedTo = $state('');
 	let restarts = $state(0);
 	let element = $state<HTMLDivElement>();
+	/** The terminal shown, which the keys a phone lacks type into. */
+	let terminal: Terminal | null = null;
+
+	const KEY_LABELS: Record<SoftKey, string> = {
+		Esc: 'Esc',
+		Tab: 'Tab',
+		'Ctrl+C': '^C',
+		'Ctrl+D': '^D',
+		Up: '↑',
+		Down: '↓',
+		Left: '←',
+		Right: '→'
+	};
+	/** What a screen reader says: the arrows in words, the other keys by their names. */
+	function keyName(key: SoftKey): string | undefined {
+		if (key === 'Up') return t('Arrow up');
+		if (key === 'Down') return t('Arrow down');
+		if (key === 'Left') return t('Arrow left');
+		if (key === 'Right') return t('Arrow right');
+		return key.startsWith('Ctrl') ? key : undefined;
+	}
+
+	/** Types `key` as if pressed: the terminal sends it on like any key. */
+	function press(key: SoftKey) {
+		terminal?.input(softKeyData(key, terminal.modes.applicationCursorKeysMode));
+	}
 
 	$effect(() => {
 		void restarts;
@@ -37,6 +65,7 @@
 		// Read here, so that a change opens a new terminal: the terminal connects once its fonts are in.
 		const [to, wantedContainer, wantedMode] = [target, container, mode];
 		return mountTerminal(element, (term) => {
+			terminal = term;
 			status = 'connecting';
 			const starting = wantedMode === 'shell' ? t('Starting a shell in {name}…', { name: to.name }) : t('Attaching to {name}…', { name: to.name });
 			term.write(`\x1b[2m${starting}\x1b[0m\r\n`);
@@ -84,6 +113,17 @@
 		<button onclick={() => restarts++}>{status === 'exited' ? t('Reconnect') : t('Restart')}</button>
 	</div>
 	<div class="screen"><div class="host" bind:this={element}></div></div>
+	<!-- Only on touch screens. Pressing keeps the focus in the terminal, so its keyboard stays. -->
+	<div class="keys" role="group" aria-label={t('Extra keys')}>
+		{#each SOFT_KEYS as key (key)}
+			<button
+				onpointerdown={(e) => e.preventDefault()}
+				onmousedown={(e) => e.preventDefault()}
+				onclick={() => press(key)}
+				aria-label={keyName(key)}>{KEY_LABELS[key]}</button
+			>
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -126,6 +166,26 @@
 		overflow: hidden;
 		padding: 6px 0 6px 10px;
 		background: var(--terminal-bg);
+	}
+	.keys {
+		display: none;
+	}
+	@media (hover: none) and (pointer: coarse) {
+		.keys {
+			display: flex;
+			gap: 4px;
+			padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+			overflow-x: auto;
+			border-top: 1px solid var(--border-subtle);
+		}
+		.keys button {
+			flex: 1 1 0;
+			min-width: 36px;
+			padding: 0 4px;
+			min-height: 44px;
+			font-family: var(--mono);
+			font-size: 15px;
+		}
 	}
 	/* xterm sizes itself to this element, which must not have padding. */
 	.host {

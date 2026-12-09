@@ -377,4 +377,23 @@
 		background: var(--accent);
 		color: var(--on-accent);
 	}
+	/* Text a step bigger on a touch screen, and buttons a finger can hit. */
+	@media (hover: none) and (pointer: coarse) {
+		.problem {
+			font-size: 14px;
+		}
+		h3 {
+			font-size: 15px;
+		}
+		button {
+			min-height: 40px;
+			font-size: 14px;
+		}
+		code {
+			font-size: 13px;
+		}
+		.small {
+			font-size: 13px;
+		}
+	}
 </style>

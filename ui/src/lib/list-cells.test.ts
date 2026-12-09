@@ -89,4 +89,12 @@ describe('fitColumns', () => {
 		expect(narrow.left).toContain('Age');
 		expect(narrow.drawn.map((c) => c.label)).toEqual(expect.arrayContaining(['Name', 'Status']));
 	});
+
+	it('lets a long name give way to the status on a phone, but not in a window', () => {
+		const shown = [cell('Name', 0), cell('Status', 2)];
+		expect(fitColumns(source(), shown, [row('Running')], 270).nameMax).toBe(135);
+		expect(fitColumns(source(), shown, [row('Running')], 318).nameMax).toBe(159);
+		expect(fitColumns(source(), shown, [row('Running')], 460).nameMax).toBe(200);
+		expect(fitColumns(source(), shown, [row('Running')], 1000).nameMax).toBe(400);
+	});
 });

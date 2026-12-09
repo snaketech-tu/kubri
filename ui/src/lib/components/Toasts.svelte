@@ -11,8 +11,8 @@
 <style>
 	.toasts {
 		position: fixed;
-		right: 16px;
-		bottom: 40px;
+		right: calc(16px + env(safe-area-inset-right));
+		bottom: calc(40px + env(safe-area-inset-bottom));
 		z-index: 60;
 		display: flex;
 		flex-direction: column;

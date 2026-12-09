@@ -134,6 +134,16 @@
 		return () => media.removeEventListener('change', update);
 	});
 	const desktop = isTauri();
+	// A phone colors its status bar, and an app added to its home screen its top, from
+	// theme-color: the top bar's color as Kubri shows it now, a skin's or light or dark as picked.
+	$effect(() => {
+		if (desktop) return;
+		void app.appearance.dark;
+		void app.appearance.skin;
+		const color = getComputedStyle(document.documentElement).getPropertyValue('--surface-1').trim();
+		if (!color) return;
+		for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) meta.content = color;
+	});
 	// The level kept from the last start; the window opens at 100%.
 	$effect(() =>
 		untrack(() => {
@@ -276,8 +286,10 @@
 	});
 	const unlockLeft = $derived(app.rails.unlockedUntil === null ? null : Math.max(0, Math.ceil((app.rails.unlockedUntil - now) / 1000)));
 	const lockFixed = $derived(readOnlyFixed(app.rails.guard, app.k9s?.readOnly ?? false, app.contextSettings.readOnly));
+	// A remote device cannot lock or unlock: the switch only says why it is read-only.
+	const lockShown = $derived(lockFixed || session.remote);
 	const lockTitle = $derived(
-		lockFixed
+		lockShown
 			? `${readOnlyReason(app.rails.guard, app.contextSettings.readOnly, app.k9s?.readOnly ?? false)}.`
 			: app.contextSettings.readOnly
 				? t('Read-only in Kubri: no edits, deletes, scaling or shells. Click to allow changes.')
@@ -349,7 +361,14 @@
 				</button>
 			</div>
 			<ContextSwitcher />
-			{#if app.cluster && !app.snapshot}
+			{#if app.cluster && !app.snapshot && session.remote}
+				<!-- A device sees how the context is marked, but its settings are changed at the computer. -->
+				{#if app.environment}
+					<span class="environment">
+						<span class="badge" class:production={app.production}>{app.environment}</span>
+					</span>
+				{/if}
+			{:else if app.cluster && !app.snapshot}
 				<details class="environment" {@attach dropdown}>
 					<summary
 						class:set={app.environment}
@@ -409,28 +428,32 @@
 			>
 				<Icon name={app.appearance.dark ? 'sun' : 'moon'} />
 			</button>
-			<button
-				class="mode"
-				data-tour="read-only"
-				class:locked={app.readOnly}
-				class:unlocked={app.rails.unlockedUntil !== null}
-				role="switch"
-				aria-checked={app.readOnly}
-				aria-label={t('Read-only')}
-				disabled={!app.cluster || lockFixed}
-				onclick={() => app.rails.toggleReadOnly()}
-				title={lockTitle}
-			>
-				<Icon name={app.readOnly ? 'lock' : 'unlock'} size={15} />
-				{t('Read-only')}{unlockLeft !== null ? ` · ${Math.floor(unlockLeft / 60)}:${String(unlockLeft % 60).padStart(2, '0')}` : ''}
-				<span class="track" aria-hidden="true"><span class="knob"></span></span>
-			</button>
+			{#if !session.remote || app.readOnly}
+				<button
+					class="mode"
+					data-tour="read-only"
+					class:locked={app.readOnly}
+					class:unlocked={app.rails.unlockedUntil !== null}
+					role="switch"
+					aria-checked={app.readOnly}
+					aria-label={t('Read-only')}
+					disabled={!app.cluster || lockShown}
+					onclick={() => app.rails.toggleReadOnly()}
+					title={lockTitle}
+				>
+					<Icon name={app.readOnly ? 'lock' : 'unlock'} size={15} />
+					{t('Read-only')}{unlockLeft !== null ? ` · ${Math.floor(unlockLeft / 60)}:${String(unlockLeft % 60).padStart(2, '0')}` : ''}
+					<span class="track" aria-hidden="true"><span class="knob"></span></span>
+				</button>
+			{/if}
 			<button class="square help" onclick={() => (app.helpOpen = true)} title="{t('Keys and commands')} (?)" aria-label={t('Help')}>
 				?
 			</button>
 			{#if session.required}
 				{@const who = session.person?.name ?? session.device?.name}
-				<button class="sign-out" onclick={signOut} title={who ? t('Signed in as {name}', { name: who }) : undefined}>{t('Sign out')}</button>
+				<button class="sign-out" onclick={signOut} title={who ? t('Signed in as {name}', { name: who }) : undefined} aria-label={t('Sign out')}>
+					<Icon name="signout" size={16} /><span>{t('Sign out')}</span>
+				</button>
 			{/if}
 		</header>
 
@@ -666,6 +689,22 @@
 		background: color-mix(in srgb, var(--bad) 16%, var(--surface-1));
 		color: var(--bad);
 	}
+	/* How a device sees the context marked: the same colors as the settings button, but no button. */
+	.environment .badge {
+		padding: 6px 8px;
+		border-radius: 7px;
+		background: color-mix(in srgb, var(--warn) 16%, var(--surface-1));
+		color: var(--warn);
+		font-size: 10.5px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		white-space: nowrap;
+	}
+	.environment .badge.production {
+		background: color-mix(in srgb, var(--bad) 16%, var(--surface-1));
+		color: var(--bad);
+	}
 	.environment .popover {
 		position: absolute;
 		top: calc(100% + 8px);
@@ -799,12 +838,18 @@
 	}
 	.sign-out {
 		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 6px;
 		padding: 6px 10px;
 		border: 1px solid var(--border);
 		border-radius: 7px;
 		background: none;
 		color: var(--text-muted);
 		font-size: 12px;
+	}
+	.sign-out > :global(svg) {
+		display: none;
 	}
 	.sign-out:hover {
 		border-color: var(--accent);
@@ -987,11 +1032,57 @@
 			min-width: 0;
 			max-width: none;
 		}
+		/* An icon, so the context and namespace keep the room for their names. */
+		.sign-out {
+			padding: 6px 8px;
+		}
+		.sign-out span {
+			display: none;
+		}
+		.sign-out > :global(svg) {
+			display: block;
+		}
+		/* Within the screen, whatever is left of the button. */
+		.environment .popover {
+			position: fixed;
+			top: calc(env(safe-area-inset-top) + 52px);
+			right: calc(env(safe-area-inset-right) + 8px);
+			left: calc(env(safe-area-inset-left) + 8px);
+			width: auto;
+		}
 	}
-	/* Keys and their help mean nothing on a touch screen without a keyboard. */
+	/* Keys and their help mean nothing on a touch screen without a keyboard. The header's buttons
+	   are big enough for a finger. */
 	@media (hover: none) and (pointer: coarse) {
 		.help {
 			display: none;
+		}
+		.history button,
+		.square {
+			width: 44px;
+			height: 44px;
+		}
+		.palette-button,
+		.sign-out {
+			min-width: 44px;
+			min-height: 44px;
+			justify-content: center;
+		}
+		.sign-out {
+			font-size: 14px;
+		}
+		.mode {
+			min-height: 44px;
+		}
+		header :global(:is(.switcher .current, .picker)) {
+			min-height: 44px;
+			font-size: 15px;
+		}
+	}
+	/* The header is taller there: the popover starts below it. */
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		.environment .popover {
+			top: calc(env(safe-area-inset-top) + 60px);
 		}
 	}
 </style>

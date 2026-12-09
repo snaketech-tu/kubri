@@ -258,11 +258,19 @@ export function statusIcon(column: DisplayColumn, tone: Tone): IconName | null {
 }
 
 /**
+ * How much bigger a list's text is on a touch screen, as ResourceTable draws it there: 14px for
+ * the names' 12.5px. Lists fit their columns to it.
+ */
+export const TOUCH_TEXT = 14 / 12.5;
+
+/**
  * The columns that fit in `space` pixels, the least important left out first, and how wide a
  * name may be: a long name is cut short before other columns go; its whole name is in the tooltip.
+ * A name gets 200 pixels or 40% of the width, but never more than half of it, so on a phone the
+ * status still fits beside it.
  */
 export function fitColumns(s: CellSource, columns: DisplayColumn[], rows: Row[], space: number) {
-	const nameMax = Math.max(200, Math.round(space * 0.4));
+	const nameMax = Math.max(Math.round(space * 0.4), Math.min(200, Math.round(space * 0.5)));
 	const sample = rows.slice(0, 200);
 	const fit = columns.map((c) => {
 		const rank = columnRank(c.label, c.kind, isNameColumn(c));

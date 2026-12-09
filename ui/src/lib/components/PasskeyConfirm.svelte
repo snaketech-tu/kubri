@@ -111,4 +111,11 @@
 		border: 1px solid var(--border);
 		background: var(--surface-1);
 	}
+	/* On a phone the sheet sits at the bottom, where the thumb is. */
+	@media (max-width: 720px) {
+		.dialog {
+			width: calc(100vw - 16px);
+			margin: auto auto calc(8px + env(safe-area-inset-bottom));
+		}
+	}
 </style>

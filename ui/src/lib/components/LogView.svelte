@@ -32,6 +32,7 @@
 	import Icon from './Icon.svelte';
 	import LogRate from './LogRate.svelte';
 	import Select from './Select.svelte';
+	import { touchScreen } from '../touch';
 
 	let {
 		target,
@@ -79,7 +80,8 @@
 	// Only the starting value; the checkbox owns it afterwards.
 	let previous = $state(untrack(() => startPrevious));
 	let timestamps = $state(logger?.showTime ?? false);
-	let wrap = $state(logger?.textWrap ?? false);
+	// A phone is too narrow to scroll every line sideways.
+	let wrap = $state((logger?.textWrap ?? false) || touchScreen());
 	let range = $state(startRange);
 	/** Lines from Loki instead of the cluster: history beyond the pods that exist now. */
 	let loki = $state(false);
@@ -573,7 +575,9 @@
 				<label title={t('Keep the latest line in view (s)')}><input type="checkbox" checked={stick} onchange={toggleAutoscroll} /> {t('Autoscroll')}</label>
 			</div>
 		</details>
-		<button class="export" onclick={save} title={t('Save the shown lines (Ctrl+S)')}><Icon name="download" size={15} /> {t('Export')}</button>
+		<button class="export" onclick={save} title={t('Save the shown lines (Ctrl+S)')} aria-label={t('Export')}
+			><Icon name="download" size={15} /> <span>{t('Export')}</span></button
+		>
 	</div>
 	{#if loki}
 		<form
@@ -1184,5 +1188,41 @@
 		color: var(--on-accent);
 		box-shadow: var(--shadow);
 		font-size: 12px;
+	}
+	/* On a phone the controls take less of the height the lines need: Export as an icon, and the
+	   stream's state clipped on the row of its buttons. */
+	@media (max-width: 720px) {
+		.toolbar {
+			gap: 6px;
+			padding: 6px 12px;
+		}
+		.export span {
+			display: none;
+		}
+		.stream-state {
+			flex-wrap: nowrap;
+			padding: 4px 12px;
+		}
+		.state {
+			flex: 1 1 0;
+			min-width: 0;
+			overflow: hidden;
+			white-space: nowrap;
+		}
+	}
+	/* Buttons a finger can hit, and lines a step bigger; the bar stays low for the lines' sake. */
+	@media (hover: none) and (pointer: coarse) {
+		.toolbar button,
+		.buttons button,
+		.end button {
+			min-height: 36px;
+			font-size: 13.5px;
+		}
+		.stream-state {
+			font-size: 13px;
+		}
+		.line {
+			font-size: 13px;
+		}
 	}
 </style>

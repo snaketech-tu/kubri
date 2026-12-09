@@ -654,4 +654,25 @@
 	.bad {
 		color: var(--bad);
 	}
+	/* Text a step bigger on a touch screen, and buttons a finger can hit. */
+	@media (hover: none) and (pointer: coarse) {
+		.describe {
+			font-size: 14.5px;
+		}
+		h3 {
+			font-size: 15px;
+		}
+		.facts.small dd,
+		.chip,
+		.mono {
+			font-size: 13px;
+		}
+		th {
+			font-size: 12px;
+		}
+		.copy {
+			min-height: 32px;
+			font-size: 13px;
+		}
+	}
 </style>
