@@ -753,8 +753,8 @@ export class AppState {
 	 */
 	rowActions: (() => { label: string; actions: MenuAction[] } | null) | null = null;
 
-	/** Opens an object's details, connecting to its context first if it is another one. */
-	async openObject(target: ObjectRef, kind = target.resource.plural) {
+	/** Opens an object's details on `tab`, connecting to its context first if it is another one. */
+	async openObject(target: ObjectRef, kind = target.resource.plural, tab: DetailsTab = 'describe') {
 		if (target.context && target.context !== this.cluster?.context) {
 			await this.switchContext(target.context);
 			if (this.cluster?.context !== target.context) return;
@@ -764,7 +764,7 @@ export class AppState {
 			this.toast(this.cluster ? t('{context} has no {kind}', { context: this.cluster.context, kind }) : t('This cluster has no {kind}', { kind }), 'bad');
 			return;
 		}
-		this.showDetails(resource, { resource: refOf(resource), namespace: target.namespace, name: target.name });
+		this.showDetails(resource, { resource: refOf(resource), namespace: target.namespace, name: target.name }, tab);
 	}
 
 	/** Searches objects by name, label and field, here or in several contexts. */

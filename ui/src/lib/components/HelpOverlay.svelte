@@ -168,6 +168,8 @@
 				['o', t('Open in the browser')],
 				['c  or  Enter', t('Copy URL')],
 				['s', t('Favorite: start whenever Kubri connects')],
+				['r', t('Reconnect: move to the newest ready pod')],
+				['l', t("Logs of the forward's pod")],
 				['Ctrl+D', t('Stop')]
 			]
 		],

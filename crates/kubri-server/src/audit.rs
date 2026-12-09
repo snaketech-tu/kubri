@@ -359,6 +359,7 @@ fn call_action(call: &str) -> Option<&'static str> {
         "startPortForward" => "port-forward",
         "startFavoriteForwards" => "port-forward favorites",
         "stopPortForward" => "stop port-forward",
+        "reconnectPortForward" => "reconnect port-forward",
         "startBenchmark" => "benchmark",
         "cordon" => "cordon",
         "drain" => "drain",

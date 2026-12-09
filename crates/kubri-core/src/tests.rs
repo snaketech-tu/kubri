@@ -304,6 +304,7 @@ async fn connected(client: Client) -> Kubri {
         resource("", "v1", "pods", "Pod", true),
         resource("", "v1", "configmaps", "ConfigMap", true),
         resource("apps", "v1", "deployments", "Deployment", true),
+        resource("", "v1", "services", "Service", true),
     ];
     let info = ClusterInfo {
         context: "test".into(),
@@ -1226,4 +1227,309 @@ async fn team_members_get_only_logs_they_may_read_from_a_loki_given_by_url() {
     base.loki_logs(&request(Some(r#"{namespace="kube-system"}"#)))
         .await
         .unwrap();
+}
+
+/// The pods of the Deployment `web` in `shop`, as the fake cluster of [`rollout`] has them.
+type FakePods = Arc<std::sync::Mutex<Vec<Value>>>;
+
+fn web_pod(name: &str, created: &str, ready: bool, terminating: bool) -> Value {
+    let mut pod = serde_json::json!({
+        "apiVersion": "v1", "kind": "Pod",
+        "metadata": { "name": name, "namespace": "shop", "creationTimestamp": created, "labels": { "app": "web" } },
+        "status": {
+            "phase": "Running",
+            "conditions": [{ "type": "Ready", "status": if ready { "True" } else { "False" } }]
+        }
+    });
+    if terminating {
+        pod["metadata"]["deletionTimestamp"] = "2026-10-27T13:00:00Z".into();
+    }
+    pod
+}
+
+/// A cluster with the Deployment and the Service `web` (port 80 to 8080), whose pods are what
+/// `pods` holds when asked, and the requests it got. Every watch ends at once as expired, so its
+/// pods are listed again, and it refuses streams to pods, which are not needed.
+async fn rollout(pods: &FakePods) -> (Kubri, Arc<std::sync::Mutex<Vec<testing::Recorded>>>) {
+    let pods = Arc::clone(pods);
+    let (client, requests) = testing::client(move |req| {
+        let path = req.uri.split('?').next().unwrap_or_default();
+        let listed = pods.locked().clone();
+        let deployment = serde_json::json!({
+            "apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": { "name": "web", "namespace": "shop" },
+            "spec": { "selector": { "matchLabels": { "app": "web" } } }
+        });
+        let service = serde_json::json!({
+            "apiVersion": "v1", "kind": "Service",
+            "metadata": { "name": "web", "namespace": "shop" },
+            "spec": { "selector": { "app": "web" }, "ports": [{ "port": 80, "targetPort": 8080 }] }
+        });
+        match path {
+            "/apis/apps/v1/namespaces/shop/deployments/web" => (200, deployment.to_string()),
+            "/api/v1/namespaces/shop/services/web" => (200, service.to_string()),
+            "/api/v1/namespaces/shop/pods" if req.uri.contains("watch=") => {
+                let expired: Value = serde_json::from_str(&testing::status(410, "expired")).unwrap_or_default();
+                (200, serde_json::json!({ "type": "ERROR", "object": expired }).to_string())
+            }
+            "/api/v1/namespaces/shop/pods" => (
+                200,
+                serde_json::json!({ "apiVersion": "v1", "kind": "PodList", "metadata": { "resourceVersion": "1" }, "items": listed })
+                    .to_string(),
+            ),
+            _ if path.ends_with("/portforward") => (400, testing::status(400, "no upgrade")),
+            _ => match listed.iter().find(|p| path == format!("/api/v1/namespaces/shop/pods/{}", p["metadata"]["name"].as_str().unwrap_or_default())) {
+                Some(pod) => (200, pod.to_string()),
+                None => (404, testing::status(404, "not found")),
+            },
+        }
+    });
+    (connected(client).await, requests)
+}
+
+fn forward_to(plural: &str, name: &str) -> PortForwardRequest {
+    let group = if plural == "deployments" { "apps" } else { "" };
+    PortForwardRequest {
+        target: ObjectRef {
+            context: None,
+            resource: ResourceRef {
+                group: group.into(),
+                version: "v1".into(),
+                plural: plural.into(),
+            },
+            namespace: Some("shop".into()),
+            name: name.into(),
+        },
+        remote_port: 8080,
+        local_port: None,
+        address: None,
+    }
+}
+
+/// The only forward, once `done` holds for it.
+async fn forward_once(
+    kubri: &Kubri,
+    done: impl Fn(&crate::PortForwardInfo) -> bool,
+) -> crate::PortForwardInfo {
+    for _ in 0..300 {
+        let forward = kubri.port_forwards().remove(0);
+        if done(&forward) {
+            return forward;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the forward did not get there: {:?}", kubri.port_forwards());
+}
+
+#[tokio::test]
+async fn a_forward_waits_for_a_ready_pod() {
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(vec![web_pod(
+        "web-1",
+        "2026-10-27T10:00:00Z",
+        false,
+        false,
+    )]));
+    let (kubri, _) = rollout(&pods).await;
+    let info = kubri
+        .start_port_forward(forward_to("deployments", "web"))
+        .await
+        .unwrap();
+    assert!(info.waiting && !info.pod_ready, "{info:?}");
+    assert_eq!(info.pod, "");
+    assert_ne!(info.local_port, 0);
+
+    // A connection comes in and waits; then the pod gets ready, and the forward moves to it.
+    let _socket = tokio::net::TcpStream::connect(("127.0.0.1", info.local_port))
+        .await
+        .unwrap();
+    let info = forward_once(&kubri, |f| f.connections == 1).await;
+    assert!(info.waiting, "{info:?}");
+    *pods.locked() = vec![web_pod("web-1", "2026-10-27T10:00:00Z", true, false)];
+    let info = forward_once(&kubri, |f| !f.waiting).await;
+    assert_eq!(info.pod, "web-1");
+    assert!(info.pod_ready && info.moved.is_none());
+    // The waiting connection went on to the pod, which the fake cluster does not open.
+    forward_once(&kubri, |f| f.connections == 0 && f.error.is_some()).await;
+    kubri.stop_port_forward(info.id).unwrap();
+}
+
+#[tokio::test]
+async fn a_connection_waiting_for_a_pod_ends_when_its_client_leaves_or_the_forward_stops() {
+    use tokio::io::AsyncReadExt;
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (kubri, _) = rollout(&pods).await;
+    let info = kubri
+        .start_port_forward(forward_to("deployments", "web"))
+        .await
+        .unwrap();
+    let connect = || tokio::net::TcpStream::connect(("127.0.0.1", info.local_port));
+    let socket = connect().await.unwrap();
+    forward_once(&kubri, |f| f.connections == 1).await;
+    drop(socket);
+    let ended = forward_once(&kubri, |f| f.connections == 0).await;
+    assert_eq!(
+        ended.last_end.map(|e| e.by),
+        Some(crate::portforward::EndedBy::Client)
+    );
+    assert_eq!(ended.error, None);
+
+    let mut socket = connect().await.unwrap();
+    forward_once(&kubri, |f| f.connections == 1).await;
+    kubri.stop_port_forward(info.id).unwrap();
+    let mut byte = [0u8; 1];
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut byte))
+        .await
+        .expect("stopping the forward ends the connection");
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+}
+
+#[tokio::test]
+async fn a_forward_to_a_service_checks_its_port_and_reads_it_once() {
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (kubri, requests) = rollout(&pods).await;
+    let to_port = |remote_port| PortForwardRequest {
+        remote_port,
+        ..forward_to("services", "web")
+    };
+    // No pod is ready, but the Service has no such port either.
+    let err = kubri.start_port_forward(to_port(81)).await.unwrap_err();
+    assert_eq!(err.to_string(), "the service has no port 81");
+    assert!(kubri.port_forwards().is_empty());
+
+    requests.locked().clear();
+    let info = kubri.start_port_forward(to_port(80)).await.unwrap();
+    assert!(info.waiting, "{info:?}");
+    let reads = requests
+        .locked()
+        .iter()
+        .filter(|r| r.uri.starts_with("/api/v1/namespaces/shop/services/web"))
+        .count();
+    assert_eq!(reads, 1);
+
+    // A pod gets ready: the forward goes to the port the Service targets.
+    *pods.locked() = vec![web_pod("web-1", "2026-10-27T10:00:00Z", true, false)];
+    let info = forward_once(&kubri, |f| !f.waiting).await;
+    assert_eq!((info.pod.as_str(), info.pod_port), ("web-1", 8080));
+    kubri.stop_port_forward(info.id).unwrap();
+}
+
+#[tokio::test]
+async fn favorites_start_a_few_at_a_time_and_report_in_their_order() {
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(vec![web_pod(
+        "web-1",
+        "2026-10-27T10:00:00Z",
+        true,
+        false,
+    )]));
+    let (kubri, _) = rollout(&pods).await;
+    // More than start at once, every other one to a pod that is not there.
+    let names: Vec<String> = (0..9)
+        .map(|i| {
+            if i % 2 == 0 {
+                "web-1".into()
+            } else {
+                format!("gone-{i}")
+            }
+        })
+        .collect();
+    let forwards = names
+        .iter()
+        .zip(8000..)
+        .map(|(name, remote_port)| crate::FavoriteForward {
+            target: forward_to("pods", name).target,
+            name: String::new(),
+            remote_port,
+            local_port: 0,
+            address: String::new(),
+            start_on_connect: true,
+            group: String::new(),
+            env: String::new(),
+            scheme: String::new(),
+            path: String::new(),
+        })
+        .collect();
+    kubri
+        .set_context_settings(
+            "test",
+            ContextSettings {
+                forwards,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let started = kubri.start_favorite_forwards().await.unwrap();
+    let order: Vec<_> = started.iter().map(|s| s.favorite.target.name.clone()).collect();
+    assert_eq!(order, names);
+    for start in &started {
+        assert_eq!(
+            start.error.is_some(),
+            start.favorite.target.name != "web-1",
+            "{start:?}"
+        );
+    }
+    let running = kubri.port_forwards();
+    assert_eq!(running.len(), 5);
+    for forward in running {
+        kubri.stop_port_forward(forward.id).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_forward_leaves_a_pod_that_shuts_down() {
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(vec![web_pod(
+        "web-1",
+        "2026-10-27T10:00:00Z",
+        true,
+        false,
+    )]));
+    let (kubri, _) = rollout(&pods).await;
+    let info = kubri
+        .start_port_forward(forward_to("deployments", "web"))
+        .await
+        .unwrap();
+    assert_eq!(info.pod, "web-1");
+    assert!(info.pod_ready && !info.waiting);
+
+    // A rollout: the old pod is told to stop while still ready, and a new one is ready.
+    *pods.locked() = vec![
+        web_pod("web-1", "2026-10-27T10:00:00Z", true, true),
+        web_pod("web-2", "2026-10-27T12:00:00Z", true, false),
+    ];
+    let info = forward_once(&kubri, |f| f.pod == "web-2").await;
+    assert!(info.pod_ready);
+    assert_eq!(info.moved.map(|m| m.from).as_deref(), Some("web-1"));
+    kubri.stop_port_forward(info.id).unwrap();
+}
+
+#[tokio::test]
+async fn reconnecting_moves_to_the_newest_ready_pod() {
+    let pods: FakePods = Arc::new(std::sync::Mutex::new(vec![web_pod(
+        "web-1",
+        "2026-10-27T10:00:00Z",
+        true,
+        false,
+    )]));
+    let (kubri, _) = rollout(&pods).await;
+    let info = kubri
+        .start_port_forward(forward_to("deployments", "web"))
+        .await
+        .unwrap();
+    pods.locked()
+        .push(web_pod("web-2", "2026-10-27T12:00:00Z", true, false));
+    let moved = kubri.reconnect_port_forward(info.id).await.unwrap();
+    assert_eq!(moved.pod, "web-2");
+    assert_eq!(moved.moved.map(|m| m.from).as_deref(), Some("web-1"));
+
+    // A forward to a pod itself has no other pod to go to.
+    let to_pod = kubri
+        .start_port_forward(forward_to("pods", "web-1"))
+        .await
+        .unwrap();
+    assert_eq!(to_pod.pod, "web-1");
+    assert!(to_pod.pod_ready && !to_pod.waiting);
+    assert!(kubri.reconnect_port_forward(to_pod.id).await.is_err());
+    assert!(matches!(
+        kubri.reconnect_port_forward(999).await,
+        Err(Error::NotFound(_))
+    ));
 }

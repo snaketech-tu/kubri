@@ -88,9 +88,12 @@ impl Call {
             ExplainClis | FetchManifest | HelmChartValues | RunPlugin | LocalClusters => Effect::UsesComputer,
             // Runs helm here to find charts, which a device cannot install anyway.
             HelmSearch => Effect::UsesComputer,
-            PortForwards | StartPortForward | StartFavoriteForwards | StopPortForward | PortsInUse => {
-                Effect::UsesComputer
-            }
+            PortForwards
+            | StartPortForward
+            | StartFavoriteForwards
+            | StopPortForward
+            | ReconnectPortForward
+            | PortsInUse => Effect::UsesComputer,
             Benchmarks | StartBenchmark | StopBenchmark | RemoveBenchmark => Effect::UsesComputer,
 
             ReplaceObject | PatchObject | DeleteObject | Scale | Restart | Debug | Apply | TriggerCronJob
@@ -506,6 +509,7 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             "startPortForward",
             "startFavoriteForwards",
             "stopPortForward",
+            "reconnectPortForward",
             "portsInUse",
             "benchmarks",
             "startBenchmark",

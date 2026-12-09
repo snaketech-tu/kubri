@@ -1,8 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceInfo, SearchHit } from './api';
-import { forwardKinds, lastEnd, targetKey, targetOptions } from './forwards';
+import { forwardKinds, lastEnd, movedFrom, targetKey, targetOptions, toPod, trafficShort, trafficText } from './forwards';
 
 const now = Date.parse('2026-11-05T10:00:00Z');
+
+describe('what a running forward shows', () => {
+	const target = (group: string, plural: string) => ({ target: { resource: { group, version: 'v1', plural }, namespace: 'shop', name: 'web' } });
+
+	it('tells a forward to a pod from one that can move to another pod', () => {
+		expect(toPod(target('', 'pods'))).toBe(true);
+		expect(toPod(target('', 'services'))).toBe(false);
+		expect(toPod(target('apps', 'deployments'))).toBe(false);
+	});
+
+	it('says where it moved from, and nothing when it never moved or waits for a pod', () => {
+		const moved = { from: 'web-1', at: '2026-11-05T09:58:00Z' };
+		expect(movedFrom({ moved, waiting: false }, now)).toBe('Moved here from web-1, 2m ago');
+		expect(movedFrom({ moved: null, waiting: false }, now)).toBeNull();
+		expect(movedFrom({ moved, waiting: true }, now)).toBeNull();
+	});
+
+	it('sums up its traffic', () => {
+		const traffic = { totalConnections: 3, bytesSent: 2048, bytesReceived: 3 * 1024 * 1024 };
+		expect(trafficShort(traffic)).toBe('↑ 2 KiB ↓ 3 MiB');
+		expect(trafficText(traffic)).toBe('3 connections since the start: 2 KiB sent to the pod, 3 MiB received');
+		expect(trafficText({ ...traffic, totalConnections: 1 })).toMatch(/^1 connection since/);
+	});
+});
 
 describe('how a forward connection ended', () => {
 	it('says who closed it and when', () => {

@@ -18,6 +18,7 @@ import { errorMessage } from './format';
 import { rememberForward, recallForward } from './forward-memory';
 import { favoriteScheme, forwardHost, forwardUrl, inferScheme, isWeb, portScheme } from './forward-url';
 import { plural, t } from './i18n';
+import { reconnectedText, startedText } from './forwards';
 import { expandVariables, focusVariables } from './k9s';
 import { AUTO_PORT_FORWARDS_KEY, annotatedForwards, forwardablePorts, suggestedLocalPort } from './pods';
 import type { Cause } from './causes';
@@ -229,7 +230,7 @@ export async function startPortForward(request: PortForwardRequest, keep = false
 		// A port the system chose does not replace one remembered before, which was wanted.
 		const chosen = !!request.localPort || !recallForward(f.context, f.target, f.remotePort)?.localPort;
 		rememberForward(f.context, f.target, { remote: f.remotePort, local: chosen ? f.localPort : null }, scheme);
-		app.toast(t('Forwarding {local} to {pod}', { local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
+		app.toast(startedText(f));
 		await app.refreshForwards();
 		if (keep && !app.favorites.of(f)) await app.favorites.toggle(f, name);
 		return true;
@@ -267,6 +268,26 @@ export async function stopPortForward(id: number) {
 	const ok = await runAction(t('Stopped the port-forward'), () => backend.call('stopPortForward', { id }));
 	void app.refreshForwards();
 	return ok;
+}
+
+/** Stops the port-forwards `ids`, and says in one message how many. */
+export async function stopPortForwards(ids: number[]) {
+	const results = await Promise.allSettled(ids.map((id) => backend.call('stopPortForward', { id })));
+	const stopped = results.filter((r) => r.status === 'fulfilled').length;
+	if (stopped) app.toast(plural(stopped, 'Stopped {n} port-forward', 'Stopped {n} port-forwards'));
+	const failed = results.find((r) => r.status === 'rejected');
+	if (failed) app.toast(errorMessage(failed.reason), 'bad');
+	await app.refreshForwards();
+}
+
+/** Moves a forward to a Service or workload to the newest ready pod now. */
+export async function reconnectPortForward(id: number) {
+	try {
+		app.toast(reconnectedText(await backend.call('reconnectPortForward', { id })));
+	} catch (err) {
+		app.toast(errorMessage(err), 'bad');
+	}
+	await app.refreshForwards();
 }
 
 /**

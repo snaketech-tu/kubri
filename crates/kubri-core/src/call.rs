@@ -325,6 +325,8 @@ calls! {
     CopyFavoriteForwards { to: String, favorites: Vec<FavoriteForward> } -> FavoriteCopy =>
         |kubri| kubri.copy_favorite_forwards(&to, favorites).await?;
     StopPortForward { id: u32 } -> () => |kubri| kubri.stop_port_forward(id)?;
+    /// Moves a forward to a Service or workload to the newest ready pod now.
+    ReconnectPortForward { id: u32 } -> PortForwardInfo => |kubri| kubri.reconnect_port_forward(id).await?;
     /// Which local ports something already listens on, for planning favorites.
     PortsInUse { address: Option<String>, ports: Vec<u16> } -> Vec<u16> =>
         |kubri| kubri.ports_in_use(address, ports).await?;
