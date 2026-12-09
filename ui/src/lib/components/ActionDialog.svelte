@@ -30,6 +30,8 @@
 		type ForwardablePort
 	} from '../pods';
 	import { autoscalerFor, type Autoscaler } from '../autoscale';
+	import { withRememberedLocal } from '../forward-memory';
+	import { portScheme } from '../forward-url';
 	import { validReplicas } from '../forms';
 	import { app, refOf } from '../state.svelte';
 	import {
@@ -225,8 +227,9 @@
 						});
 					} else if (dialog.kind === 'portforward') {
 						ports = forwardablePorts(obj);
+						const start = withRememberedLocal(app.cluster?.context, dialog.target, startingPort(obj));
 						// What was typed while the ports loaded stays.
-						({ remote: remotePort, local: localPort } = portsOnceLoaded(startingPort(obj), { remote: remotePort, local: localPort }));
+						({ remote: remotePort, local: localPort } = portsOnceLoaded(start, { remote: remotePort, local: localPort }));
 					} else if (dialog.kind === 'image') {
 						images = containerImages(obj);
 						newImages = Object.fromEntries(images.map((c) => [c.name, c.image]));
@@ -339,7 +342,7 @@
 						remotePort,
 						localPort: localPort || null,
 						address: address.trim() || null
-					}, keepForward, favoriteName);
+					}, keepForward, favoriteName, portScheme(ports, remotePort));
 					break;
 				case 'benchmark': {
 					if (!benchmark) break;

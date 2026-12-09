@@ -3043,7 +3043,28 @@ const de: Record<string, string> = {
 	'Remote access then also offers Tailscale Funnel, so a phone without Tailscale can reach Kubri. Kubri’s sign-in page is then on the internet, and every session ends after 10 minutes. Turning this off takes such an address down at once.': 'Der Fernzugriff bietet dann auch Tailscale Funnel an, damit ein Handy ohne Tailscale Kubri erreicht. Die Anmeldeseite von Kubri ist dann im Internet, und jede Sitzung endet nach 10 Minuten. Schaltest du das aus, geht eine solche Adresse sofort vom Netz.',
 	'Remote access over the internet is off': 'Fernzugriff über das Internet ist aus',
 	'Turn it on under Settings, Experimental, then check again.': 'Schalte ihn unter Einstellungen, Experimentell ein und prüfe dann erneut.',
-	'Remote access over the internet went down because it was turned off in the settings.': 'Der Fernzugriff über das Internet ist aus, weil er in den Einstellungen ausgeschaltet wurde.'
+	'Remote access over the internet went down because it was turned off in the settings.': 'Der Fernzugriff über das Internet ist aus, weil er in den Einstellungen ausgeschaltet wurde.',
+	'Port-forward favorite': 'Port-Forward-Favorit',
+	'Start {name}': '{name} starten',
+	'Stop {name}': '{name} stoppen',
+	'Copy the address of {name}': 'Adresse von {name} kopieren',
+	'Open {url} in the browser': '{url} im Browser öffnen',
+	'Copy {url}': '{url} kopieren',
+	'Stop the forward on {port}': 'Den Port-Forward auf {port} stoppen',
+	'Forward a local port to port {port}': 'Einen lokalen Port an Port {port} weiterleiten',
+	'Tell from the port': 'Am Port erkennen',
+	'Plain address (host:port)': 'Nur Adresse (host:port)',
+	'Open as': 'Öffnen als',
+	'Opened after the address, such as /admin': 'Wird nach der Adresse geöffnet, etwa /admin',
+	'Path (optional)': 'Pfad (optional)',
+	'Copy address (c)': 'Adresse kopieren (c)',
+	'Copy address': 'Adresse kopieren',
+	'Port-forwarded': 'Mit Port-Forward',
+	'Show the port-forwards': 'Port-Forwards anzeigen',
+	'{n} port-forward has an error. Show the port-forwards.': '{n} Port-Forward hat einen Fehler. Port-Forwards anzeigen.',
+	'{n} port-forwards have an error. Show the port-forwards.': '{n} Port-Forwards haben einen Fehler. Port-Forwards anzeigen.',
+	'{n} forward': '{n} Forward',
+	'{n} forwards': '{n} Forwards'
 };
 
 export default de;

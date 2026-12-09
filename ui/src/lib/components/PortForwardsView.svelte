@@ -3,8 +3,8 @@
 	import { forControl } from '../keys';
 	import { follow } from '../roving';
 	import { tick } from 'svelte';
-	import { saveFile, stopPortForward, writeClipboard } from '../actions';
-	import { backend, type FavoriteForward, type PortForwardInfo } from '../api';
+	import { copyForward, forwardLink, openForward, saveFile, stopPortForward, writeClipboard } from '../actions';
+	import type { FavoriteForward, PortForwardInfo } from '../api';
 	import { age, errorMessage } from '../format';
 	import { envName, envText, type EnvFormat, type EnvForward } from '../forward-env';
 	import { exportFavorites as favoritesFile } from '../forward-import';
@@ -59,17 +59,6 @@
 	/** Asks for the namespace, the object and the port. */
 	function choose() {
 		if (canStart) app.dialog = { kind: 'newForward' };
-	}
-
-	function url(f: PortForwardInfo) {
-		// Listening on every address: in the browser, the server's own name reaches it.
-		const everywhere = f.address === '0.0.0.0' || f.address === '::';
-		const host = everywhere ? (backend.desktop ? 'localhost' : location.hostname) : f.address;
-		return `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${f.localPort}`;
-	}
-
-	function open(f: PortForwardInfo) {
-		backend.openUrl(url(f)).catch((err: unknown) => app.toast(errorMessage(err), 'bad'));
 	}
 
 	function move(delta: number) {
@@ -227,10 +216,6 @@
 		input.select();
 	}
 
-	function copy(f: PortForwardInfo) {
-		void navigator.clipboard.writeText(url(f)).then(() => app.toast(t('Copied {url}', { url: url(f) })));
-	}
-
 	function onkeydown(e: KeyboardEvent) {
 		if (app.overlayOpen) return;
 		if (forControl(e)) return;
@@ -255,10 +240,10 @@
 					return true;
 				case 'Enter':
 				case 'c':
-					if (current) copy(current);
+					if (current) copyForward(current);
 					return true;
 				case 'o':
-					if (current) open(current);
+					if (current) openForward(current);
 					return true;
 				case 'b':
 					if (current) app.dialog = { kind: 'benchmark', forward: current };
@@ -322,10 +307,15 @@
 						{#each forwards as f, i (f.id)}
 							{@const kept = app.favorites.of(f)}
 							{@const favorite = !!kept}
+							{@const link = forwardLink(f)}
 							<tr class:cursor={i === cursor} onclick={() => (cursorId = f.id)} onfocusin={() => (cursorId = f.id)}>
 								<td class="mono">
-									<a href={url(f)} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address}:{f.localPort}</a>
-									<button class="link" onclick={() => copy(f)} title={t('Copy URL (c)')}>{t('copy')}</button>
+									{#if link.web}
+										<a href={link.url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address}:{f.localPort}</a>
+									{:else}
+										<span title={link.url}>{f.address}:{f.localPort}</span>
+									{/if}
+									<button class="link" onclick={() => copyForward(f)} title={link.web ? t('Copy URL (c)') : t('Copy address (c)')}>{t('copy')}</button>
 								</td>
 								<td class="mono">
 									{#if kept?.name}<div class="kept-name">{kept.name}</div>{/if}
@@ -445,6 +435,7 @@
 	{@const on = !!app.favorites.running(f)}
 	{@const busy = app.favorites.switching.includes(f)}
 	{@const running = app.favorites.running(f)}
+	{@const link = running && forwardLink(running)}
 	<li class:on>
 		<span class="dot" title={on ? t('Running') : t('Stopped')}></span>
 		<div class="what">
@@ -473,8 +464,8 @@
 				<span class="muted">{f.name ? `${f.target.resource.plural}/${f.target.name}` : f.target.resource.plural}{f.target.namespace ? ` · ${f.target.namespace}` : ''}</span>
 			</div>
 			<div class="mono route">
-				{#if running}
-					<a href={url(running)} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
+				{#if link?.web}
+					<a href={link.url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
 				{:else}
 					{f.address || '127.0.0.1'}:{f.localPort}
 				{/if}
@@ -490,7 +481,7 @@
 				{t('Start on connect')}
 			</label>
 			{#if running}
-				<button class="btn" onclick={() => open(running)}>{t('Open')}</button>
+				<button class="btn" onclick={() => openForward(running)}>{link?.web ? t('Open') : t('Copy address')}</button>
 			{/if}
 			<button class="btn" class:danger={on} onclick={() => app.favorites.switch(f)} disabled={busy}>
 				{busy ? (on ? t('Stopping…') : t('Starting…')) : on ? t('Stop') : t('Start')}

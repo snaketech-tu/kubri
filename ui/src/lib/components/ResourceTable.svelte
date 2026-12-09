@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import type { SvelteSet } from 'svelte/reactivity';
 	import type { Row } from '../api';
+	import { forwardedNames } from '../forward-url';
 	import { t } from '../i18n';
 	import { limitShare, limitSuffix, limitsHint } from '../limits';
 	import { cellText, headerHint, isNameColumn, NOTHING, pressure, shownLabel, statusIcon, strains, tone, usageColumn, type CellSource, type DisplayColumn } from '../list-cells';
@@ -67,6 +68,9 @@
 	} = $props();
 
 	let scroller = $state<HTMLDivElement>();
+	/** Rows a port-forward runs to, as `namespace/name`, for a mark next to their name; none in a snapshot. */
+	const forwarded = $derived(forwardedNames(app.forwards, app.cluster && !app.cluster.snapshot ? app.cluster.context : undefined, cells.resource));
+
 	/** The last row was touched rather than clicked: a tap opens it, as a double click would be awkward. */
 	let touched = false;
 
@@ -269,8 +273,10 @@
 									{#if rule}<span>{rule.by === 'name' ? t('Production') : rule.rule}</span>{:else}<span class="mark">{t('Mark')}</span>{/if}
 								</button>
 							{:else if column.kind === 'cell' && column.name}
+								{@const isForwarded = forwarded.has(`${row.namespace ?? ''}/${row.name}`)}
 								<button
 									class="open"
+									class:forwarded={isForwarded}
 									tabindex="-1"
 									title={t('Describe {name}', { name: row.name })}
 									onclick={(e) => {
@@ -278,7 +284,9 @@
 										// The second click of a double click opens nothing again: the row's double click drills down.
 										if (e.detail < 2) onopen(row);
 									}}>{text}</button
-								>
+								>{#if isForwarded}<span class="forward-mark" role="img" aria-label={t('Port-forwarded')} title={t('Port-forwarded')}
+										><Icon name="forward" size={12} /></span
+									>{/if}
 							{:else if icon}
 								<span class="status"
 									><Icon name={icon} size={15} />{text}{#each strains(cells, row) as strain (strain.label)}<span class="strain" title={strain.hint}
@@ -587,6 +595,16 @@
 		text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
 		text-decoration-thickness: 1px;
 		text-underline-offset: 3px;
+	}
+	/* Room for the mark of a forwarded row, which stays in view when the name is cut short. */
+	.open.forwarded {
+		max-width: calc(100% - 18px);
+	}
+	.forward-mark {
+		display: inline-flex;
+		margin-left: 5px;
+		vertical-align: middle;
+		color: var(--ok);
 	}
 	.open:hover,
 	.open:focus-visible {

@@ -55,4 +55,13 @@ describe('favorite port-forwards', () => {
 		const rebuilt = { ...old, target: { name, namespace, resource: { plural: resource.plural, version: resource.version, group: resource.group } } };
 		expect(same(mergeEdit(old, renamed, rebuilt), renamed)).toBe(true);
 	});
+	it('take a scheme and path, and lose them again when the dialog clears them', () => {
+		const old = favorite('', 8080);
+		const opened = mergeEdit(old, old, { ...old, scheme: 'https', path: '/admin' });
+		expect(opened).toEqual({ ...old, scheme: 'https', path: '/admin' });
+		// The dialog sends an empty scheme and path as left out.
+		const cleared = mergeEdit(opened, opened, { ...opened, scheme: undefined, path: undefined });
+		expect(same(cleared, old)).toBe(true);
+		expect(same(mergeEdit(old, old, { ...old, scheme: undefined, path: undefined }), old)).toBe(true);
+	});
 });
