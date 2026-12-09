@@ -1,4 +1,4 @@
-# Maintainer: snake.tech <tolga.urhan@hotmail.de>
+# Maintainer: snake.tech <9079973+snaketech-tu@users.noreply.github.com>
 # The AUR package kubri-bin, made from the release's .deb. The release workflow fills in the
 # version and checksums and generates .SRCINFO; see docs/RELEASING.md.
 pkgname=kubri-bin
