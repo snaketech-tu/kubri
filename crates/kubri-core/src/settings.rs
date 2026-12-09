@@ -162,6 +162,10 @@ impl ContextSettings {
             }
         }
         self.production_labels = labels;
+        for forward in &mut self.forwards {
+            forward.scheme = forward.scheme.trim().to_ascii_lowercase();
+            forward.path = forward.path.trim().to_owned();
+        }
         self.color = self.color.trim().to_ascii_lowercase();
         self.integrations = self.integrations.normalized()?;
         let hex = self.color.strip_prefix('#').unwrap_or("");
@@ -1004,11 +1008,13 @@ mod tests {
         let mut prod = settings.context("prod");
         prod.forwards.push(FavoriteForward {
             name: "Shop".into(),
-            scheme: "https".into(),
-            path: "/admin".into(),
+            scheme: " HTTPS ".into(),
+            path: " /admin ".into(),
             ..favorite
         });
         settings.set_context("prod", prod).unwrap();
+        let kept = &settings.context("prod").forwards[0];
+        assert_eq!((kept.scheme.as_str(), kept.path.as_str()), ("https", "/admin"));
         write(&path, &settings).unwrap();
         assert_eq!(read(&path).unwrap(), settings);
         // Unknown and missing fields are fine, so older and newer versions share the file.

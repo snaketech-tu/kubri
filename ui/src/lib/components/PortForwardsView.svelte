@@ -238,6 +238,7 @@
 							{@const on = !!app.favorites.running(f)}
 							{@const busy = app.favorites.switching.includes(f)}
 							{@const running = app.favorites.running(f)}
+							{@const link = running && forwardLink(running)}
 							<li class:on>
 								<span class="dot" title={on ? t('Running') : t('Stopped')}></span>
 								<div class="what">
@@ -266,8 +267,8 @@
 										<span class="muted">{f.name ? `${f.target.resource.plural}/${f.target.name}` : f.target.resource.plural}{f.target.namespace ? ` · ${f.target.namespace}` : ''}</span>
 									</div>
 									<div class="mono route">
-										{#if running && forwardLink(running).web}
-											<a href={forwardLink(running).url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
+										{#if link?.web}
+											<a href={link.url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
 										{:else}
 											{f.address || '127.0.0.1'}:{f.localPort}
 										{/if}
@@ -280,7 +281,7 @@
 										{t('Start on connect')}
 									</label>
 									{#if running}
-										<button class="btn" onclick={() => openForward(running)}>{forwardLink(running).web ? t('Open') : t('Copy address')}</button>
+										<button class="btn" onclick={() => openForward(running)}>{link?.web ? t('Open') : t('Copy address')}</button>
 									{/if}
 									<button class="btn" class:danger={on} onclick={() => app.favorites.switch(f)} disabled={busy}>
 										{busy ? (on ? t('Stopping…') : t('Starting…')) : on ? t('Stop') : t('Start')}

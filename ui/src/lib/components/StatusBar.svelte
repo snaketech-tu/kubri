@@ -150,6 +150,12 @@
 		background: color-mix(in srgb, var(--bad) 10%, var(--surface-1));
 		color: var(--bad);
 	}
+	.forwards.warn:hover {
+		background: color-mix(in srgb, var(--warn) 18%, var(--surface-1));
+	}
+	.forwards.bad:hover {
+		background: color-mix(in srgb, var(--bad) 18%, var(--surface-1));
+	}
 	.release {
 		display: inline-flex;
 		align-items: center;
@@ -226,8 +232,17 @@
 		}
 	}
 	@media (max-width: 720px) {
+		/* A long context name and the chips take two lines rather than leave the screen. */
 		footer {
 			order: 4;
+			flex-wrap: wrap;
+			row-gap: 4px;
+		}
+		.status {
+			flex: 0 1 auto;
+			min-width: 0;
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 		.hints {
 			display: none;

@@ -68,8 +68,8 @@
 	} = $props();
 
 	let scroller = $state<HTMLDivElement>();
-	/** Rows a port-forward runs to, as `namespace/name`, for a mark next to their name. */
-	const forwarded = $derived(forwardedNames(app.forwards, app.cluster?.context, cells.resource));
+	/** Rows a port-forward runs to, as `namespace/name`, for a mark next to their name; none in a snapshot. */
+	const forwarded = $derived(forwardedNames(app.forwards, app.cluster && !app.cluster.snapshot ? app.cluster.context : undefined, cells.resource));
 
 	/** The last row was touched rather than clicked: a tap opens it, as a double click would be awkward. */
 	let touched = false;

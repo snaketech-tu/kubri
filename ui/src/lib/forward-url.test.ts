@@ -6,6 +6,8 @@ import {
 	forwardsHealth,
 	forwardsTo,
 	forwardUrl,
+	favoriteScheme,
+	hostPort,
 	inferScheme,
 	isWeb,
 	portRows,
@@ -43,18 +45,31 @@ describe('the scheme of a port', () => {
 		expect(inferScheme({ port: 8080, name: 'https' })).toBe('https');
 		expect(inferScheme({ port: 9000, name: 'http-metrics' })).toBe('http');
 		expect(inferScheme({ port: 9000, name: 'tcp-postgres' })).toBe('postgres');
+		// A protocol wins over a word for what the port is for.
+		expect(inferScheme({ port: 9000, name: 'metrics-https' })).toBe('https');
+		expect(inferScheme({ port: 9000, name: 'web-https' })).toBe('https');
+		expect(inferScheme({ port: 9000, name: 'https-web' })).toBe('https');
 		expect(inferScheme({ port: 9000, name: 'HTTPS' })).toBe('https');
 		// A name that says nothing leaves the number to tell.
 		expect(inferScheme({ port: 443, name: 'main' })).toBe('https');
 		expect(inferScheme({ port: 443, name: 'constructor' })).toBe('https');
 	});
 
-	it('is looked up among the ports an object declares', () => {
-		const declared = [{ port: 8080, name: 'grpc' }, { port: 9000, name: 'web' }];
+	it('is looked up among the ports an object declares, by what they say of themselves', () => {
+		const declared = [{ port: 8080, name: 'grpc' }, { port: 9000, name: 'web' }, { port: 5432, name: 'main' }];
 		expect(portScheme(declared, 8080)).toBe('');
 		expect(portScheme(declared, 9000)).toBe('http');
-		expect(portScheme(declared, 443)).toBe('https');
-		expect(portScheme(null, 6379)).toBe('redis');
+		// Unknown while the ports load, and when a port says nothing: its number tells later.
+		expect(portScheme(declared, 5432)).toBeUndefined();
+		expect(portScheme(declared, 443)).toBeUndefined();
+		expect(portScheme(null, 8080)).toBeUndefined();
+	});
+
+	it('of a favorite is told from the port, chosen, or none for plain host:port', () => {
+		expect(favoriteScheme(undefined)).toBeUndefined();
+		expect(favoriteScheme('')).toBeUndefined();
+		expect(favoriteScheme('https')).toBe('https');
+		expect(favoriteScheme('tcp')).toBe('');
 	});
 
 	it('opens in a browser only for HTTP', () => {
@@ -71,11 +86,17 @@ describe('the address of a forward', () => {
 		expect(forwardHost('::', false, 'kubri.example')).toBe('kubri.example');
 		expect(forwardHost('127.0.0.1', false, 'kubri.example')).toBe('127.0.0.1');
 		expect(forwardHost('', true, 'x')).toBe('127.0.0.1');
+		expect(forwardHost('::0', true, 'x')).toBe('localhost');
+		expect(forwardHost('0:0:0:0:0:0:0:0', true, 'x')).toBe('localhost');
+		expect(forwardHost('[::]', false, 'kubri.example')).toBe('kubri.example');
+		expect(forwardHost('::1', true, 'x')).toBe('[::1]');
 	});
 
 	it('puts IPv6 addresses in brackets', () => {
 		expect(forwardHost('::1', true, 'x')).toBe('[::1]');
 		expect(forwardHost('[::1]', true, 'x')).toBe('[::1]');
+		expect(hostPort('::1', 8080)).toBe('[::1]:8080');
+		expect(hostPort('127.0.0.1', 8080)).toBe('127.0.0.1:8080');
 	});
 
 	it('is a URL with a scheme, or host:port without one', () => {

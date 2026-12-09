@@ -4,7 +4,7 @@
 	import { t } from '../i18n';
 	import { app } from '../state.svelte';
 	import { recallForward } from '../forward-memory';
-	import { SCHEMES } from '../forward-url';
+	import { PLAIN, SCHEMES } from '../forward-url';
 	import { suggestedLocalPort, type ForwardablePort } from '../pods';
 	import { plainOptions } from '../select';
 	import Phrase from './Phrase.svelte';
@@ -64,7 +64,11 @@
 		remotePort = port;
 	}
 
-	const schemes = [{ value: '', label: t('Tell from the port') }, ...plainOptions(SCHEMES)];
+	const schemes = [
+		{ value: '', label: t('Tell from the port') },
+		{ value: PLAIN, label: t('Plain address (host:port)') },
+		...plainOptions(SCHEMES)
+	];
 </script>
 
 {#if intro}<p><Phrase text={t('Forward a local port to {name}.')} strong={{ name: targetName(target) }} /></p>{/if}
@@ -123,10 +127,10 @@
 {/if}
 {#if favorite}
 	<div class="grid open-as">
-		<div class="field">
+		<label class="field">
 			{t('Open as')}
 			<Select bind:value={scheme} options={schemes} mono aria-label={t('Open as')} />
-		</div>
+		</label>
 		<label class="field" title={t('Opened after the address, such as /admin')}>
 			{t('Path (optional)')}
 			<input bind:value={path} placeholder="/" maxlength="200" />
@@ -158,6 +162,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		min-width: 0;
 		margin: 10px 0;
 		font-size: 13px;
 		color: var(--text-muted);
@@ -171,7 +176,12 @@
 		width: 100%;
 	}
 	.open-as {
-		grid-template-columns: 1fr 1.3fr;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+	}
+	@media (max-width: 520px) {
+		.open-as {
+			grid-template-columns: 1fr;
+		}
 	}
 	.ports {
 		display: flex;

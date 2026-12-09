@@ -11,7 +11,8 @@ const KEY = 'kubri.forwardPorts';
 const MAX = 200;
 
 export interface Remembered {
-	localPort: number;
+	/** Unset when only the scheme is known, as for a forward on any free port. */
+	localPort?: number;
 	/** The scheme of the port when it was started, empty for plain TCP; unset when unknown. */
 	scheme?: string;
 }
@@ -25,13 +26,14 @@ export function memoryKey(context: string, target: Pick<ObjectRef, 'resource' | 
 }
 
 /**
- * `memory` with `entry` under `key`, as the newest: a scheme not known now stays as it was,
- * and the oldest entries go past `max`.
+ * `memory` with `entry` under `key`, as the newest: a local port or scheme not known now stays
+ * as it was, and the oldest entries go past `max`.
  */
 export function withRemembered(memory: Memory, key: string, entry: Remembered, max = MAX): Memory {
 	const old = memory[key] as Remembered | undefined;
+	const localPort = entry.localPort ?? old?.localPort;
 	const scheme = entry.scheme ?? old?.scheme;
-	const value: Remembered = scheme === undefined ? { localPort: entry.localPort } : { localPort: entry.localPort, scheme };
+	const value: Remembered = { ...(localPort === undefined ? {} : { localPort }), ...(scheme === undefined ? {} : { scheme }) };
 	const others = Object.entries(memory).filter(([k]) => k !== key);
 	return Object.fromEntries([...others, [key, value] as const].slice(-max));
 }
@@ -47,7 +49,9 @@ export function parseMemory(text: string | null): Memory {
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
 	const valid = (v: unknown): v is Remembered => {
 		const r = v as Partial<Remembered> | null;
-		return !!r && Number.isInteger(r.localPort) && (r.scheme === undefined || typeof r.scheme === 'string');
+		const port = r?.localPort;
+		const portOk = port === undefined || (Number.isInteger(port) && port >= 1 && port <= 65535);
+		return !!r && portOk && (r.scheme === undefined || typeof r.scheme === 'string');
 	};
 	return Object.fromEntries(Object.entries(parsed).filter(([, v]) => valid(v)));
 }
@@ -60,15 +64,26 @@ function memory(): Memory {
 	return cache;
 }
 
-/** Remembers the local port a forward listens on, and the scheme of its port when known. */
+// Another tab of the web app may remember forwards too: read again after it does.
+if (typeof window !== 'undefined') {
+	window.addEventListener('storage', (e) => {
+		if (e.key === KEY || e.key === null) cache = null;
+	});
+}
+
+/**
+ * Remembers the local port a forward listens on, and the scheme of its port; either left out
+ * (null or undefined) stays as remembered before.
+ */
 export function rememberForward(
 	context: string,
 	target: Pick<ObjectRef, 'resource' | 'namespace' | 'name'>,
-	ports: { remote: number; local: number },
+	ports: { remote: number; local: number | null },
 	scheme?: string
 ) {
-	if (!ports.local) return;
-	cache = withRemembered(memory(), memoryKey(context, target, ports.remote), { localPort: ports.local, scheme });
+	if (!ports.local && scheme === undefined) return;
+	const entry: Remembered = { localPort: ports.local || undefined, scheme };
+	cache = withRemembered(memory(), memoryKey(context, target, ports.remote), entry);
 	store(KEY, JSON.stringify(cache));
 }
 

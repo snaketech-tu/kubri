@@ -16,10 +16,10 @@ import {
 import { suggest } from './commands';
 import { errorMessage } from './format';
 import { rememberForward, recallForward } from './forward-memory';
-import { forwardHost, forwardUrl, inferScheme, isWeb } from './forward-url';
+import { favoriteScheme, forwardHost, forwardUrl, inferScheme, isWeb, portScheme } from './forward-url';
 import { plural, t } from './i18n';
 import { expandVariables, focusVariables } from './k9s';
-import { AUTO_PORT_FORWARDS_KEY, annotatedForwards, suggestedLocalPort } from './pods';
+import { AUTO_PORT_FORWARDS_KEY, annotatedForwards, forwardablePorts, suggestedLocalPort } from './pods';
 import type { Cause } from './causes';
 import { app, findResource, type Dialog } from './state.svelte';
 
@@ -218,15 +218,17 @@ export async function saveFile(name: string, text: string) {
 	}
 }
 
-/** Starts a port-forward, and with `keep` also keeps it as a favorite of its context, named `name`. */
 /**
- * Starts a port-forward, and remembers its local port for the next forward to the same port.
- * `scheme` is what the port speaks, when the caller knows its name or appProtocol.
+ * Starts a port-forward, and with `keep` also keeps it as a favorite of its context, named
+ * `name`. Its local port is remembered for the next forward to the same port; `scheme` is what
+ * the port speaks, when the caller knows its name or appProtocol.
  */
 export async function startPortForward(request: PortForwardRequest, keep = false, name = '', scheme?: string) {
 	try {
 		const f = await backend.call('startPortForward', request);
-		rememberForward(f.context, f.target, { remote: f.remotePort, local: f.localPort }, scheme);
+		// A port the system chose does not replace one remembered before, which was wanted.
+		const chosen = !!request.localPort || !recallForward(f.context, f.target, f.remotePort)?.localPort;
+		rememberForward(f.context, f.target, { remote: f.remotePort, local: chosen ? f.localPort : null }, scheme);
 		app.toast(t('Forwarding {local} to {pod}', { local: `${f.address}:${f.localPort}`, pod: `${f.pod}:${f.podPort}` }));
 		await app.refreshForwards();
 		if (keep && !app.favorites.of(f)) await app.favorites.toggle(f, name);
@@ -254,8 +256,10 @@ export async function portForward(resource: ResourceInfo, target: ObjectRef) {
 		return;
 	}
 	const address = app.k9s?.portForwardAddress ?? null;
+	const declared = forwardablePorts(object);
 	for (const { remote, local } of auto) {
-		await startPortForward({ target, remotePort: remote, localPort: local ?? suggestedLocalPort(remote), address });
+		const request = { target, remotePort: remote, localPort: local ?? suggestedLocalPort(remote), address };
+		await startPortForward(request, false, '', portScheme(declared, remote));
 	}
 }
 
@@ -272,7 +276,7 @@ export async function stopPortForward(id: number) {
 export function forwardLink(f: PortForwardInfo): { url: string; web: boolean } {
 	const favorite = app.favorites.of(f);
 	const remembered = recallForward(f.context, f.target, f.remotePort)?.scheme;
-	const scheme = favorite?.scheme || (remembered ?? (inferScheme({ port: f.remotePort }) || inferScheme({ port: f.podPort })));
+	const scheme = favoriteScheme(favorite?.scheme) ?? remembered ?? (inferScheme({ port: f.remotePort }) || inferScheme({ port: f.podPort }));
 	const host = forwardHost(f.address, backend.desktop, location.hostname);
 	return { url: forwardUrl(host, f.localPort, scheme, favorite?.path), web: isWeb(scheme) };
 }
@@ -286,13 +290,23 @@ export function openForward(f: PortForwardInfo) {
 
 /**
  * Starts a forward to one port of an object at once, on the local port used for it last time,
- * or the same number, when no other forward listens there; else on any free port.
+ * or the same number, when nothing listens there yet; else on any free port.
  */
-export function forwardPort(target: ObjectRef, port: number, scheme: string) {
+export async function forwardPort(target: ObjectRef, port: number, scheme?: string) {
 	const wanted = recallForward(app.cluster?.context, target, port)?.localPort ?? suggestedLocalPort(port);
-	const free = wanted && !app.forwards.some((f) => f.localPort === wanted) ? wanted : null;
 	const address = app.k9s?.portForwardAddress ?? null;
-	return startPortForward({ target, remotePort: port, localPort: free, address }, false, '', scheme);
+	const localPort = wanted && (await isFree(wanted, address)) ? wanted : null;
+	return startPortForward({ target, remotePort: port, localPort, address }, false, '', scheme);
+}
+
+/** Whether nothing listens on a local port yet: no forward of Kubri's and no other program. */
+async function isFree(port: number, address: string | null): Promise<boolean> {
+	if (app.forwards.some((f) => f.localPort === port)) return false;
+	try {
+		return !(await backend.call('portsInUse', { address, ports: [port] })).length;
+	} catch {
+		return true; // Starting on it says what is wrong.
+	}
 }
 
 /** Copies a forward's URL, or its address when it does not speak HTTP. */

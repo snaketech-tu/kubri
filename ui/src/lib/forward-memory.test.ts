@@ -38,9 +38,31 @@ describe('remembered local ports', () => {
 		expect(recallForward('dev', web, 80)).toEqual({ localPort: 8082, scheme: '' });
 	});
 
-	it('are not kept without a local port', () => {
+	it('are not kept without a local port or a scheme', () => {
 		rememberForward('dev', web, { remote: 80, local: 0 });
+		rememberForward('dev', web, { remote: 80, local: null });
 		expect(recallForward('dev', web, 80)).toBeUndefined();
+	});
+
+	it('keep the local port used before when a forward runs on any free port', () => {
+		rememberForward('dev', web, { remote: 80, local: 8081 }, 'http');
+		rememberForward('dev', web, { remote: 80, local: null }, '');
+		expect(recallForward('dev', web, 80)).toEqual({ localPort: 8081, scheme: '' });
+		rememberForward('dev', db, { remote: 9000, local: null }, '');
+		expect(recallForward('dev', db, 9000)).toEqual({ scheme: '' });
+	});
+
+	it('are read again after another tab remembers one', async () => {
+		// The module listens to the window it finds when it loads.
+		const win = new EventTarget();
+		vi.stubGlobal('window', win);
+		vi.resetModules();
+		const fresh = await import('./forward-memory');
+		fresh.rememberForward('dev', web, { remote: 80, local: 8081 });
+		items.set('kubri.forwardPorts', JSON.stringify({ [memoryKey('dev', web, 80)]: { localPort: 9091 } }));
+		win.dispatchEvent(Object.assign(new Event('storage'), { key: 'kubri.forwardPorts' }));
+		expect(fresh.recallForward('dev', web, 80)).toEqual({ localPort: 9091 });
+		vi.unstubAllGlobals();
 	});
 
 	it('forget the oldest past the limit', () => {
@@ -56,6 +78,9 @@ describe('remembered local ports', () => {
 		expect(parseMemory('[1]')).toEqual({});
 		expect(parseMemory('{"a":{"localPort":8080},"b":{"localPort":"x"},"c":null,"d":{"localPort":1,"scheme":2}}')).toEqual({
 			a: { localPort: 8080 }
+		});
+		expect(parseMemory('{"a":{"localPort":0},"b":{"localPort":65536},"c":{"localPort":-1},"d":{"scheme":"http"}}')).toEqual({
+			d: { scheme: 'http' }
 		});
 	});
 

@@ -2988,6 +2988,7 @@ const de: Record<string, string> = {
 	'Stop the forward on {port}': 'Den Port-Forward auf {port} stoppen',
 	'Forward a local port to port {port}': 'Einen lokalen Port an Port {port} weiterleiten',
 	'Tell from the port': 'Am Port erkennen',
+	'Plain address (host:port)': 'Nur Adresse (host:port)',
 	'Open as': 'Öffnen als',
 	'Opened after the address, such as /admin': 'Wird nach der Adresse geöffnet, etwa /admin',
 	'Path (optional)': 'Pfad (optional)',

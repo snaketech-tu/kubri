@@ -14,6 +14,9 @@ export interface PortHint {
 /** The schemes a favorite can be opened with; empty tells it from the port. */
 export const SCHEMES = ['http', 'https', 'postgres', 'mysql', 'redis', 'mongodb', 'amqp'] as const;
 
+/** What a favorite keeps as its scheme to be reached at plain host:port, without one. */
+export const PLAIN = 'tcp';
+
 /** Schemes by the words that name them in an appProtocol or a port name. */
 const BY_WORD: Record<string, string> = {
 	http: 'http',
@@ -41,6 +44,9 @@ const BY_WORD: Record<string, string> = {
 	kafka: '',
 	tcp: ''
 };
+
+/** Words that say what a port is for rather than how it speaks; a protocol named with them wins. */
+const ROLES = new Set(['web', 'ui', 'metrics', 'dashboard']);
 
 /** Schemes by well-known port numbers. */
 const BY_PORT: Record<number, string> = {
@@ -70,9 +76,16 @@ function schemeOfWord(text: string | null | undefined): string | undefined {
 	if (Object.hasOwn(BY_WORD, word)) return BY_WORD[word];
 	// Port names like `http-metrics` or `tcp-postgres` name the protocol at one end.
 	const parts = word.split(/[-_.]/);
-	const named = [parts[0], parts.at(-1) ?? ''].filter((part) => Object.hasOwn(BY_WORD, part)).map((part) => BY_WORD[part]);
+	const ends = [parts[0], parts.at(-1) ?? ''].filter((part) => Object.hasOwn(BY_WORD, part));
+	// `metrics-https` is HTTPS: a protocol wins over a role.
+	const named = ends.sort((a, b) => Number(ROLES.has(a)) - Number(ROLES.has(b))).map((part) => BY_WORD[part]);
 	// `tcp-postgres` is Postgres: a scheme wins over plain TCP.
 	return named.find(Boolean) ?? named[0];
+}
+
+/** The scheme a port says it speaks by its appProtocol or name; undefined when they say nothing. */
+function declaredScheme(hint: PortHint): string | undefined {
+	return schemeOfWord(hint.appProtocol) ?? schemeOfWord(hint.name);
 }
 
 /**
@@ -80,7 +93,15 @@ function schemeOfWord(text: string | null | undefined): string | undefined {
  * none is known, as for gRPC, Kafka and other plain TCP.
  */
 export function inferScheme(hint: PortHint): string {
-	return schemeOfWord(hint.appProtocol) ?? schemeOfWord(hint.name) ?? (Object.hasOwn(BY_PORT, hint.port) ? BY_PORT[hint.port] : '');
+	return declaredScheme(hint) ?? (Object.hasOwn(BY_PORT, hint.port) ? BY_PORT[hint.port] : '');
+}
+
+/**
+ * The scheme a favorite was given: undefined to tell it from the port, empty for plain
+ * host:port.
+ */
+export function favoriteScheme(scheme: string | null | undefined): string | undefined {
+	return !scheme ? undefined : scheme === PLAIN ? '' : scheme;
 }
 
 /** Whether a browser opens this scheme. */
@@ -93,9 +114,24 @@ export function isWeb(scheme: string): boolean {
  * and the server's own name in the browser. IPv6 addresses get brackets.
  */
 export function forwardHost(address: string, desktop: boolean, hostname: string): string {
-	const everywhere = address === '0.0.0.0' || address === '::';
-	const host = everywhere ? (desktop ? 'localhost' : hostname) : address || '127.0.0.1';
+	const host = listensEverywhere(address) ? (desktop ? 'localhost' : hostname) : address || '127.0.0.1';
+	return bracketed(host);
+}
+
+/** Whether an address is every address: `0.0.0.0`, or `::` however it is written. */
+function listensEverywhere(address: string): boolean {
+	const bare = address.replace(/^\[|\]$/g, '');
+	return bare === '0.0.0.0' || (bare.includes(':') && /^[0:]+$/.test(bare));
+}
+
+/** A host as it goes before `:port`, IPv6 addresses in brackets. */
+function bracketed(host: string): string {
 	return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+/** An address and port as people read them, such as `127.0.0.1:8080` or `[::1]:8080`. */
+export function hostPort(address: string, port: number): string {
+	return `${bracketed(address)}:${port}`;
 }
 
 /** A path as it follows the address: with one leading slash, or empty. */
@@ -112,9 +148,13 @@ export function forwardUrl(host: string, port: number, scheme: string, path = ''
 	return scheme ? `${scheme}://${host}:${port}${cleanPath(path)}` : `${host}:${port}`;
 }
 
-/** The scheme of `port` among the ports an object declares, or from its number when it declares none such. */
-export function portScheme(ports: PortHint[] | null, port: number): string {
-	return inferScheme(ports?.find((p) => p.port === port) ?? { port });
+/**
+ * The scheme `port` says it speaks among the ports an object declares, by its appProtocol or
+ * name; undefined while the ports load or when nothing says, so its number tells it later.
+ */
+export function portScheme(ports: PortHint[] | null, port: number): string | undefined {
+	const declared = ports?.find((p) => p.port === port);
+	return declared ? declaredScheme(declared) : undefined;
 }
 
 type Running = Pick<PortForwardInfo, 'context' | 'target'>;

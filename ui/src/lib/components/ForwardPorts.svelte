@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { forwardLink, forwardPort, openForward, stopPortForward } from '../actions';
 	import type { KubeObject, ObjectRef } from '../api';
-	import { forwardsTo, portRows, portScheme } from '../forward-url';
+	import { forwardsTo, hostPort, portRows, portScheme } from '../forward-url';
 	import { t } from '../i18n';
 	import { forwardablePorts } from '../pods';
 	import { app } from '../state.svelte';
@@ -43,7 +43,7 @@
 								onclick={() => openForward(f)}
 								title={f.error ?? (link.web ? t('Open {url} in the browser', { url: link.url }) : t('Copy {url}', { url: link.url }))}
 							>
-								{f.address}:{f.localPort}
+								{hostPort(f.address, f.localPort)}
 							</button>
 							<button class="btn small danger" onclick={() => stopPortForward(f.id)} aria-label={t('Stop the forward on {port}', { port: f.localPort })}>
 								{t('Stop')}
@@ -131,5 +131,9 @@
 		border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
 		background: color-mix(in srgb, var(--bad) 10%, var(--surface-1));
 		color: var(--bad);
+	}
+	.pill.failing:hover,
+	.pill.failing:focus-visible {
+		background: color-mix(in srgb, var(--bad) 18%, var(--surface-1));
 	}
 </style>
