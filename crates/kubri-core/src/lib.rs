@@ -109,7 +109,7 @@ pub use explain::{ExplainAnswer, ExplainPrompt, ExplainSettings, ExplainSubject,
 pub use explain_cli::{ExplainCli, ExplainClis};
 pub use favorites::{FavoriteCopy, PortTaken};
 pub use fixes::{MemoryFix, NearMiss, NodeFit, PodMatch, ServiceCheck};
-pub use fleet::FleetCluster;
+pub use fleet::{FleetCluster, FleetProblem};
 pub use gitops::{GitOpsAction, Manager};
 pub use grafana::{DashboardLink, Dashboards};
 pub use guard::{Guard, UNLOCK_FOR};

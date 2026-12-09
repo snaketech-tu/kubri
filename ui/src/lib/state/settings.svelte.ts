@@ -19,6 +19,7 @@ export const NO_CONTEXT_SETTINGS: ContextSettings = {
 	namespace: '',
 	namespaces: [],
 	namespaceSelector: '',
+	manualCheck: false,
 	agentWrites: false,
 	forwards: [],
 	integrations: { prometheus: '', grafana: '', grafanaToken: '', loki: '', grafanaLogs: '', labels: '' }

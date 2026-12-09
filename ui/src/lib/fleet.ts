@@ -52,8 +52,19 @@ export function fleetState(cluster: FleetCluster | null): FleetState {
 	// Warnings would only lengthen the line; the counts below show them.
 	if (failed.length) return { health: 'failed', summary: failed.join(' · ') };
 	if (warned.length) return { health: 'warning', summary: warned.join(' · ') };
-	if (cluster.error) return { health: 'warning', summary: t('Reachable, but not everything could be listed') };
+	return listedState(cluster, [nodes, pods, work]);
+}
+
+/**
+ * A cluster where nothing fails: healthy when everything could be counted. Counts that could
+ * not be had may hide what fails, so then it needs a look.
+ */
+function listedState(cluster: FleetCluster, counted: (KindPulse | null | undefined)[]): FleetState {
+	const partly = t('Reachable, but not everything could be listed');
+	if (cluster.forbidden) return { health: 'warning', summary: t('Reachable, but pods may not be listed across the cluster') };
+	if (cluster.error) return { health: 'warning', summary: partly };
 	if (cluster.kinds.every((k) => k.error)) return { health: 'warning', summary: t('Reachable, nothing may be listed') };
+	if (counted.some((k) => k?.error)) return { health: 'warning', summary: partly };
 	return { health: 'ok', summary: t('Healthy') };
 }
 

@@ -302,7 +302,7 @@
 		app.filterRequest = null;
 	});
 
-	// Only the rows that need a look, as the overview asks when it opens a list of a kind in trouble.
+	// Only the rows that need a look, as the overview and the Clusters page ask when they open a list of a kind in trouble.
 	// The overview may count what the list cannot tell, as for CronJobs: then the list shows all.
 	$effect(() => {
 		if (!app.attentionRequest || !(table.hasLoaded || table.error)) return;

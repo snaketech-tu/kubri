@@ -739,6 +739,7 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
         assert_eq!(refused.to_string(), ONLY_HERE);
         let refused = phone.add_kubeconfig_files(&["/etc/x".into()]).await.unwrap_err();
         assert_eq!(refused.to_string(), ONLY_HERE);
+        assert_eq!(phone.kubeconfig_files().unwrap_err().to_string(), ONLY_HERE);
         let run: crate::PluginRun = serde_json::from_value(json!({ "plugin": "anything" })).unwrap();
         assert_eq!(phone.run_plugin(&run).await.unwrap_err().to_string(), ONLY_HERE);
         assert!(phone.k9s_config().await.plugins.is_empty());

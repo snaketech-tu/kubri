@@ -318,6 +318,9 @@ contexts: [{name: x, context: {cluster: c, user: u}}]
         assert!(refused.to_string().contains("shared by a team"), "{refused}");
         let refused = person.add_kubeconfig_files(&["/etc/x".into()]).await.unwrap_err();
         assert!(refused.to_string().contains("shared by a team"), "{refused}");
+        // The paths of the server's kubeconfig files are not the person's business.
+        let refused = person.kubeconfig_files().unwrap_err();
+        assert!(refused.to_string().contains("shared by a team"), "{refused}");
         let info = person.local_terminal_info().await;
         assert!(!info.enabled);
         assert!(info.reason.unwrap_or_default().contains("shared by a team"));
