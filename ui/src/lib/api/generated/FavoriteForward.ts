@@ -22,12 +22,4 @@ address: string,
  * Starts whenever Kubri connects to the context. Favorites kept before this choice existed
  * did, so a missing value means yes.
  */
-startOnConnect: boolean, 
-/**
- * How to reach it, such as `https` or `postgres`; empty to tell from the port.
- */
-scheme?: string, 
-/**
- * A path to open after the address, such as `/admin`; empty for none.
- */
-path?: string, };
+startOnConnect: boolean, };
