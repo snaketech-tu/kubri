@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { forwardsHealth } from '../forward-url';
 	import { footerHints } from '../hints';
-	import { t } from '../i18n';
+	import { plural, t } from '../i18n';
 	import { keyFromLabel } from '../menu';
 	import { remoteChip } from '../remote';
 	import { roving } from '../roving';
@@ -8,6 +9,7 @@
 	import Icon from './Icon.svelte';
 
 	const hints = $derived(footerHints(app));
+	const forwardTone = $derived(forwardsHealth(app.forwards));
 
 	/** Where typing goes to the element, as in fields, the YAML editor and terminals (xterm types into a textarea). */
 	const TYPING = 'input, textarea, select, [role="combobox"], .cm-editor, [contenteditable="true"]';
@@ -45,6 +47,19 @@
 		<button class="remote" class:danger={app.remote.published.exposure === 'public'} onclick={() => (app.remote.open = true)} title={t('Remote access…')}>
 			<Icon name="phone" size={13} />
 			{remoteChip(app.remote.published.exposure, app.remote.online.map((d) => d.name))}
+		</button>
+	{/if}
+	{#if app.forwards.length}
+		{@const failing = app.forwards.filter((f) => f.error).length}
+		<button
+			class="forwards {forwardTone}"
+			onclick={() => app.showPortForwards()}
+			title={failing
+				? plural(failing, '{n} port-forward has an error. Show the port-forwards.', '{n} port-forwards have an error. Show the port-forwards.')
+				: t('Show the port-forwards')}
+		>
+			<Icon name="forward" size={13} />
+			{plural(app.forwards.length, '{n} forward', '{n} forwards')}
 		</button>
 	{/if}
 	{#if app.releases.latest}
@@ -106,6 +121,40 @@
 		border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
 		background: color-mix(in srgb, var(--bad) 10%, var(--surface-1));
 		color: var(--bad);
+	}
+	.forwards {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		flex: none;
+		padding: 1px 10px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: var(--surface-1);
+		color: var(--text-muted);
+		font: inherit;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.forwards:hover {
+		color: var(--text);
+		background: var(--surface-2);
+	}
+	.forwards.warn {
+		border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+		background: color-mix(in srgb, var(--warn) 10%, var(--surface-1));
+		color: var(--warn);
+	}
+	.forwards.bad {
+		border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+		background: color-mix(in srgb, var(--bad) 10%, var(--surface-1));
+		color: var(--bad);
+	}
+	.forwards.warn:hover {
+		background: color-mix(in srgb, var(--warn) 18%, var(--surface-1));
+	}
+	.forwards.bad:hover {
+		background: color-mix(in srgb, var(--bad) 18%, var(--surface-1));
 	}
 	.release {
 		display: inline-flex;
@@ -183,8 +232,17 @@
 		}
 	}
 	@media (max-width: 720px) {
+		/* A long context name and the chips take two lines rather than leave the screen. */
 		footer {
 			order: 4;
+			flex-wrap: wrap;
+			row-gap: 4px;
+		}
+		.status {
+			flex: 0 1 auto;
+			min-width: 0;
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 		.hints {
 			display: none;

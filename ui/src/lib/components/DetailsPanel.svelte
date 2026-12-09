@@ -20,7 +20,7 @@
 	import { drafts } from '../navigation.svelte';
 	import { session } from '../session.svelte';
 	import { focusForKeys, forControl } from '../keys';
-	import { containerNames, hasLogs, hasUsers, isPods, isServices } from '../pods';
+	import { canPortForward, containerNames, hasLogs, hasUsers, isPods, isServices } from '../pods';
 	import { clampWidth, followDrag } from '../resize';
 	import { app, type Details, type DetailsTab } from '../state.svelte';
 	import { cellTone } from '../status';
@@ -33,6 +33,7 @@
 	import DiffView from './DiffView.svelte';
 	import EventTimeline from './EventTimeline.svelte';
 	import FieldHelp from './FieldHelp.svelte';
+	import ForwardPorts from './ForwardPorts.svelte';
 	import StatusSummary from './StatusSummary.svelte';
 	import Icon from './Icon.svelte';
 	import LogView from './LogView.svelte';
@@ -807,6 +808,10 @@
 					</div>
 				{/if}
 				{#if isServices(details.resource)}<ServiceSummary {object} target={details.target} />{/if}
+				<!-- A port-forward listens on the computer Kubri runs on; a snapshot has no cluster to reach. -->
+				{#if canPortForward(details.resource) && !session.remote && app.cluster && !app.cluster.snapshot}
+					<ForwardPorts {object} target={details.target} />
+				{/if}
 				<Describe
 					{object}
 					{events}

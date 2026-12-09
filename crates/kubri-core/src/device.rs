@@ -82,7 +82,8 @@ impl Call {
             | SetColumnSettings
             | SetAgentSettings
             | SetExplainSettings
-            | SetSavedSearches => Effect::UsesComputer,
+            | SetSavedSearches
+            | CopyFavoriteForwards => Effect::UsesComputer,
             // Programs, ports and the network of this computer.
             ExplainClis | FetchManifest | HelmChartValues | RunPlugin | LocalClusters => Effect::UsesComputer,
             // Runs helm here to find charts, which a device cannot install anyway.
@@ -494,6 +495,7 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
             "setAgentSettings",
             "setExplainSettings",
             "setSavedSearches",
+            "copyFavoriteForwards",
             "explainClis",
             "fetchManifest",
             "helmChartValues",

@@ -70,6 +70,7 @@ import { Countdowns } from './countdowns';
 export * from './state/model';
 export { NO_CONTEXT_SETTINGS, legacyContextSettings } from './state/settings.svelte';
 export { byNamespace, favoriteKey, favoriteLabel, favoriteRoute, isForwardOf } from './state/favorites.svelte';
+export { byStack, favoriteMatches, matchesFilter, sharedPorts, stackNames, type FavoriteGroup } from './favorite-groups';
 
 /**
  * Global app state: kubeconfig contexts, the connected cluster and what is being browsed. The
@@ -215,7 +216,7 @@ export class AppState {
 	explaining = $state<ExplainSubject | null>(null);
 	/** A filter for the resource list to take, from a command like `:pods app=web`. */
 	filterRequest = $state<string | null>(null);
-	/** Asks the resource list to show only the rows that need a look, as from the Clusters page. */
+	/** Asks the resource list to show only the rows that need a look, as Ctrl+Z does. */
 	attentionRequest = $state(false);
 	/** A filter for the RBAC page to take, like `can delete pods` from "Who may do this?". */
 	rbacFilterRequest = $state<string | null>(null);

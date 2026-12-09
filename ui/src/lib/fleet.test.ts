@@ -58,6 +58,12 @@ describe('workloads', () => {
 		expect(w).toMatchObject({ total: 7, ok: 5, warning: 1, failed: 1, error: null });
 		expect(workloads([kind('Pod', 1)])).toBeNull();
 	});
+
+	it('opens the kind that fails, else the one with warnings, else Deployments', () => {
+		expect(workloads([kind('Deployment', 4, 1), kind('StatefulSet', 1, 0, 1)])?.resource.plural).toBe('statefulsets');
+		expect(workloads([kind('Deployment', 4), kind('DaemonSet', 1, 1)])?.resource.plural).toBe('daemonsets');
+		expect(workloads([kind('Deployment', 4), kind('StatefulSet', 1)])?.resource.plural).toBe('deployments');
+	});
 });
 
 it('says why a cluster cannot be reached in plain words', () => {

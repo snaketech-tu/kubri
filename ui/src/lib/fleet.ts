@@ -14,14 +14,18 @@ export interface FleetState {
 
 const WORKLOADS = ['Deployment', 'StatefulSet', 'DaemonSet'];
 
-/** The workloads of the three kinds, counted together. */
+/**
+ * The workloads of the three kinds, counted together. Its resource is the kind to open: the one
+ * with failing workloads, else one with warnings, else Deployments.
+ */
 export function workloads(kinds: KindPulse[]): KindPulse | null {
 	const found = kinds.filter((k) => WORKLOADS.includes(k.kind));
 	if (!found.length) return null;
 	const listed = found.filter((k) => !k.error);
+	const troubled = listed.find((k) => k.failed > 0) ?? listed.find((k) => k.warning > 0) ?? found[0];
 	return {
 		kind: 'Workload',
-		resource: found[0].resource,
+		resource: troubled.resource,
 		total: listed.reduce((n, k) => n + k.total, 0),
 		ok: listed.reduce((n, k) => n + k.ok, 0),
 		warning: listed.reduce((n, k) => n + k.warning, 0),

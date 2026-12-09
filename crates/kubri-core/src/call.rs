@@ -321,6 +321,9 @@ calls! {
         |kubri| kubri.start_port_forward(request).await?;
     /// Starts the context's favorite port-forwards that start on connect.
     StartFavoriteForwards {} -> Vec<FavoriteStart> => |kubri| kubri.start_favorite_forwards().await?;
+    /// Copies favorite port-forwards to another context, on the same local ports.
+    CopyFavoriteForwards { to: String, favorites: Vec<FavoriteForward> } -> FavoriteCopy =>
+        |kubri| kubri.copy_favorite_forwards(&to, favorites).await?;
     StopPortForward { id: u32 } -> () => |kubri| kubri.stop_port_forward(id)?;
     /// Which local ports something already listens on, for planning favorites.
     PortsInUse { address: Option<String>, ports: Vec<u16> } -> Vec<u16> =>

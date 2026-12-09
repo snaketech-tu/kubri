@@ -1,4 +1,5 @@
-import type { KindPulse, ObjectRef, RecentEvent, Utilization } from './api';
+import type { Attention, KindPulse, ObjectRef, RecentEvent, Utilization } from './api';
+import { attentionTitle } from './causes';
 import { t } from './i18n';
 
 const KIND_LABELS: Record<string, string> = {
@@ -94,63 +95,136 @@ export function record(history: Sample[], value: number | null, at: number): Sam
 	return value === null ? kept : [...kept, { at, value }];
 }
 
-/** One workload, or one object without a workload, that warnings point at, however many there were. */
+/** One workload, or one object of no workload, that needs a look. */
 export interface AttentionItem {
-	/** The latest warning about it. */
-	event: RecentEvent;
-	/** What the item is about: the workload when the warnings came from its pods. */
+	/** Stays the same between refreshes. */
+	key: string;
+	/** What the item is about, such as the Deployment its failing pods belong to. */
 	kind: string;
 	name: string;
 	namespace: string | null;
-	/** The objects the warnings are about, such as the workload's pods, latest first. */
-	objects: ObjectRef[];
-	/** Every reason given, latest first. */
-	reasons: string[];
+	/** A plain headline, such as "web keeps restarting". */
+	title: string;
+	/** One line under it: the kubelet's words, or the state of what fails. */
+	message: string;
+	/** The original words, for the tooltip. */
+	detail: string;
+	/** What Investigate opens: the worst object in it, what the latest warning is about, or itself. */
+	target: ObjectRef;
+	/** The latest warning about it, if there was one in the last hour. */
+	event: RecentEvent | null;
+	/** Its pods that are not healthy, when they are what fails. */
+	pods: ObjectRef[];
+	/** How many of its pods are not healthy; `pods` names the first few. */
+	affected: number;
 	/** How often the warnings came, together. */
 	count: number;
 	severity: 'critical' | 'warning';
+	/** The pod and container whose last run's log may say why it stopped. */
+	log: { pod: ObjectRef; container: string } | null;
 }
 
-/**
- * Reasons that mean something is down or cannot start. Others, such as FailedScheduling or
- * Unhealthy, may resolve on their own and stay warnings.
- */
-const CRITICAL = /BackOff|CrashLoop|OOM|Evicted|ImagePull|ErrImage|Error|^Failed(Create|Mount|AttachVolume)?$/;
+/** States of objects, as the core words them, in plain words. `Init:` is left off before. */
+const STATES: [RegExp, (name: string) => string][] = [
+	[/^OOMKilled/, (n) => t('{name} ran out of memory', { name: n })],
+	[/^CrashLoopBackOff/, (n) => t('{name} keeps restarting', { name: n })],
+	[/ImagePull|ErrImage|InvalidImageName/, (n) => t('{name} cannot pull its image', { name: n })],
+	[/^(CreateContainerConfigError|CreateContainerError|RunContainerError|PreStartHookError|PostStartHookError|Error \(exit)/, (n) => t('{name} has a container that fails', { name: n })],
+	[/^Unschedulable$/, (n) => t('{name} cannot be placed on a node', { name: n })],
+	[/^Evicted$/, (n) => t('{name} was evicted from its node', { name: n })],
+	[/^NotReady$/, (n) => t('{name} is not ready', { name: n })],
+	[/Pressure/, (n) => t('{name} is short of resources', { name: n })],
+	[/rollout stuck/, (n) => t('{name} is stuck in its rollout', { name: n })],
+	[/^0\/\d+ ready$/, (n) => t('{name} has no ready pods', { name: n })],
+	[/^\d+\/\d+ ready$/, (n) => t('{name} has pods that are not ready', { name: n })],
+	[/^Running · \d+\/\d+ ready$/, (n) => t('{name} fails its health checks', { name: n })],
+	[/^(BackoffLimitExceeded|DeadlineExceeded|Failed)$/, (n) => t('{name} failed', { name: n })],
+	[/^Lost/, (n) => t('{name} lost its volume', { name: n })],
+	[/^(Pending|ContainerCreating|PodInitializing)/, (n) => t('{name} does not start', { name: n })]
+];
 
-const refKey = ({ resource, namespace, name }: ObjectRef) => `${resource.group}/${resource.plural}/${namespace ?? ''}/${name}`;
-
-/**
- * Warnings grouped by the workload their pods belong to, or by the object they are about,
- * the ones that mean an outage first.
- */
-export function attentionItems(events: RecentEvent[]): AttentionItem[] {
-	const items = new Map<string, AttentionItem>();
-	const latest = [...events].sort((a, b) => (b.lastSeen ?? '').localeCompare(a.lastSeen ?? ''));
-	for (const event of latest) {
-		const about = event.workload ?? { kind: event.objectKind, object: event.object };
-		const key = refKey(about.object);
-		const severity = CRITICAL.test(event.reason) ? 'critical' : 'warning';
-		const item = items.get(key);
-		if (!item) {
-			items.set(key, {
-				event,
-				kind: about.kind,
-				name: about.object.name,
-				namespace: about.object.namespace ?? null,
-				objects: [event.object],
-				reasons: [event.reason],
-				count: event.count,
-				severity
-			});
-			continue;
-		}
-		if (!item.objects.some((o) => refKey(o) === refKey(event.object))) item.objects.push(event.object);
-		if (!item.reasons.includes(event.reason)) item.reasons.push(event.reason);
-		item.count += event.count;
-		if (severity === 'critical') item.severity = 'critical';
+/** A headline for what the state of an object or its parts says, or null when it says nothing known. */
+export function stateTitle(kind: string, name: string, states: string[]): string | null {
+	if (kind === 'PersistentVolumeClaim' && states.some((s) => s.startsWith('Pending'))) {
+		return t('{name} waits for a volume', { name });
 	}
-	const rank = (item: AttentionItem) => (item.severity === 'critical' ? 0 : 1);
-	return [...items.values()].sort((a, b) => rank(a) - rank(b));
+	for (const state of states.map((s) => s.replace(/^Init:/, ''))) {
+		const found = STATES.find(([pattern]) => pattern.test(state));
+		if (found) return found[1](name);
+	}
+	return null;
+}
+
+/** The headline: what fails, in plain words, or what the warnings say. */
+function titleOf(entry: Attention): string {
+	const name = entry.object.name;
+	const message = entry.event?.message ?? '';
+	// The warnings name a missing Secret or ConfigMap, which the state does not.
+	if (entry.event && /\b(secret|configmap) "[^"]+" not found/i.test(message)) return attentionTitle(name, entry.reasons, message);
+	const states = [...entry.objects.map((o) => o.detail), entry.state].filter(Boolean);
+	const known = stateTitle(entry.kind, name, states);
+	if (known) return known;
+	if (entry.event) return attentionTitle(name, entry.reasons, message);
+	return `${name}: ${states[0] ?? ''}`;
+}
+
+/** The state of an entry in one line: its own, then what its parts say, each once. */
+function stateLine(entry: Attention): string {
+	return [...new Set([entry.state, ...entry.objects.map((o) => o.detail)].filter(Boolean))].join(' · ');
+}
+
+/** Critical only while it fails: what only warnings tell of is fine now, such as a pod that crashed once. */
+function severityOf(entry: Attention): AttentionItem['severity'] {
+	return entry.health === 'failed' ? 'critical' : 'warning';
+}
+
+/** What fails first, then what is not quite right, then what only warnings tell of, as the core orders them. */
+const RANK = { failed: 0, warning: 1, ok: 2 } as const;
+const rank = (entry: Attention) => (entry.health ? RANK[entry.health] : 3);
+
+function logOf(entry: Attention): AttentionItem['log'] {
+	const crashing = entry.objects.find((o) => o.container);
+	if (crashing?.container) return { pod: crashing.object, container: crashing.container };
+	const container = entry.event ? restartingContainer(entry.event.message) : null;
+	if (entry.event && container && entry.event.objectKind === 'Pod') return { pod: entry.event.object, container };
+	return null;
+}
+
+/** What needs a look, as the overview lists it: what fails first, then what the warnings say. */
+export function attentionItems(entries: Attention[]): AttentionItem[] {
+	return [...entries].sort((a, b) => rank(a) - rank(b)).map((entry): AttentionItem => {
+		const pods = entry.objects.filter((o) => o.kind === 'Pod').map((o) => o.object);
+		const line = stateLine(entry);
+		const event = entry.event;
+		return {
+			key: `${entry.kind}/${entry.object.namespace ?? ''}/${entry.object.name}`,
+			kind: entry.kind,
+			name: entry.object.name,
+			namespace: entry.object.namespace ?? null,
+			title: titleOf(entry),
+			// The kubelet's words name the image or container; the state stays in the tooltip.
+			message: event ? shortMessage(event.reason, event.message) : line,
+			detail: [line, event && `${entry.reasons.join(', ')}: ${event.message}`].filter(Boolean).join('\n'),
+			target: entry.objects.at(0)?.object ?? event?.object ?? entry.object,
+			event,
+			pods,
+			affected: pods.length === entry.objects.length ? entry.unhealthy : pods.length,
+			count: entry.warnings,
+			severity: severityOf(entry),
+			log: logOf(entry)
+		};
+	});
+}
+
+/** Whether a kind has objects that need a look, so its list opens on those. */
+export function troubled(kind: KindPulse | null | undefined): boolean {
+	return !!kind && !kind.error && kind.failed + kind.warning > 0;
+}
+
+/** Whether a resource is full enough that what uses it most is worth a look. */
+export function crowded(u: Utilization): boolean {
+	const r = room(u);
+	return !!r && (r.short || meterTone(r.value) !== 'accent');
 }
 
 /** The container a "Back-off restarting failed container" warning names. */

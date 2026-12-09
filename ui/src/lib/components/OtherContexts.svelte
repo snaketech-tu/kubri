@@ -1,19 +1,34 @@
 <script lang="ts">
 	import { t } from '../i18n';
-	import { untrack } from 'svelte';
 	import { relative } from '../format';
-	import { CHECK_AT_MOST, reach, STALE_MS, type ContextReach } from '../reach.svelte';
+	import { reach, type ContextReach } from '../reach.svelte';
 	import { app } from '../state.svelte';
 
 	/** Contexts shown here; the Clusters page has them all. */
 	const SHOWN = 8;
 
 	const others = $derived(app.contexts.filter((c) => c.name !== app.cluster?.context));
+	const shown = $derived(others.slice(0, SHOWN));
 
-	// Checks the other contexts once when the overview opens, unless that was done lately.
+	/*
+	 * What the Clusters page, the context switcher or connecting last learned shows here. Checking
+	 * a context lists several kinds and may ask to sign in, so the overview does it only when asked.
+	 */
+	let checking = $state(false);
+	async function check() {
+		checking = true;
+		try {
+			await reach.refresh(shown.map((c) => c.name), 0);
+		} finally {
+			checking = false;
+		}
+	}
+
+	/** So "a minute ago" keeps up with the time. */
+	let now = $state(Date.now());
 	$effect(() => {
-		const names = untrack(() => others.map((c) => c.name));
-		if (names.length && names.length <= CHECK_AT_MOST) void reach.refresh(names, STALE_MS);
+		const clock = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(clock);
 	});
 
 	/** The dot: filled in the health color, a ring when the API server did not answer. */
@@ -28,10 +43,15 @@
 	<section class="others" aria-labelledby="others-title">
 		<div class="head">
 			<h2 id="others-title">{t('Other contexts')}</h2>
-			<button class="link" onclick={() => app.showFleet()}>{t('All clusters')}</button>
+			<span class="actions">
+				<button class="link" onclick={check} disabled={checking}>
+					{checking ? t('Checking…') : shown.some((c) => !(c.name in reach.of)) ? t('Check them') : t('Check again')}
+				</button>
+				<button class="link" onclick={() => app.showFleet()}>{t('All clusters')}</button>
+			</span>
 		</div>
 		<ul>
-			{#each others.slice(0, SHOWN) as ctx (ctx.name)}
+			{#each shown as ctx (ctx.name)}
 				{@const known = reach.of[ctx.name]}
 				{@const settings = app.prefs.contextSettingsOf(ctx.name)}
 				<li>
@@ -43,7 +63,7 @@
 								{app.prefs.contextName(ctx.name)}
 								{#if settings.production}<span class="badge">{t('production')}</span>{/if}
 							</span>
-							<span class="state">{known ? `${known.summary}, ${relative(new Date(known.at).toISOString(), Date.now())}` : t('Not checked yet')}</span>
+							<span class="state">{known ? `${known.summary}, ${relative(new Date(known.at).toISOString(), now)}` : t('Not checked yet')}</span>
 						</span>
 					</button>
 				</li>
@@ -71,6 +91,13 @@
 	h2 {
 		margin: 0;
 		font-size: 15px;
+	}
+	.actions {
+		display: flex;
+		gap: 16px;
+	}
+	.link:disabled {
+		color: var(--text-muted);
 	}
 	.link {
 		padding: 0;

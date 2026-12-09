@@ -15,6 +15,7 @@
 	import ActionDialog from '#lib/components/ActionDialog.svelte';
 	import NewForwardDialog from '#lib/components/NewForwardDialog.svelte';
 	import AddFavoritesDialog from '#lib/components/AddFavoritesDialog.svelte';
+	import CopyFavoritesDialog from '#lib/components/CopyFavoritesDialog.svelte';
 	import ActionMenu from '#lib/components/ActionMenu.svelte';
 	import ExplainPanel from '#lib/components/ExplainPanel.svelte';
 	import BenchmarksView from '#lib/components/BenchmarksView.svelte';
@@ -636,6 +637,8 @@
 	<NewForwardDialog favorite={app.dialog.favorite} />
 {:else if app.dialog?.kind === 'addFavorites'}
 	<AddFavoritesDialog dialog={app.dialog} />
+{:else if app.dialog?.kind === 'copyFavorites'}
+	<CopyFavoritesDialog dialog={app.dialog} />
 {:else if app.dialog}
 	<ActionDialog dialog={app.dialog} />
 {/if}

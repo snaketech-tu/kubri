@@ -161,8 +161,19 @@ export function containerNames(object: KubeObject | null | undefined): string[] 
 export interface ForwardablePort {
 	port: number;
 	name: string | null;
+	/** What a Service port says it speaks, such as `https` or `kubernetes.io/h2c`. */
+	appProtocol?: string | null;
 	/** Where the port comes from: a container name, or the target port of a Service. */
 	detail: string;
+}
+
+/** A port of a Service's spec. */
+interface ServicePort {
+	port: number;
+	name?: string;
+	appProtocol?: string;
+	targetPort?: number | string;
+	protocol?: string;
 }
 
 /** TCP ports that can be forwarded to: Service ports, or the container ports of a pod or workload. */
@@ -171,9 +182,10 @@ export function forwardablePorts(object: KubeObject | null | undefined): Forward
 	const tcp = (p: { protocol?: string }) => !p.protocol || p.protocol === 'TCP';
 	if (object.kind === 'Service') {
 		const ports: any[] = object.spec?.ports ?? [];
-		return ports.filter(tcp).map((p) => ({
+		return ports.filter(tcp).map((p: ServicePort) => ({
 			port: p.port,
 			name: p.name ?? null,
+			appProtocol: p.appProtocol ?? null,
 			detail: t('targets {port}', { port: p.targetPort ?? p.port })
 		}));
 	}
