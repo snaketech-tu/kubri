@@ -72,16 +72,22 @@
 </div>
 
 <style>
-	/* At the top right, below the header, clear of the buttons at the bottom of lists and logs. */
+	/*
+	 * Centered above the status bar: clear of the actions at the top of the inspector, the buttons
+	 * at the right of lists and the log's "↓ Latest" at its bottom right.
+	 */
 	.toasts {
 		position: fixed;
-		top: calc(72px + env(safe-area-inset-top));
-		right: calc(16px + env(safe-area-inset-right));
+		left: 0;
+		right: 0;
+		bottom: calc(40px + env(safe-area-inset-bottom));
 		z-index: 60;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
+		width: fit-content;
 		max-width: min(420px, calc(100vw - 32px));
+		margin-inline: auto;
 	}
 	.toast {
 		display: flex;
@@ -124,9 +130,12 @@
 	@media (max-width: 720px) {
 		.toasts {
 			top: calc(56px + env(safe-area-inset-top));
+			bottom: auto;
 			left: calc(8px + env(safe-area-inset-left));
 			right: calc(8px + env(safe-area-inset-right));
+			width: auto;
 			max-width: none;
+			margin-inline: 0;
 		}
 	}
 	/* A close button a finger can hit, below the taller header of a touch screen. */

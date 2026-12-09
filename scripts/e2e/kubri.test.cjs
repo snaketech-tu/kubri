@@ -192,8 +192,10 @@ describe('arrow keys', () => {
 		await tabTo(() => document.activeElement?.classList.contains('table-wrap'), 'the list');
 		await page.keyboard.press('Tab');
 		const next = await page.evaluate(() => document.activeElement?.className ?? '');
-		// One stop for the column headings, none for the buttons in each row.
-		assert.match(next, /\bsort\b/);
+		// One stop for the header row, starting at its box that marks every row; none for the buttons in each row.
+		assert.match(next, /\ball\b/);
+		await page.keyboard.press('ArrowRight');
+		assert.match(await page.evaluate(() => document.activeElement?.className ?? ''), /\bsort\b/);
 		await page.keyboard.press('Tab');
 		assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.table-wrap')), false);
 
