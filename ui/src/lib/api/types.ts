@@ -8,6 +8,8 @@ import type { AgentCall } from './generated/AgentCall';
 import type { AgentConnection } from './generated/AgentConnection';
 import type { AgentRequest } from './generated/AgentRequest';
 import type { AgentSettings } from './generated/AgentSettings';
+import type { Attention } from './generated/Attention';
+import type { AttentionObject } from './generated/AttentionObject';
 import type { Alias } from './generated/Alias';
 import type { Amounts } from './generated/Amounts';
 import type { ApplyItem } from './generated/ApplyItem';
@@ -37,6 +39,8 @@ import type { ContainerResources } from './generated/ContainerResources';
 import type { ContextInfo } from './generated/ContextInfo';
 import type { ContextList } from './generated/ContextList';
 import type { ContextSettings } from './generated/ContextSettings';
+import type { Consumer } from './generated/Consumer';
+import type { Consumers } from './generated/Consumers';
 import type { CustomColumn } from './generated/CustomColumn';
 import type { DashboardLink } from './generated/DashboardLink';
 import type { Dashboards } from './generated/Dashboards';
@@ -136,6 +140,7 @@ import type { RenderedView } from './generated/RenderedView';
 import type { RequestPath } from './generated/RequestPath';
 import type { ResourceInfo } from './generated/ResourceInfo';
 import type { ResourceRef } from './generated/ResourceRef';
+import type { Rollout } from './generated/Rollout';
 import type { RightSizing } from './generated/RightSizing';
 import type { RoleState } from './generated/RoleState';
 import type { Row } from './generated/Row';
@@ -172,6 +177,8 @@ export type {
 	AgentConnection,
 	AgentRequest,
 	AgentSettings,
+	Attention,
+	AttentionObject,
 	Alias,
 	Amounts,
 	ApplyItem,
@@ -201,6 +208,8 @@ export type {
 	ContextInfo,
 	ContextList,
 	ContextSettings,
+	Consumer,
+	Consumers,
 	CustomColumn,
 	DashboardLink,
 	Dashboards,
@@ -300,6 +309,7 @@ export type {
 	RequestPath,
 	ResourceInfo,
 	ResourceRef,
+	Rollout,
 	RightSizing,
 	RoleState,
 	Row,

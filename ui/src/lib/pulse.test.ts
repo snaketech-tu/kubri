@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { KindPulse, RecentEvent } from './api';
-import { attentionItems, namespacePart, pushTrail, room, shortMessage, splitKinds, trendValue, TRAIL_LENGTH } from './pulse';
+import type { Attention, AttentionObject, KindPulse, RecentEvent } from './api';
+import { attentionItems, crowded, namespacePart, pushTrail, room, shortMessage, splitKinds, stateTitle, trendValue, troubled, TRAIL_LENGTH } from './pulse';
 
 const pods = { group: '', version: 'v1', plural: 'pods' };
 
@@ -18,45 +18,121 @@ function event(name: string, reason: string, minutesAgo: number, count = 1): Rec
 	};
 }
 
+const deployments = { group: 'apps', version: 'v1', plural: 'deployments' };
+
+function entry(over: Partial<Attention> = {}): Attention {
+	return {
+		kind: 'Pod',
+		object: { resource: pods, namespace: 'shop', name: 'emails' },
+		health: null,
+		state: '',
+		objects: [],
+		unhealthy: 0,
+		event: null,
+		reasons: [],
+		warnings: 0,
+		...over
+	};
+}
+
+function pod(name: string, detail: string, container: string | null = null): AttentionObject {
+	return { kind: 'Pod', object: { resource: pods, namespace: 'shop', name }, health: 'failed', detail, container };
+}
+
 describe('attention items', () => {
-	it('groups the warnings of one object into one item, with the latest event first', () => {
-		const items = attentionItems([
-			event('emails', 'Unhealthy', 6, 3),
-			event('emails', 'BackOff', 2, 8),
-			event('emails', 'BackOff', 9, 1)
+	it('names a failing workload without any warning, by what its pods say', () => {
+		const [item] = attentionItems([
+			entry({
+				kind: 'Deployment',
+				object: { resource: deployments, namespace: 'shop', name: 'checkout' },
+				health: 'failed',
+				state: '0/3 ready',
+				objects: [pod('checkout-1', 'CrashLoopBackOff', 'app'), pod('checkout-2', 'CrashLoopBackOff')],
+				unhealthy: 3
+			})
 		]);
-		expect(items).toHaveLength(1);
-		expect(items[0].event.reason).toBe('BackOff');
-		expect(items[0].reasons).toEqual(['BackOff', 'Unhealthy']);
-		expect(items[0].count).toBe(12);
-		expect(items[0].severity).toBe('critical');
+		expect(item).toMatchObject({ title: 'checkout keeps restarting', message: '0/3 ready · CrashLoopBackOff', severity: 'critical', affected: 3 });
+		expect(item.target.name).toBe('checkout-1');
+		expect(item.log).toEqual({ pod: pod('checkout-1', '').object, container: 'app' });
 	});
 
-	it('puts outages before warnings that may resolve on their own', () => {
-		const items = attentionItems([event('inventory', 'FailedScheduling', 1), event('emails', 'BackOff', 5)]);
-		expect(items.map((i) => [i.event.object.name, i.severity])).toEqual([
-			['emails', 'critical'],
-			['inventory', 'warning']
-		]);
+	it('says what an object of no workload lacks', () => {
+		const titles = attentionItems([
+			entry({ kind: 'Node', object: { resource: { group: '', version: 'v1', plural: 'nodes' }, namespace: null, name: 'n1' }, health: 'failed', state: 'NotReady' }),
+			entry({
+				kind: 'PersistentVolumeClaim',
+				object: { resource: { group: '', version: 'v1', plural: 'persistentvolumeclaims' }, namespace: 'shop', name: 'data' },
+				health: 'warning',
+				state: 'Pending'
+			}),
+			entry({ health: 'failed', objects: [pod('emails', 'OOMKilled', 'app')], unhealthy: 1 })
+		]).map((i) => i.title);
+		expect(titles).toEqual(['n1 is not ready', 'emails ran out of memory', 'data waits for a volume']);
 	});
 
-	it('groups the pods of one workload and names the workload', () => {
-		const deployment = { kind: 'Deployment', object: { resource: { group: 'apps', version: 'v1', plural: 'deployments' }, namespace: 'payments', name: 'checkout' } };
-		const items = attentionItems([
-			{ ...event('checkout-1', 'BackOff', 1, 5), workload: deployment },
-			{ ...event('checkout-2', 'BackOff', 2, 4), workload: deployment },
-			{ ...event('checkout-2', 'Unhealthy', 3), workload: deployment },
-			event('ledger', 'FailedScheduling', 4)
+	it('takes the words of the warnings when the state says nothing known', () => {
+		const [item] = attentionItems([entry({ event: event('emails', 'FailedScheduling', 2, 4), reasons: ['FailedScheduling'], warnings: 4 })]);
+		expect(item).toMatchObject({ title: 'emails cannot be placed on a node', severity: 'warning', count: 4 });
+		expect(item.target.name).toBe('emails');
+	});
+
+	it('names a missing Secret from the warnings, though the state knows it only as an error', () => {
+		const warning = { ...event('emails', 'Failed', 1), message: 'Error: secret "api-token" not found' };
+		const [item] = attentionItems([
+			entry({ health: 'failed', objects: [pod('emails', 'CreateContainerConfigError')], unhealthy: 1, event: warning, reasons: ['Failed'] })
 		]);
-		expect(items).toHaveLength(2);
-		expect(items[0]).toMatchObject({ kind: 'Deployment', name: 'checkout', namespace: 'payments', count: 10, reasons: ['BackOff', 'Unhealthy'] });
-		expect(items[0].objects.map((o) => o.name)).toEqual(['checkout-1', 'checkout-2']);
-		expect(items[1]).toMatchObject({ kind: 'Pod', name: 'ledger', objects: [{ name: 'ledger' }] });
+		expect(item.title).toBe('emails needs the Secret api-token, which does not exist');
+	});
+
+	it('puts what is wrong now before warnings about objects that are fine again', () => {
+		const items = attentionItems([
+			entry({ event: event('emails', 'BackOff', 5), reasons: ['BackOff'] }),
+			entry({ object: { resource: pods, namespace: 'shop', name: 'inventory' }, health: 'warning', state: 'Pending' }),
+			entry({ object: { resource: pods, namespace: 'shop', name: 'checkout' }, health: 'failed', objects: [pod('checkout', 'CrashLoopBackOff')], unhealthy: 1 })
+		]);
+		expect(items.map((i) => [i.name, i.severity])).toEqual([
+			['checkout', 'critical'],
+			['inventory', 'warning'],
+			['emails', 'warning']
+		]);
 	});
 
 	it('keeps objects of the same name in different namespaces apart', () => {
-		const other = { ...event('emails', 'BackOff', 1), object: { resource: pods, namespace: 'mail', name: 'emails' } };
-		expect(attentionItems([event('emails', 'BackOff', 2), other])).toHaveLength(2);
+		const keys = attentionItems([entry(), entry({ object: { resource: pods, namespace: 'mail', name: 'emails' } })]).map((i) => i.key);
+		expect(new Set(keys).size).toBe(2);
+	});
+});
+
+describe('stateTitle', () => {
+	it('leaves out what it does not know', () => {
+		expect(stateTitle('Pod', 'x', ['Init:ImagePullBackOff'])).toBe('x cannot pull its image');
+		expect(stateTitle('Deployment', 'web', ['1/3 ready'])).toBe('web has pods that are not ready');
+		expect(stateTitle('Pod', 'x', ['SomethingNew'])).toBeNull();
+	});
+});
+
+describe('troubled and crowded', () => {
+	it('opens a kind on its problems only when it has some', () => {
+		const kind = (warning: number, failed: number, error: string | null = null): KindPulse => ({
+			kind: 'Pod',
+			resource: pods,
+			total: 3,
+			ok: 3 - warning - failed,
+			warning,
+			failed,
+			error
+		});
+		expect(troubled(kind(0, 1))).toBe(true);
+		expect(troubled(kind(1, 0))).toBe(true);
+		expect(troubled(kind(0, 0))).toBe(false);
+		expect(troubled(kind(0, 0, 'forbidden'))).toBe(false);
+		expect(troubled(null)).toBe(false);
+	});
+
+	it('shows the top consumers once a resource is three quarters reserved', () => {
+		const u = (requested: number) => ({ used: null, requested, waiting: 0, capacity: 100, namespace: null, partial: false });
+		expect(crowded(u(80))).toBe(true);
+		expect(crowded(u(50))).toBe(false);
 	});
 });
 

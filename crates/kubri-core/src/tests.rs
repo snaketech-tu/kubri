@@ -910,6 +910,62 @@ async fn pulse_reports_kinds_it_cannot_list() {
 }
 
 #[tokio::test]
+async fn pulse_covers_the_namespaces_the_settings_name() {
+    let (client, requests) = testing::client(|req| {
+        let path = req.uri.split('?').next().unwrap_or_default();
+        let crashing = serde_json::json!([{ "metadata": { "name": "api", "namespace": "web" },
+            "status": { "phase": "Running", "containerStatuses": [{ "name": "app", "image": "i", "imageID": "",
+                "ready": false, "restartCount": 3, "state": { "waiting": { "reason": "CrashLoopBackOff" } } }] } }]);
+        match path {
+            "/api/v1/namespaces/shop/pods" => (
+                200,
+                list(
+                    "Pod",
+                    serde_json::json!([{ "metadata": { "name": "cart", "namespace": "shop" },
+                    "status": { "phase": "Running" } }]),
+                ),
+            ),
+            "/api/v1/namespaces/web/pods" => (200, list("Pod", crashing)),
+            p if p.contains("/namespaces/shop/")
+                || p.contains("/namespaces/web/")
+                || p == "/api/v1/nodes" =>
+            {
+                (200, list("Thing", serde_json::json!([])))
+            }
+            _ => (403, testing::status(403, "forbidden")),
+        }
+    });
+    let kubri = connected(client).await;
+    kubri
+        .set_context_settings(
+            "test",
+            ContextSettings {
+                namespaces: vec!["web".into(), "shop".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let pulse = kubri.pulse(None).await.unwrap();
+    let kind = |name: &str| pulse.kinds.iter().find(|k| k.kind == name).unwrap();
+    assert_eq!((kind("Pod").total, kind("Pod").error.as_deref()), (2, None));
+    assert_eq!(kind("Deployment").error, None);
+    assert_eq!(pulse.attention.len(), 1);
+    assert_eq!(pulse.attention[0].object.name, "api");
+    // Pods everywhere could not be counted, so the room on the nodes counts only these two.
+    assert!(pulse.cpu.partial);
+    let asked: Vec<String> = requests.locked().iter().map(|r| r.uri.clone()).collect();
+    assert!(
+        !asked.iter().any(|u| u.starts_with("/apis/apps/v1/deployments")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .any(|u| u.starts_with("/apis/apps/v1/namespaces/shop/deployments"))
+    );
+}
+
+#[tokio::test]
 async fn switching_to_unknown_context_fails() {
     let kubri = Kubri::from_kubeconfig(Kubeconfig::default());
     assert!(matches!(
