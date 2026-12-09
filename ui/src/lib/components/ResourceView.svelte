@@ -6,7 +6,8 @@
 	import { canDelete, saveFile } from '../actions';
 	import { type MetricsKind, type ObjectRef, type ResourceInfo, type Row } from '../api';
 	import { age } from '../format';
-	import { cellOf, cellText, fitColumns, metricColumns, PRODUCTION, strains, type CellSource, type DisplayColumn } from '../list-cells';
+	import { cellOf, cellText, fitColumns, metricColumns, PRODUCTION, strains, TOUCH_TEXT, type CellSource, type DisplayColumn } from '../list-cells';
+	import { touchScreen } from '../touch';
 	import { markedActions as actionsForMarked, withCellActions } from '../list-actions';
 	import { actionFor, keyOf, type MenuAction } from '../menu';
 	import { drill, objectActions, refusedAction, type ActionOptions, type Subject } from '../objects';
@@ -654,9 +655,15 @@
 	/**
 	 * The columns drawn: those that fit the width, the least important left out first. All columns
 	 * (w) draws every one and scrolls sideways, with the names kept in view. The mark and menu
-	 * columns at both ends take 42 pixels besides the mark's width.
+	 * columns at both ends take 42 pixels besides the mark's width. On a touch screen the text is
+	 * bigger, so the list fits its columns as if it were that much narrower.
 	 */
-	const fitted = $derived(wide || !room ? { drawn: columns, left: [] as string[], nameMax: null } : fitColumns(cells, columns, rows, room - markWidth - 42));
+	const textScale = touchScreen() ? TOUCH_TEXT : 1;
+	const fitted = $derived.by(() => {
+		if (wide || !room) return { drawn: columns, left: [] as string[], nameMax: null };
+		const fit = fitColumns(cells, columns, rows, (room - markWidth - 42) / textScale);
+		return { ...fit, nameMax: Math.round(fit.nameMax * textScale) };
+	});
 	const drawn = $derived(fitted.drawn);
 </script>
 
@@ -990,6 +997,22 @@
 		}
 		.left-out button {
 			display: none;
+		}
+	}
+	/* A filter and tabs a finger can hit, and the counts below a step bigger. */
+	@media (hover: none) and (pointer: coarse) {
+		.search input {
+			min-height: 44px;
+		}
+		.tabs button {
+			min-height: 44px;
+			font-size: 14px;
+		}
+		.n {
+			font-size: 12.5px;
+		}
+		.foot {
+			font-size: 13px;
 		}
 	}
 	/* On a phone a tap opens a row with its actions, so the bar shows only for marked rows. */

@@ -50,11 +50,12 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') app.contextMenuOpen = false;
 		if (e.key === 'Enter' && filtered[0]) choose(filtered[0].name);
 	}
 
 	function onwindowkeydown(e: KeyboardEvent) {
+		// Here, not on the search field: on touch screens the field does not take focus when it opens.
+		if (e.key === 'Escape' && app.contextMenuOpen) app.contextMenuOpen = false;
 		// Ctrl/Cmd+Shift+C opens the switcher from anywhere.
 		if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
 			e.preventDefault();
@@ -357,6 +358,32 @@
 			right: calc(env(safe-area-inset-right) + 8px);
 			left: calc(env(safe-area-inset-left) + 8px);
 			width: auto;
+		}
+	}
+	/* Rows a finger can pick, below a header made taller for it. */
+	@media (hover: none) and (pointer: coarse) {
+		.current {
+			min-height: 44px;
+		}
+		li button {
+			padding: 12px;
+			font-size: 15px;
+		}
+		li button .meta {
+			font-size: 13px;
+		}
+		.reload {
+			width: 44px;
+		}
+	}
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		.menu {
+			top: calc(env(safe-area-inset-top) + 60px);
+		}
+		/* Beside the header's bigger buttons, every pixel goes to the context's name. */
+		.current {
+			gap: 6px;
+			padding-inline: 6px;
 		}
 	}
 </style>

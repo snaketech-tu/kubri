@@ -265,8 +265,11 @@
 	.lock + kbd {
 		margin-left: 6px;
 	}
-	/* Rows a finger can hit on a touch screen. */
+	/* Rows a finger can hit on a touch screen, with text a step bigger. */
 	@media (hover: none) and (pointer: coarse) {
+		.menu {
+			font-size: 15px;
+		}
 		button {
 			min-height: 44px;
 		}

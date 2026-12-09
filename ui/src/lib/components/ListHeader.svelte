@@ -193,6 +193,13 @@
 	.pin:hover {
 		background: var(--surface-2);
 	}
+	/* A target a finger can hit, without making the title's line taller. */
+	@media (hover: none) and (pointer: coarse) {
+		.pin {
+			margin-block: -8px;
+			padding: 12px;
+		}
+	}
 	.pin.on {
 		color: var(--accent);
 	}

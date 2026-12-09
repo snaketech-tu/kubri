@@ -602,14 +602,32 @@
 		color: var(--bad);
 	}
 	/* Nothing is pointed at on a touch screen: the marks and the row menu show all the time, the
-	   menu button big enough for a finger. */
+	   menu button big enough for a finger. Rows are taller and their text a step bigger, by
+	   TOUCH_TEXT in list-cells.ts, which fits the columns to it. */
 	@media (hover: none) and (pointer: coarse) {
+		table {
+			font-size: 14px;
+		}
+		th {
+			font-size: 13px;
+		}
+		.sort {
+			padding: 13px 0;
+		}
+		td {
+			height: 52px;
+		}
+		td.name {
+			font-size: 14px;
+		}
+		.check label {
+			min-height: 52px;
+		}
 		.check input {
 			opacity: 1;
 		}
 		.more {
-			width: 44px;
-			padding: 0 4px 0 0;
+			padding: 0 2px;
 		}
 		.more button {
 			width: 36px;

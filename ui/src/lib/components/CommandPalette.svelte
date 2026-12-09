@@ -392,4 +392,17 @@
 	kbd:first-child {
 		margin-left: 0;
 	}
+	/* Rows a finger can hit on a touch screen, with text a step bigger. */
+	@media (hover: none) and (pointer: coarse) {
+		li button {
+			align-items: center;
+			min-height: 44px;
+		}
+		.label {
+			font-size: 14.5px;
+		}
+		.detail {
+			font-size: 13px;
+		}
+	}
 </style>

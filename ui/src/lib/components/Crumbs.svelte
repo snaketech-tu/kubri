@@ -73,4 +73,14 @@
 		color: var(--accent-strong);
 		text-decoration: underline;
 	}
+	/* Taller to tap, without a gap that would push the page down. */
+	@media (hover: none) and (pointer: coarse) {
+		.crumbs {
+			margin-bottom: 0;
+			font-size: 14px;
+		}
+		.crumbs button {
+			min-height: 32px;
+		}
+	}
 </style>

@@ -182,9 +182,9 @@
 			flex: 1 1 0;
 			min-width: 36px;
 			padding: 0 4px;
-			min-height: 40px;
+			min-height: 44px;
 			font-family: var(--mono);
-			font-size: 14px;
+			font-size: 15px;
 		}
 	}
 	/* xterm sizes itself to this element, which must not have padding. */

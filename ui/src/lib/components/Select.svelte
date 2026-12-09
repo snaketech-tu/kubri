@@ -561,8 +561,20 @@
 		padding: 8px 10px;
 		color: var(--text-muted);
 	}
-	/* Options a finger can hit on a touch screen. */
+	/* A box and options a finger can hit on a touch screen, with text a step bigger. A quiet box
+	   sits in a bigger target of its own, as the namespace picker. */
 	@media (hover: none) and (pointer: coarse) {
+		.select:not(.quiet) {
+			min-height: 40px;
+			font-size: 14.5px;
+		}
+		.select.compact {
+			min-height: 36px;
+			font-size: 13.5px;
+		}
+		.popup {
+			font-size: 15px;
+		}
 		li[role='option'] {
 			min-height: 44px;
 		}

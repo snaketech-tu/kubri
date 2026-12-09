@@ -1210,4 +1210,19 @@
 			white-space: nowrap;
 		}
 	}
+	/* Buttons a finger can hit, and lines a step bigger; the bar stays low for the lines' sake. */
+	@media (hover: none) and (pointer: coarse) {
+		.toolbar button,
+		.buttons button,
+		.end button {
+			min-height: 36px;
+			font-size: 13.5px;
+		}
+		.stream-state {
+			font-size: 13px;
+		}
+		.line {
+			font-size: 13px;
+		}
+	}
 </style>

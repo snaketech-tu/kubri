@@ -1264,4 +1264,41 @@
 			font-size: 24px;
 		}
 	}
+	/* Text a step bigger on a touch screen, and links a finger can hit. */
+	@media (hover: none) and (pointer: coarse) {
+		.subtitle,
+		.kinds button {
+			font-size: 14px;
+		}
+		.kpi-label,
+		.health,
+		.legend.room,
+		.link,
+		.empty,
+		.message {
+			font-size: 13.5px;
+		}
+		.live,
+		.card-head p,
+		.last-log,
+		.what,
+		.kind-counts,
+		.trend-label,
+		.muted {
+			font-size: 13px;
+		}
+		.kpi-note,
+		.legend,
+		.where,
+		.when,
+		.note {
+			font-size: 12.5px;
+		}
+		h2 {
+			font-size: 17px;
+		}
+		.link {
+			min-height: 36px;
+		}
+	}
 </style>

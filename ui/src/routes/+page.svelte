@@ -1051,10 +1051,38 @@
 			width: auto;
 		}
 	}
-	/* Keys and their help mean nothing on a touch screen without a keyboard. */
+	/* Keys and their help mean nothing on a touch screen without a keyboard. The header's buttons
+	   are big enough for a finger. */
 	@media (hover: none) and (pointer: coarse) {
 		.help {
 			display: none;
+		}
+		.history button,
+		.square {
+			width: 44px;
+			height: 44px;
+		}
+		.palette-button,
+		.sign-out {
+			min-width: 44px;
+			min-height: 44px;
+			justify-content: center;
+		}
+		.sign-out {
+			font-size: 14px;
+		}
+		.mode {
+			min-height: 44px;
+		}
+		header :global(:is(.switcher .current, .picker)) {
+			min-height: 44px;
+			font-size: 15px;
+		}
+	}
+	/* The header is taller there: the popover starts below it. */
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		.environment .popover {
+			top: calc(env(safe-area-inset-top) + 60px);
 		}
 	}
 </style>

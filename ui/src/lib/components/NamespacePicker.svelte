@@ -82,4 +82,14 @@
 	.picker :global(.select:focus-visible) {
 		box-shadow: none;
 	}
+	/* The whole box opens the list, so it is as tall as a finger needs. */
+	@media (hover: none) and (pointer: coarse) {
+		.picker {
+			justify-content: center;
+			min-height: 44px;
+		}
+		.picker :global(.select) {
+			font-size: 15px;
+		}
+	}
 </style>

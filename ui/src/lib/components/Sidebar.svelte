@@ -686,5 +686,18 @@
 		.pin .side {
 			display: none;
 		}
+		button {
+			min-height: 44px;
+			font-size: 15px;
+		}
+	}
+	/* On a phone the pages are a block of buttons that wraps: more of it in sight. */
+	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
+		nav {
+			max-height: min(340px, 55dvh);
+		}
+		button {
+			padding: 8px 12px;
+		}
 	}
 </style>

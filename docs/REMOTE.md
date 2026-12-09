@@ -37,7 +37,7 @@ The approval holds for 30 days. Once paired, open the address again on the phone
 
 ## On the phone
 
-Kubri on a phone shows the clusters you allowed, with the same lists and details as on your computer, laid out for a small screen. What differs:
+Kubri on a phone shows the clusters you allowed, with the same lists and details as on your computer, laid out for a small screen, with buttons and text big enough for a finger. What differs:
 
 - **Every change asks for the passkey.** Scaling, restarting, deleting, editing YAML, a shell, and showing the values of Secrets each open a sheet that says what you confirm. Cancel, and nothing happens.
 - **Secrets show their size, not their values**, such as "hidden, 12 bytes". **Show values** shows them on this device for 5 minutes, after the passkey. To edit a Secret, show its values first.
