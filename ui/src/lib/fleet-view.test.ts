@@ -44,6 +44,8 @@ const entry = (name: string, extra: Partial<FleetEntry> = {}): FleetEntry => ({
 	cluster: cluster({ context: name }),
 	failed: null,
 	manual: false,
+	checking: false,
+	server: null,
 	...extra
 });
 
@@ -51,7 +53,7 @@ const healthy = entry('b-healthy');
 const failing = entry('c-failing', { cluster: cluster({ kinds: [kind('Node', 3), kind('Pod', 8, 2)], cpu: [3000, 4000] }) });
 const down = entry('a-down', { cluster: cluster({ version: null, error: 'timed out while connecting to the cluster', problem: 'timedOut', cpu: null, memory: null }) });
 const signedOut = entry('d-signed-out', { cluster: cluster({ version: null, error: 'Unauthorized', problem: 'signIn', cpu: null, memory: null }) });
-const waiting = entry('e-vpn', { cluster: null, manual: true });
+const waiting = entry('e-vpn', { cluster: null, manual: true, server: 'https://vpn.example:6443' });
 const prod = entry('f-prod', { production: true, label: 'Production' });
 const all = [healthy, failing, down, signedOut, waiting, prod];
 const names = (list: FleetEntry[]) => list.map((e) => e.name);
@@ -67,12 +69,20 @@ describe('categoryOf and summaryOf', () => {
 	it('leaves a context checked only when asked unchecked, and says so', () => {
 		expect(categoryOf(waiting)).toBe('notChecked');
 		expect(summaryOf(waiting)).toBe('Not checked automatically');
-		expect(categoryOf({ ...waiting, manual: false })).toBe('checking');
+		expect(categoryOf({ ...waiting, checking: true })).toBe('checking');
+		expect(summaryOf({ ...waiting, checking: true })).toBe('Checking…');
+	});
+
+	it('leaves a context no round asked, as after Cancel, not checked', () => {
+		const skipped = { ...waiting, manual: false };
+		expect(categoryOf(skipped)).toBe('notChecked');
+		expect(summaryOf(skipped)).toBe('Not checked');
 	});
 
 	it('says when pods may not be listed across the cluster', () => {
 		const forbidden = entry('rbac', { cluster: cluster({ forbidden: true, kinds: [kind('Node', 1), kind('Pod', 0, 0, 'forbidden')] }) });
 		expect(summaryOf(forbidden)).toBe('Reachable, but pods may not be listed across the cluster');
+		expect(categoryOf(forbidden)).toBe('warning');
 	});
 
 	it('counts a context that could not be asked as unreachable', () => {
@@ -84,9 +94,9 @@ describe('filterEntries', () => {
 	it('keeps the category of the pill and what the search finds', () => {
 		expect(names(filterEntries(all, 'signIn', ''))).toEqual(['d-signed-out']);
 		expect(names(filterEntries(all, 'all', 'PROD'))).toEqual(['f-prod']);
-		// The one never checked has no API server to match yet.
-		expect(names(filterEntries(all, 'all', '10.0.0.1'))).not.toContain('e-vpn');
 		expect(names(filterEntries(all, 'all', '10.0.0.1'))).toHaveLength(5);
+		// The one never checked matches by the API server its kubeconfig names.
+		expect(names(filterEntries(all, 'all', 'vpn.example'))).toEqual(['e-vpn']);
 		expect(names(filterEntries(all, 'ok', 'vpn'))).toEqual([]);
 	});
 

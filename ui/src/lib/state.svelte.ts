@@ -226,6 +226,8 @@ export class AppState {
 	#history = new History<View>(sameView);
 	/** Set when going back or forth, so the view it brings up is not recorded again. */
 	#restoring = false;
+	/** Counts the lists opened, so a place shown again on connecting does not change a newer one. */
+	#opened = 0;
 	/** The k9s `defaultView` applies once, when Kubri starts. */
 	#startup = true;
 	/** The view the web app's address named when it opened, for the first context it connects to. */
@@ -239,6 +241,9 @@ export class AppState {
 	loaded = $state(false);
 	/** Set by the current view: what it has under the cursor. */
 	focus: (() => Focus) | null = null;
+
+	/** A dialog a page shows itself is open, such as the Clusters page's context settings. */
+	pageDialogOpen = $state(false);
 
 	/** True while an overlay other than the sidebar's drawer is open: the drawer closes for it. */
 	otherOverlayOpen = $derived(
@@ -259,7 +264,7 @@ export class AppState {
 	);
 
 	/** True while an overlay owns the keyboard. */
-	overlayOpen = $derived(this.navOpen || this.otherOverlayOpen);
+	overlayOpen = $derived(this.navOpen || this.pageDialogOpen || this.otherOverlayOpen);
 
 	/** Where plugins run now, which decides the plugins on offer. */
 	pluginView = $derived<PluginView>(
@@ -545,6 +550,7 @@ export class AppState {
 	/** Shows a resource list, optionally switching namespace, like k9s `:pods kube-system`. */
 	open(resource: ResourceInfo, namespace?: string, filter?: string, scope: ListScope | null = null) {
 		if (drafts.block(() => this.open(resource, namespace, filter, scope))) return;
+		this.#opened++;
 		this.page = 'resources';
 		this.selected = resource;
 		this.setNamespace(namespace);
@@ -656,10 +662,11 @@ export class AppState {
 		// The history already holds this view; the effect that records views must skip it.
 		this.#restoring = !sameView(view, shown);
 		// For the list of this context, which mounts after this update; the one leaving must
-		// not take them.
+		// not take them, nor a list opened since, as from the Clusters page.
 		const context = this.cluster?.context;
+		const opened = this.#opened;
 		void tick().then(() => {
-			if (this.cluster?.context !== context) return;
+			if (this.cluster?.context !== context || this.#opened !== opened) return;
 			if (filter) this.filterRequest = filter;
 			if (cursor) this.cursorRequest = cursor;
 		});

@@ -30,8 +30,10 @@
 		onopen: () => void;
 		onmenu: (e: MouseEvent) => void;
 		oncheck: () => void;
-		onedit: () => void;
-		onremove: () => void;
+		/** Opens the context's settings; left out where they cannot be changed, as on a remote device. */
+		onedit?: () => void;
+		/** Removes a context added in Kubri; left out where that is not allowed. */
+		onremove?: () => void;
 	} = $props();
 
 	/** Remove was pressed once, asking to press again. */
@@ -49,6 +51,8 @@
 	const nodes = $derived(c?.kinds.find((k) => k.kind === 'Node'));
 	const pods = $derived(c?.kinds.find((k) => k.kind === 'Pod'));
 	const work = $derived(c ? workloads(c.kinds) : null);
+	/** Why a count is missing, when the cluster answered but did not list everything. */
+	const unlisted = $derived([nodes, pods, work].find((k) => k?.error)?.error ?? null);
 	const usage = $derived(
 		c?.cpu && c.memory
 			? ([
@@ -68,16 +72,28 @@
 			return;
 		}
 		removing = false;
-		onremove();
+		onremove?.();
+	}
+
+	/**
+	 * A click anywhere on the card opens the cluster, as its name does; the name's button stays
+	 * the way there by keyboard. Buttons and links on the card, and selecting text, keep theirs.
+	 */
+	function onclick(e: MouseEvent) {
+		if (app.connecting || (e.target as Element).closest('button, a, input')) return;
+		if (getSelection()?.toString()) return;
+		onopen();
 	}
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <article
 	class="cluster {health ?? 'checking'}"
 	class:current={here}
 	class:waiting={category === 'notChecked'}
 	style:--context-color={settings.color || null}
 	data-card={name}
+	{onclick}
 	oncontextmenu={(e) => {
 		e.preventDefault();
 		onmenu(e);
@@ -100,7 +116,7 @@
 		<button class="more" onclick={onmenu} title={t('Actions (right click, Shift+F10)')} aria-label={t('Actions for {name}', { name: entry.title })}>⋯</button>
 	</span>
 	<span class="tags">
-		{#if settings.production}<span class="tag prod">{t('Production')}</span>{:else if settings.label}<span class="tag">{settings.label}</span>{/if}
+		{#if entry.label}<span class="tag" class:prod={entry.production}>{entry.label}</span>{/if}
 		{#if here}<span class="tag here">{t('Connected')}</span>{/if}
 		{#if settings.readOnly}<span class="tag"><Icon name="lock" size={11} /> {t('read-only')}</span>
 		{:else if settings.locked}<span class="tag"><Icon name="lock" size={11} /> {t('locked')}</span>{/if}
@@ -116,9 +132,9 @@
 		{#if c?.problem === 'signIn'}<span class="hint">{t('Sign in again with the tool your kubeconfig uses, then check again.')}</span>{/if}
 	{:else if c?.version}
 		<span class="counts">
-			<span><small>{t('Nodes')}</small>{counted(nodes)}</span>
-			<span><small>{t('Pods')}</small>{counted(pods)}</span>
-			<span><small>{t('Workloads')}</small>{counted(work)}</span>
+			<span title={nodes?.error ?? undefined}><small>{t('Nodes')}</small>{counted(nodes)}</span>
+			<span title={pods?.error ?? undefined}><small>{t('Pods')}</small>{counted(pods)}</span>
+			<span title={work?.error ?? undefined}><small>{t('Workloads')}</small>{counted(work)}</span>
 		</span>
 		{#if usage.length}
 			<span class="meters">
@@ -138,9 +154,10 @@
 		{#if c.forbidden}
 			<span class="note">
 				{t('You may not list pods across this cluster. Set the namespaces you work in, and the counts cover those.')}
-				<button class="link" onclick={onedit}>{t('Context settings…')}</button>
+				{#if onedit}<button class="link" onclick={onedit}>{t('Context settings…')}</button>{/if}
 			</span>
-		{:else if c.error}<span class="note">{connectError(c.error)}</span>{/if}
+		{:else if c.error}<span class="note">{connectError(c.error)}</span>
+		{:else if unlisted}<span class="note">{connectError(unlisted)}</span>{/if}
 		<span class="meta mono" title={source ?? undefined}>{serverHost(c.server)} · {c.version} · {c.millis} ms</span>
 	{/if}
 	{#if category === 'notChecked' || down}
@@ -149,7 +166,7 @@
 		</span>
 	{/if}
 	{#if source && showSource}<span class="source mono" title={source}>{fileName(source)}</span>{/if}
-	{#if added}
+	{#if added && onremove}
 		<span class="added">
 			<small>{t('Added in Kubri')}</small>
 			<button class="btn small remove" class:danger={removing} onclick={remove} onblur={() => (removing = false)}>
@@ -230,14 +247,6 @@
 		border-radius: 50%;
 		background: var(--ok, #2da44e);
 	}
-	/* Above the name's button, which covers the card. */
-	.more,
-	.row,
-	.added,
-	.note .link {
-		position: relative;
-		z-index: 1;
-	}
 	.more {
 		flex: none;
 		width: 28px;
@@ -255,6 +264,12 @@
 		border-color: var(--border);
 		background: var(--surface-2);
 		color: var(--text);
+	}
+	@media (hover: none) and (pointer: coarse) {
+		.more {
+			width: 40px;
+			height: 40px;
+		}
 	}
 	.tags {
 		display: flex;
@@ -376,17 +391,11 @@
 	.fill.bad {
 		background: var(--bad);
 	}
-	/* The name's button covers the card, so the whole card opens the cluster. */
-	.open::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		border-radius: 10px;
-	}
+	/* The whole card opens the cluster, so the focus on its name marks the card. */
 	.open:focus-visible {
 		outline: none;
 	}
-	.open:focus-visible::after {
+	.cluster:has(.open:focus-visible) {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}

@@ -55,11 +55,6 @@ namespaces: Array<string>,
  */
 namespaceSelector: string, 
 /**
- * The Clusters page checks this context only when asked, as for a cluster behind a VPN or
- * a sign-in that should not start on its own.
- */
-manualCheck: boolean, 
-/**
  * AI agents connected over MCP may change this context, each change confirmed in Kubri.
  * Production contexts never allow it.
  */

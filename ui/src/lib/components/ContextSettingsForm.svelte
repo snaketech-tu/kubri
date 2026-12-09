@@ -6,7 +6,16 @@
 	import Select from './Select.svelte';
 	import ProductionNamespaces from './ProductionNamespaces.svelte';
 
-	let { context, namespaces = [] }: { context: string; namespaces?: string[] } = $props();
+	let {
+		context,
+		namespaces = [],
+		onsaved
+	}: {
+		context: string;
+		namespaces?: string[];
+		/** Called once a change is saved, with the settings before it; also after the form closed. */
+		onsaved?: (before: ContextSettings) => void;
+	} = $props();
 
 	/** Accent colors that read well on both light and dark backgrounds. */
 	const COLORS: [string, string][] = [
@@ -25,7 +34,9 @@
 	let custom = $state('');
 
 	function save(change: Partial<ContextSettings>) {
-		void app.prefs.setContextSettings(context, { ...current, ...change });
+		const before = current;
+		const done = onsaved;
+		void app.prefs.setContextSettings(context, { ...before, ...change }).then((saved) => saved && done?.(before));
 	}
 
 	function text(field: 'displayName' | 'label' | 'namespace') {

@@ -3,7 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { plural, t } from '../i18n';
 	import { every } from '../poll';
-	import { backend, type FleetCluster, type KindPulse, type ResourceRef } from '../api';
+	import { backend, type ContextSettings, type FleetCluster, type KindPulse, type ResourceRef } from '../api';
 	import { eachLimited, workloads } from '../fleet';
 	import {
 		categoryOf,
@@ -49,8 +49,13 @@
 	let found = $state<Record<string, FleetCluster>>({});
 	/** Why a context could not be asked at all, such as a broken kubeconfig. */
 	let failed = $state<Record<string, string>>({});
-	/** Contexts checked on their own, as with Check now. */
-	const checkingOne = new SvelteSet<string>();
+	/** Contexts being asked now. */
+	const asking = new SvelteSet<string>();
+	/** Contexts the running round has yet to ask. */
+	const queued = new SvelteSet<string>();
+	/** The newest check of each context, so that an older answer does not replace a newer one. */
+	const newest: Record<string, number> = {};
+	let asks = 0;
 	let checking = $state(false);
 	/** Counts the rounds, so that Cancel leaves the rest of one unasked. */
 	let round = 0;
@@ -75,7 +80,7 @@
 	/** The same contexts again, such as after the kubeconfig is read anew, start no new round. */
 	const contextList = $derived(contexts.join('\n'));
 	const entries = $derived<FleetEntry[]>(
-		contexts.map((name) => {
+		app.contexts.map(({ name, server }) => {
 			const settings = app.prefs.contextSettingsOf(name);
 			return {
 				name,
@@ -84,10 +89,19 @@
 				production: settings.production,
 				cluster: found[name] ?? null,
 				failed: failed[name] ?? null,
-				manual: settings.manualCheck
+				manual: settings.manualCheck,
+				checking: asking.has(name) || queued.has(name),
+				server
 			};
 		})
 	);
+	/** Settings are kept on the computer Kubri runs on, out of reach of a remote device. */
+	const settable = $derived(!session.remote);
+	/**
+	 * The kubeconfig files and the contexts added in Kubri are the computer's: neither a remote
+	 * device nor a person on a Kubri shared by a team reads or changes them.
+	 */
+	const ownFiles = $derived(!session.remote && !session.person);
 	const shown = $derived(sortEntries(filterEntries(entries, filter, query), prefs.sort));
 	const groups = $derived(prefs.group ? groupEntries(shown) : [{ label: '', entries: shown }]);
 	const tally = $derived(tallyOf(entries));
@@ -114,15 +128,29 @@
 		saveFleetPrefs(prefs);
 	}
 
-	/** Asks the cluster of `name` how it is, and tells the context switcher too. */
+	/**
+	 * Asks the cluster of `name` how it is, and tells the context switcher too. Only the newest
+	 * check of a context still in the kubeconfig counts.
+	 */
 	async function ask(name: string) {
+		const mine = ++asks;
+		newest[name] = mine;
+		asking.add(name);
+		queued.delete(name);
+		const current = () => newest[name] === mine && contexts.includes(name);
 		try {
-			found[name] = await backend.call('fleetCluster', { context: name });
+			const cluster = await backend.call('fleetCluster', { context: name });
+			if (!current()) return;
+			found[name] = cluster;
 			failed = without(failed, name);
-			reach.record(name, found[name]);
+			reach.record(name, cluster);
 		} catch (err) {
+			if (!current()) return;
 			failed[name] = errorMessage(err);
+			found = without(found, name);
 			reach.failed(name, failed[name]);
+		} finally {
+			if (newest[name] === mine) asking.delete(name);
 		}
 	}
 
@@ -133,13 +161,15 @@
 		const names = contexts.filter((name) => !app.prefs.contextSettingsOf(name).manualCheck);
 		checking = true;
 		progress = { done: 0, total: names.length };
+		names.forEach((name) => queued.add(name));
 		try {
 			await eachLimited(names, AT_ONCE, async (name) => {
 				if (mine !== round) return;
-				await ask(name);
+				queued.delete(name);
+				if (!asking.has(name)) await ask(name);
 				if (mine === round) progress.done++;
 			});
-			if (mine === round) checked = now = Date.now();
+			if (mine === round && names.length) checked = now = Date.now();
 		} finally {
 			if (mine === round) checking = false;
 		}
@@ -149,16 +179,12 @@
 	function cancel() {
 		round++;
 		checking = false;
+		queued.clear();
 	}
 
-	async function checkOne(name: string) {
-		if (checkingOne.has(name)) return;
-		checkingOne.add(name);
-		try {
-			await ask(name);
-		} finally {
-			checkingOne.delete(name);
-		}
+	/** Checks one context, unless it is being checked. */
+	function checkOne(name: string) {
+		if (!asking.has(name)) void ask(name);
 	}
 
 	$effect(() => {
@@ -177,14 +203,17 @@
 
 	// Files, local clusters and port-forwards are on the computer, out of reach of a remote device.
 	$effect(() => {
-		if (session.remote) return;
+		if (!ownFiles) return;
 		void contextList;
 		void backend.call('kubeconfigFiles').then(
 			(list) => {
 				sources = sourcesOf(list);
 				files = list.filter((f) => !f.missing).length;
 			},
-			() => (sources = {})
+			() => {
+				sources = {};
+				files = 0;
+			}
 		);
 	});
 	$effect(() => {
@@ -215,6 +244,8 @@
 			return;
 		}
 		app.open(resource, 'all', filterText);
+		// Not the row of the context's remembered place, which connecting may have asked for.
+		app.cursorRequest = null;
 		if (attention) app.attentionRequest = true;
 	}
 
@@ -231,18 +262,37 @@
 	async function setManual(name: string, manual: boolean) {
 		const settings = app.prefs.contextSettingsOf(name);
 		const saved = await app.prefs.setContextSettings(name, { ...settings, manualCheck: manual });
-		if (saved && !manual) void checkOne(name);
+		if (saved) checkAfterSaving(name, settings);
 	}
 
-	/** What a cluster's menu offers; the keys work on the card that has the focus. */
+	/**
+	 * Checks a context again once a change of what a check counts is saved, or once it is
+	 * checked automatically again. A check still running asked with the old settings, so this
+	 * one replaces it.
+	 */
+	function checkAfterSaving(name: string, before: ContextSettings) {
+		const after = app.prefs.contextSettingsOf(name);
+		if (after.manualCheck) return;
+		const counted = after.namespaces.join() !== before.namespaces.join();
+		if (counted || before.manualCheck) void ask(name);
+	}
+
+	/**
+	 * What a cluster's menu offers; the keys work on the card that has the focus. Where to go is
+	 * what one comes for, so it stays open in the menu rather than folded away.
+	 */
 	function actionsFor(name: string): MenuAction[] {
 		const manual = app.prefs.contextSettingsOf(name).manualCheck;
 		const here = app.cluster?.context === name;
+		const actions: MenuAction[] = [
+			{ group: 'View', label: here ? t('Show its overview') : t('Connect and show its overview'), keys: ['Enter'], hint: 'enter', primary: 1, run: () => void open(name) },
+			{ group: 'View', label: t('Pods that need a look'), keys: [], primary: 2, run: () => void openList(name, { group: '', version: 'v1', plural: 'pods' }, '', true) },
+			{ group: 'View', label: t('Warning events'), keys: [], primary: 3, run: () => void openList(name, { group: '', version: 'v1', plural: 'events' }, 'Warning') },
+			{ group: 'Change', label: t('Check again'), keys: ['r'], run: () => checkOne(name) }
+		];
+		if (!settable) return actions;
 		return [
-			{ group: 'Go to', label: here ? t('Show its overview') : t('Connect and show its overview'), keys: ['Enter'], hint: 'enter', run: () => void open(name) },
-			{ group: 'Go to', label: t('Pods that need a look'), keys: [], run: () => void openList(name, { group: '', version: 'v1', plural: 'pods' }, '', true) },
-			{ group: 'Go to', label: t('Warning events'), keys: [], run: () => void openList(name, { group: '', version: 'v1', plural: 'events' }, 'Warning') },
-			{ group: 'Change', label: t('Check again'), keys: ['r'], run: () => void checkOne(name) },
+			...actions,
 			{ group: 'Change', label: t('Context settings…'), keys: ['e'], run: () => (editing = name) },
 			{
 				group: 'Change',
@@ -260,22 +310,25 @@
 			: { actions: actionsFor(name), x: e.clientX, y: e.clientY };
 	}
 
-	// Settings that change what a check counts check the cluster again once they are closed.
-	let editedFrom = '';
-	$effect(() => {
-		const name = editing;
-		if (name) editedFrom = untrack(() => JSON.stringify(app.prefs.contextSettingsOf(name).namespaces));
-	});
 	function closeEditor() {
-		const name = editing;
+		// A field being typed in saves as it loses the focus, so Esc keeps what was typed too.
+		const typing = document.activeElement;
+		if (typing instanceof HTMLInputElement && typing.closest('dialog')) typing.blur();
 		editing = null;
-		if (name && JSON.stringify(app.prefs.contextSettingsOf(name).namespaces) !== editedFrom) void checkOne(name);
 	}
 	function modal(dialog: HTMLDialogElement) {
 		const previous = document.activeElement as HTMLElement | null;
 		dialog.showModal();
 		return () => previous?.focus();
 	}
+
+	// The page's dialogs own the keyboard, as the app's own do.
+	$effect(() => {
+		app.pageDialogOpen = adding || localCluster || editing !== null;
+		return () => {
+			app.pageDialogOpen = false;
+		};
+	});
 
 	// Keys: arrows between the clusters as they sit on the page, / to search, the menu's keys on a cluster.
 	const cards = () => [...(page?.querySelectorAll<HTMLElement>('[data-card]') ?? [])];
@@ -342,8 +395,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		const dialogOpen = adding || localCluster || editing !== null;
-		if (e.defaultPrevented || app.overlayOpen || dialogOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (e.defaultPrevented || app.overlayOpen || e.ctrlKey || e.metaKey || e.altKey) return;
 		if (handleKey(e)) e.preventDefault();
 	}
 
@@ -377,11 +429,11 @@
 				{#if checked}<span class="muted small">{t('Checked {when}', { when: relative(new Date(checked).toISOString(), now) })}</span>{/if}
 				<button class="btn" onclick={check}>{t('Check again')}</button>
 			{/if}
-			<button class="btn" onclick={() => (adding = true)}>{t('Add clusters…')}</button>
-			{#if !session.remote}
+			{#if ownFiles}
+				<button class="btn" onclick={() => (adding = true)}>{t('Add clusters…')}</button>
 				<button class="btn" onclick={() => (app.kubeconfigFilesOpen = true)}>{t('Kubeconfig files…')}</button>
-				{#if localAllowed}<button class="btn" onclick={() => (localCluster = true)}>{t('Start a cluster…')}</button>{/if}
 			{/if}
+			{#if !session.remote && localAllowed}<button class="btn" onclick={() => (localCluster = true)}>{t('Start a cluster…')}</button>{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -432,12 +484,12 @@
 							{entry}
 							source={sources[entry.name] ?? null}
 							showSource={files > 1}
-							busy={checkingOne.has(entry.name)}
+							busy={asking.has(entry.name)}
 							onopen={() => open(entry.name)}
 							onmenu={(e: MouseEvent) => openMenu(e, entry.name)}
 							oncheck={() => checkOne(entry.name)}
-							onedit={() => (editing = entry.name)}
-							onremove={() => remove(entry.name)}
+							onedit={settable ? () => (editing = entry.name) : undefined}
+							onremove={ownFiles ? () => remove(entry.name) : undefined}
 						/>
 					{/each}
 				</div>
@@ -461,6 +513,9 @@
 						<tbody>
 							{#each group.entries as entry (entry.name)}
 								{@const c = entry.cluster}
+								{@const nodes = c?.kinds.find((k) => k.kind === 'Node')}
+								{@const pods = c?.kinds.find((k) => k.kind === 'Pod')}
+								{@const work = c ? workloads(c.kinds) : null}
 								{@const health = healthOf(categoryOf(entry))}
 								{@const color = app.prefs.contextSettingsOf(entry.name).color}
 								<tr
@@ -485,9 +540,9 @@
 										{summaryOf(entry)}
 									</td>
 									<td class="mono">{c?.version ?? '—'}</td>
-									<td class="num">{counted(c?.kinds.find((k) => k.kind === 'Node'))}</td>
-									<td class="num">{counted(c?.kinds.find((k) => k.kind === 'Pod'))}</td>
-									<td class="num">{counted(c ? workloads(c.kinds) : null)}</td>
+									<td class="num" title={nodes?.error ?? undefined}>{counted(nodes)}</td>
+									<td class="num" title={pods?.error ?? undefined}>{counted(pods)}</td>
+									<td class="num" title={work?.error ?? undefined}>{counted(work)}</td>
 									<td class="num">{shareText(shareOf(c, 'cpu'))}</td>
 									<td class="num">{shareText(shareOf(c, 'memory'))}</td>
 									<td class="num">{c?.version ? `${c.millis} ms` : '—'}</td>
@@ -515,6 +570,7 @@
 {/if}
 {#if localCluster}<LocalClusterDialog onclose={() => (localCluster = false)} />{/if}
 {#if editing}
+	{@const name = editing}
 	<dialog
 		{@attach lightDismiss}
 		{@attach modal}
@@ -525,8 +581,8 @@
 			closeEditor();
 		}}
 	>
-		<h2>{t('Settings for')} <strong>{app.prefs.contextName(editing)}</strong></h2>
-		<ContextSettingsForm context={editing} namespaces={editing === app.cluster?.context ? app.namespaces : []} />
+		<h2>{t('Settings for')} <strong>{app.prefs.contextName(name)}</strong></h2>
+		<ContextSettingsForm context={name} namespaces={name === app.cluster?.context ? app.namespaces : []} onsaved={(before: ContextSettings) => checkAfterSaving(name, before)} />
 		<p class="muted small">{t("Kept in Kubri's settings file; the kubeconfig is never changed.")}</p>
 		<div class="buttons">
 			<button type="button" class="primary" onclick={closeEditor}>{t('Done')}</button>
@@ -562,7 +618,7 @@
 	.toolbar :global(.search) {
 		flex: 1 1 220px;
 		max-width: 360px;
-		height: 32px;
+		min-height: 32px;
 	}
 	.layout {
 		display: inline-flex;
@@ -763,9 +819,27 @@
 		gap: 8px;
 		margin-top: 12px;
 	}
+	.buttons .primary {
+		padding: 7px 12px;
+		border: 1px solid var(--accent);
+		border-radius: 8px;
+		background: var(--accent);
+		color: var(--on-accent);
+	}
 	@media (max-width: 640px) {
 		.page {
 			padding: 0 16px 16px;
+		}
+	}
+	/* Touch screens: targets a finger can hit. */
+	@media (hover: none) and (pointer: coarse) {
+		.pill {
+			min-height: 36px;
+			padding-inline: 12px;
+		}
+		.more {
+			width: 40px;
+			height: 40px;
 		}
 	}
 </style>

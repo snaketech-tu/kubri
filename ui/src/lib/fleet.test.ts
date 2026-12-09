@@ -37,6 +37,19 @@ describe('fleetState', () => {
 		expect(fleetState(cluster([kind('Node', 0, 0, 0, 'forbidden'), kind('Pod', 0, 0, 0, 'forbidden')])).health).toBe('warning');
 		expect(fleetState(cluster([], { error: 'timed out while listing nodes and pods' })).health).toBe('warning');
 	});
+
+	it('does not call a cluster healthy when its pods could not all be counted', () => {
+		const refused = kind('Pod', 0, 0, 0, 'pods is forbidden');
+		expect(fleetState(cluster([kind('Node', 3), refused], { forbidden: true }))).toEqual({
+			health: 'warning',
+			summary: 'Reachable, but pods may not be listed across the cluster'
+		});
+		// One namespace of the settings refused, the others counted.
+		expect(fleetState(cluster([kind('Node', 3), refused, kind('Deployment', 2)]))).toEqual({
+			health: 'warning',
+			summary: 'Reachable, but not everything could be listed'
+		});
+	});
 });
 
 describe('workloads', () => {

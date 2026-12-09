@@ -127,7 +127,7 @@ calls! {
     /// Reads the kubeconfig files again.
     ReloadContexts {} -> ContextList => |kubri| kubri.reload().await?;
     /// The kubeconfig files Kubri reads.
-    KubeconfigFiles {} -> Vec<KubeconfigFile> => |kubri| kubri.kubeconfig_files();
+    KubeconfigFiles {} -> Vec<KubeconfigFile> => |kubri| kubri.kubeconfig_files()?;
     /// The contexts of a pasted kubeconfig, before adding them.
     InspectKubeconfig { text: String } -> Vec<NewContext> => |kubri| kubri.inspect_kubeconfig(&text).await?;
     /// Adds the contexts `names` of a pasted kubeconfig.

@@ -207,8 +207,14 @@ impl Kubri {
         self.reload().await
     }
 
-    /// Every kubeconfig file Kubri reads: the user's own, then the ones chosen in Kubri.
-    pub fn kubeconfig_files(&self) -> Vec<KubeconfigFile> {
+    /// Every kubeconfig file Kubri reads: the user's own, then the ones chosen in Kubri. Their
+    /// paths are this computer's, so neither a person on a shared server nor a device sees them.
+    pub fn kubeconfig_files(&self) -> Result<Vec<KubeconfigFile>> {
+        self.ensure_local(team::NO_ADDED_CONTEXTS)?;
+        Ok(self.files_read())
+    }
+
+    fn files_read(&self) -> Vec<KubeconfigFile> {
         chosen::describe(&kubeconfig::own_paths(), &chosen::files())
     }
 
@@ -223,7 +229,7 @@ impl Kubri {
     /// Stops reading a file chosen in Kubri. The user's own files stay.
     pub async fn remove_kubeconfig_file(&self, path: &str) -> Result<ContextList> {
         self.ensure_local(team::NO_ADDED_CONTEXTS)?;
-        let file = self.kubeconfig_files().into_iter().find(|f| f.path == path);
+        let file = self.files_read().into_iter().find(|f| f.path == path);
         if let (Some(file), Some(cluster)) = (&file, self.cluster().await)
             && file.chosen
             && file.contexts.contains(&cluster.context)

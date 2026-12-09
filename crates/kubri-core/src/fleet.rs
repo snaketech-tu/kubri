@@ -52,28 +52,42 @@ fn problem_of(err: &Error) -> FleetProblem {
         Error::InvalidKubeconfig(_) | Error::Kubeconfig(_) | Error::NoKubeconfig(_) => {
             FleetProblem::Kubeconfig
         }
-        Error::Kube(err) if signing_in_failed(err) => FleetProblem::SignIn,
+        Error::Kube(err) => kube_problem(err),
         _ => FleetProblem::Unreachable,
     }
 }
 
-/// A 401, or credentials that could not be had: those of an exec plugin fail on the way to the
-/// cluster, wrapped in the client's other layers.
-fn signing_in_failed(err: &kube::Error) -> bool {
+/// A 401 or credentials that could not be had, settings the client cannot use, or what the
+/// layers of the client say the trouble was.
+fn kube_problem(err: &kube::Error) -> FleetProblem {
     match err {
-        kube::Error::Api(status) => status.code == 401,
-        kube::Error::Auth(_) => true,
-        other => {
-            let mut source = std::error::Error::source(other);
-            while let Some(cause) = source {
-                if cause.downcast_ref::<kube::client::AuthError>().is_some() {
-                    return true;
-                }
-                source = cause.source();
-            }
-            false
-        }
+        kube::Error::Api(status) if status.code == 401 => FleetProblem::SignIn,
+        kube::Error::Auth(_) => FleetProblem::SignIn,
+        kube::Error::InferConfig(_)
+        | kube::Error::InferKubeconfig(_)
+        | kube::Error::ProxyProtocolUnsupported { .. }
+        | kube::Error::ProxyProtocolDisabled { .. } => FleetProblem::Kubeconfig,
+        other => cause_problem(other),
     }
+}
+
+/// Credentials of an exec plugin fail on the way to the cluster, and a connection that times
+/// out does so below the client, each wrapped in the client's other layers.
+fn cause_problem(err: &kube::Error) -> FleetProblem {
+    let mut source = std::error::Error::source(err);
+    while let Some(cause) = source {
+        if cause.is::<kube::client::AuthError>() {
+            return FleetProblem::SignIn;
+        }
+        if cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::TimedOut)
+        {
+            return FleetProblem::TimedOut;
+        }
+        source = cause.source();
+    }
+    FleetProblem::Unreachable
 }
 
 /// One context on the fleet page.
@@ -357,6 +371,24 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         assert_eq!(problem_of(&Error::Timeout), FleetProblem::TimedOut);
         let missing = Error::InvalidKubeconfig("exec: executable aws not found".into());
         assert_eq!(problem_of(&missing), FleetProblem::Kubeconfig);
+    }
+
+    #[test]
+    fn tells_a_timeout_and_a_proxy_the_client_cannot_use() {
+        let slow = std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out");
+        assert_eq!(
+            problem_of(&Error::Kube(kube::Error::Service(Box::new(slow)))),
+            FleetProblem::TimedOut
+        );
+        let proxy = kube::Error::ProxyProtocolUnsupported {
+            proxy_url: Box::new("ftp://proxy:21".parse().unwrap()),
+        };
+        assert_eq!(problem_of(&Error::Kube(proxy)), FleetProblem::Kubeconfig);
+        let disabled = kube::Error::ProxyProtocolDisabled {
+            proxy_url: Box::new("socks5://proxy:1080".parse().unwrap()),
+            protocol_feature: "socks5",
+        };
+        assert_eq!(problem_of(&Error::Kube(disabled)), FleetProblem::Kubeconfig);
     }
 
     #[tokio::test]

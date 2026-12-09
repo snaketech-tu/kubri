@@ -24,13 +24,17 @@ export interface FleetEntry {
 	failed: string | null;
 	/** Checked only when asked. */
 	manual: boolean;
+	/** A check of it runs, or the running round is still to ask it. */
+	checking: boolean;
+	/** The API server as the kubeconfig names it, known before any check. */
+	server: string | null;
 }
 
 /** Where `entry` stands. */
 export function categoryOf(entry: FleetEntry): FleetCategory {
 	const c = entry.cluster;
 	if (entry.failed) return 'unreachable';
-	if (!c) return entry.manual ? 'notChecked' : 'checking';
+	if (!c) return entry.checking ? 'checking' : 'notChecked';
 	if (!c.version) return c.problem === 'signIn' ? 'signIn' : 'unreachable';
 	return fleetState(c).health ?? 'checking';
 }
@@ -70,11 +74,9 @@ function problemText(cluster: FleetCluster): string {
 export function summaryOf(entry: FleetEntry): string {
 	const c = entry.cluster;
 	if (entry.failed) return t('Could not be checked');
-	if (!c) return entry.manual ? t('Not checked automatically') : t('Checking…');
+	if (!c) return entry.checking ? t('Checking…') : entry.manual ? t('Not checked automatically') : t('Not checked');
 	if (!c.version) return problemText(c);
-	const state = fleetState(c);
-	if (c.forbidden && state.health !== 'failed') return t('Reachable, but pods may not be listed across the cluster');
-	return state.summary;
+	return fleetState(c).summary;
 }
 
 /** The share of CPU or memory that pods reserve, or null when unknown. */
@@ -111,7 +113,7 @@ export function sortEntries(entries: FleetEntry[], sort: FleetSort): FleetEntry[
 export function matchesQuery(entry: FleetEntry, query: string): boolean {
 	const q = query.trim().toLowerCase();
 	if (!q) return true;
-	const host = serverHost(entry.cluster?.server ?? null);
+	const host = serverHost(entry.cluster?.server ?? entry.server);
 	return [entry.name, entry.title, entry.label, host].some((text) => text.toLowerCase().includes(q));
 }
 
