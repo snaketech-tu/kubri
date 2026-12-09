@@ -2,7 +2,7 @@
 	import { completedPods } from '../cleanup';
 	import { forControl } from '../keys';
 	import { onMount, tick, untrack } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { canDelete, saveFile } from '../actions';
 	import { type MetricsKind, type ObjectRef, type ResourceInfo, type Row } from '../api';
 	import { age } from '../format';
@@ -95,18 +95,10 @@
 		});
 	});
 	/**
-	 * The rows wait a moment for the first metrics, so their columns are drawn once, not again
-	 * when the numbers come. A slow metrics-server does not hold the list for longer than that.
+	 * The rows show at once; until metrics-server answers, their metrics cells wait quietly in
+	 * columns kept as wide as the numbers will be, so nothing moves when they come.
 	 */
-	let patience = $state(false);
-	$effect(() => {
-		void metricsKind;
-		void ns;
-		patience = false;
-		const timer = setTimeout(() => (patience = true), 1000);
-		return () => clearTimeout(timer);
-	});
-	const holding = $derived(!!metricsKind && !metrics.answered && !patience);
+	const measuring = $derived(!!metricsKind && !metrics.answered);
 	$effect(() => {
 		const timer = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(timer);
@@ -282,7 +274,6 @@
 	// Rows arriving from the cluster do not count: they must not pull the list away from where the user scrolled.
 	$effect(() => {
 		void cursorKey;
-		void holding;
 		void filter;
 		void sort.column;
 		void sort.descending;
@@ -665,6 +656,16 @@
 		return { ...fit, nameMax: Math.round(fit.nameMax * textScale) };
 	});
 	const drawn = $derived(fitted.drawn);
+	/** A phone offers no All columns, as the header does not: there the note only says what is left out. */
+	const narrow = new MediaQuery('(max-width: 720px)');
+
+	/** Marks every row shown, or unmarks them; marks on rows the filter hides stay. */
+	function markAll(marked: boolean) {
+		for (const row of rows) {
+			if (marked) selection.add(row.key);
+			else selection.delete(row.key);
+		}
+	}
 </script>
 
 <svelte:window {onkeydown} />
@@ -766,16 +767,17 @@
 			nameMax={fitted.nameMax}
 			{markWidth}
 			stale={table.stale}
-			{holding}
+			{measuring}
 			onpick={(row) => pick(row.key)}
 			onenter={(row) => void enter(row)}
 			onopen={(row) => open(row)}
 			onmark={toggleMark}
+			onmarkall={markAll}
 			onmenu={openMenu}
 			onsort={(index) => sortBy(index)}
 		>
 			{#snippet after()}
-				{#if table.loading || (holding && rows.length)}
+				{#if table.loading}
 					<p class="empty">{t('Loading…')}</p>
 				{:else if rows.length === 0 && !problem}
 					<p class="empty">
@@ -805,10 +807,16 @@
 			<span class="end">
 				{#if metricsKind}<span>{t('— not measured')}</span>{/if}
 				{#if fitted.left.length}
-					<span class="left-out" title={fitted.left.join(', ')}>
-						{fitted.left.length === 1 ? t('{column} hidden to fit', { column: fitted.left[0] }) : t('{n} columns hidden to fit', { n: fitted.left.length })}
-						<button onclick={() => (wide = true)}>{t('Show all')} <kbd>w</kbd></button>
-					</span>
+					{@const note = fitted.left.length === 1 ? t('{column} hidden to fit', { column: fitted.left[0] }) : t('{n} columns hidden to fit', { n: fitted.left.length })}
+					{#if narrow.current}
+						<span title={fitted.left.join(', ')}>{note}</span>
+					{:else}
+						<!-- The note itself shows them, as All columns (w) does. -->
+						<button class="left-out" title={fitted.left.join(', ')} onclick={() => (wide = true)}>
+							{note}
+							<span class="show">{t('Show all')} <kbd>w</kbd></span>
+						</button>
+					{/if}
 				{/if}
 			</span>
 		</div>
@@ -837,7 +845,7 @@
 		overflow: hidden;
 	}
 	.toolbar {
-		padding: 14px 16px 6px;
+		padding: 10px 16px 4px;
 	}
 	.search {
 		display: flex;
@@ -879,7 +887,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		padding: 10px 0 9px;
+		padding: 8px 0 7px;
 		border: none;
 		border-bottom: 2px solid transparent;
 		background: none;
@@ -911,7 +919,8 @@
 		border: none;
 		border-bottom: 1px solid var(--border-subtle);
 		border-radius: 0;
-		padding: 6px 12px;
+		min-height: 36px;
+		padding: 4px 12px;
 	}
 	.end {
 		display: inline-flex;
@@ -923,17 +932,21 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
-	}
-	.left-out button {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
 		padding: 0;
 		border: none;
 		background: none;
+		color: inherit;
+		font: inherit;
+	}
+	.left-out .show {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
 		color: var(--accent-strong);
-		font-size: 11.5px;
 		font-weight: 600;
+	}
+	.left-out:hover .show {
+		text-decoration: underline;
 	}
 	.left-out kbd {
 		padding: 0 4px;
@@ -994,9 +1007,6 @@
 		}
 		.foot {
 			order: 2;
-		}
-		.left-out button {
-			display: none;
 		}
 	}
 	/* A filter and tabs a finger can hit, and the counts below a step bigger. */

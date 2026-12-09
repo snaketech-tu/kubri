@@ -248,7 +248,7 @@
 		white-space: nowrap;
 	}
 	.chip small {
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--sans);
 		font-size: 10.5px;
 		opacity: 0.8;
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '../i18n';
+	import { lightDismiss } from '../dismiss';
 	import { app } from '../state.svelte';
 
 	/** The steps; each points at what it explains when that is on screen. */
@@ -37,6 +38,7 @@
 	const last = $derived(step === STEPS.length - 1);
 
 	function finish() {
+		if (!app.tourOpen) return;
 		app.tourOpen = false;
 		app.markTourSeen();
 	}
@@ -58,8 +60,10 @@
 		}
 	}
 
-	let box = $state<HTMLDivElement>();
+	// The card itself takes the focus, so that Enter goes on to the next step.
+	let box = $state<HTMLDialogElement>();
 	$effect(() => {
+		box?.showModal();
 		box?.focus();
 	});
 
@@ -94,7 +98,6 @@
 
 <svelte:window onkeydowncapture={onkeydown} onresize={locate} bind:innerWidth={viewWidth} bind:innerHeight={viewHeight} />
 
-<div class="backdrop" class:clear={spot} role="presentation"></div>
 {#if spot}
 	<div
 		class="spot"
@@ -105,11 +108,12 @@
 		style:height="{spot.height + 8}px"
 	></div>
 {/if}
-<div
+<!-- A click beside the card ends the tour, as Esc does. -->
+<dialog
+	{@attach lightDismiss}
 	class="tour"
 	class:pointing={placed}
-	role="dialog"
-	aria-modal="true"
+	class:clear={spot}
 	aria-label={t('Quick tour')}
 	tabindex="-1"
 	bind:this={box}
@@ -117,6 +121,10 @@
 	bind:offsetHeight={height}
 	style:left={placed ? `${placed.left}px` : null}
 	style:top={placed ? `${placed.top}px` : null}
+	oncancel={(e) => {
+		e.preventDefault();
+		finish();
+	}}
 >
 	{#if placed}
 		<span class="arrow" class:up={placed.below} class:down={!placed.below} style:left="{placed.arrow}px" aria-hidden="true"></span>
@@ -133,35 +141,36 @@
 		{#if step > 0}<button onclick={() => step--}>{t('Back')}</button>{/if}
 		<button class="primary" onclick={() => (last ? finish() : step++)}>{last ? t('Done') : t('Next')}</button>
 	</div>
-</div>
+</dialog>
 
 <style>
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 60;
+	.tour::backdrop {
 		background: rgb(0 0 0 / 40%);
 	}
 	.tour {
 		position: fixed;
-		top: 50%;
-		left: 50%;
-		z-index: 61;
+		inset: 0;
 		width: min(440px, calc(100vw - 32px));
+		max-width: none;
+		margin: auto;
 		padding: 22px 24px 18px;
-		transform: translate(-50%, -50%);
 		border: 1px solid var(--border);
 		border-radius: 12px;
 		background: var(--surface-1);
 		box-shadow: var(--shadow);
+		color: var(--text);
+		/* The arrow sticks out of the card. */
+		overflow: visible;
 	}
 	.tour.pointing {
-		transform: none;
+		inset: auto;
+		margin: 0;
 	}
 	.tour:focus {
 		outline: none;
 	}
-	.backdrop.clear {
+	/* The spot's shadow darkens the page instead, around what the step explains. */
+	.tour.clear::backdrop {
 		background: none;
 	}
 	/* Lights up the element the step explains; its shadow darkens the rest. */

@@ -3,6 +3,7 @@
 	import { backend } from '../api';
 	import { FEEDBACK, feedbackLink, VERSION } from '../feedback';
 	import { app } from '../state.svelte';
+	import { lightDismiss } from '../dismiss';
 	import { t } from '../i18n';
 
 	const builtin: [string, [string, string][]][] = [
@@ -250,9 +251,11 @@
 		return all;
 	});
 
-	let box = $state<HTMLDivElement>();
+	let box = $state<HTMLDialogElement>();
 	let search = $state<HTMLInputElement>();
 	let filter = $state('');
+	/** Set while an Esc clears the filter, so that the same press does not also close the help. */
+	let clearing = false;
 
 	/** The groups with only the keys that match the filter, in the key or in what it does. */
 	const shown = $derived.by(() => {
@@ -266,40 +269,52 @@
 			.filter(([, keys]) => keys.length > 0);
 	});
 
-	// The overlay takes the focus while open and gives it back when it closes.
+	// The overlay takes the focus while open, in the filter, and gives it back when it closes.
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
-		(search ?? box)?.focus();
+		box?.showModal();
+		search?.focus();
 		return () => {
 			if (previous?.isConnected) previous.focus();
 		};
 	});
 
+	function close() {
+		app.helpOpen = false;
+	}
+
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && filter) {
 			e.preventDefault();
 			filter = '';
-		} else if (e.key === 'Escape' || (e.key === '?' && e.target !== search)) {
+			clearing = true;
+			setTimeout(() => (clearing = false));
+		} else if (e.key === '?' && e.target !== search) {
 			e.preventDefault();
-			app.helpOpen = false;
-		} else if (e.key === 'Tab') {
-			// Only the filter takes the focus, so it stays there instead of going to the page behind.
-			e.preventDefault();
-			search?.focus();
+			close();
 		}
 	}
 </script>
 
 <svelte:window {onkeydown} />
 
-<div class="backdrop" onclick={() => (app.helpOpen = false)} role="presentation"></div>
-<div class="help" role="dialog" aria-modal="true" aria-label={t('Keyboard shortcuts')} tabindex="-1" bind:this={box}>
+<!-- Esc and a click beside it close it, through cancel; Esc first clears the filter. -->
+<dialog
+	{@attach lightDismiss}
+	class="help"
+	aria-label={t('Keyboard shortcuts')}
+	bind:this={box}
+	oncancel={(e) => {
+		e.preventDefault();
+		if (!clearing) close();
+	}}
+>
 	<h2>
 		{t('Keyboard shortcuts')}
 		<button
 			class="tour-link"
 			onclick={() => {
-				app.helpOpen = false;
+				close();
 				app.tourOpen = true;
 			}}>{t('Show the quick tour')}</button
 		>
@@ -334,7 +349,7 @@
 		·
 		<a href={feedbackLink('idea', backend.desktop)} target="_blank" rel="noreferrer">{FEEDBACK.idea}</a>
 	</p>
-</div>
+</dialog>
 
 <style>
 	h2 {
@@ -369,10 +384,7 @@
 	.feedback a {
 		color: var(--accent);
 	}
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 50;
+	.help::backdrop {
 		background: rgb(0 0 0 / 35%);
 	}
 	.help:focus {
@@ -380,18 +392,18 @@
 	}
 	.help {
 		position: fixed;
-		top: 50%;
-		left: 50%;
-		z-index: 51;
+		inset: 0;
 		width: min(860px, calc(100vw - 32px));
-		max-height: 85vh;
+		max-width: none;
+		max-height: 85dvh;
+		margin: auto;
 		overflow: auto;
 		padding: 20px 24px;
-		transform: translate(-50%, -50%);
 		border: 1px solid var(--border);
 		border-radius: 12px;
 		background: var(--surface-1);
 		box-shadow: var(--shadow);
+		color: var(--text);
 	}
 	h2 {
 		margin: 0 0 8px;

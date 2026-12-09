@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { drafts } from '#lib/navigation.svelte.js';
 	import { applyScheme } from '#lib/skin.js';
-	import { dropdown } from '#lib/dismiss.js';
+	import { dropdown, lightDismiss } from '#lib/dismiss.js';
 	import { t } from '#lib/i18n/index.js';
 	import { coreText } from '#lib/i18n/errors.js';
 	import { stepZoom, zoomKey } from '#lib/appearance.js';
@@ -303,13 +303,58 @@
 	);
 	const accent = $derived(app.contextSettings.color || null);
 
-	/** In a narrow window the sidebar folds away behind a button, and folds again once a page is picked. */
-	let navOpen = $state(false);
+	/** In a narrow window the sidebar is a drawer behind a button, which closes once a page is picked. */
+	const NARROW = '(max-width: 720px)';
+	let narrow = $state(typeof matchMedia === 'function' && matchMedia(NARROW).matches);
+	/** The open drawer: closing it hands the focus back to the menu button. */
+	let drawer: HTMLDialogElement | undefined;
+	function closeNav() {
+		drawer?.close();
+		app.navOpen = false;
+	}
+	$effect(() => {
+		const media = matchMedia(NARROW);
+		const update = () => {
+			narrow = media.matches;
+			closeNav();
+		};
+		media.addEventListener('change', update);
+		return () => media.removeEventListener('change', update);
+	});
 	$effect(() => {
 		void app.page;
 		void app.selected;
-		navOpen = false;
+		untrack(closeNav);
 	});
+	// The palette, the help or a dialog opens over the page, which the drawer keeps out of reach.
+	// The drawer is an overlay itself, so it watches only the others.
+	$effect(() => {
+		if (app.otherOverlayOpen) untrack(closeNav);
+	});
+	/** A tap on a page closes the drawer; starting a favorite or opening a group of them does not. */
+	function onDrawerClick(e: MouseEvent) {
+		const button = e.target instanceof Element ? e.target.closest('nav button') : null;
+		if (button && !button.matches('.favorite, .favorite-group, .side')) closeNav();
+	}
+	/** Opens the drawer as a modal dialog, with the focus on the page shown. */
+	function openDrawer(box: HTMLDialogElement) {
+		drawer = box;
+		box.showModal();
+		const current = box.querySelector<HTMLElement>('nav [aria-current="page"]');
+		// As if reached with Tab, so the arrow keys move through the pages and Enter opens one.
+		if (current) focusForKeys(current);
+		box.addEventListener('click', onDrawerClick);
+		return () => {
+			box.removeEventListener('click', onDrawerClick);
+			if (drawer === box) drawer = undefined;
+		};
+	}
+	/** Closed, the drawer has handed the focus back to the menu button, which Enter opens again. */
+	function onDrawerClose() {
+		app.navOpen = false;
+		const back = document.activeElement;
+		if (back instanceof HTMLElement && back.matches('.menu-button')) focusForKeys(back);
+	}
 </script>
 
 <svelte:window {onkeydown} {onmouseup} />
@@ -320,11 +365,23 @@
 	class:inspecting={app.details}
 	class:tinted={accent}
 	class:production={!!app.cluster && (app.production || app.productionNamespace)}
-	class:nav-open={navOpen}
 	style:--context-color={accent}
 	style:--sidebar-width={app.layout.sidebarWidth ? `${app.layout.sidebarWidth}px` : null}
 >
-	<Sidebar />
+	{#if !narrow}
+		<Sidebar />
+	{:else if app.navOpen}
+		<dialog class="drawer" aria-label={t('Cluster navigation')} {@attach openDrawer} {@attach lightDismiss} onclose={onDrawerClose}>
+			<div class="drawer-bar">
+				<span class="drawer-brand"><img src={logo} alt="" width="24" height="24" />kubri</span>
+				{@render schemeButton()}
+				<button class="square" onclick={closeNav} title={t('Close')} aria-label={t('Close')}>
+					<Icon name="close" />
+				</button>
+			</div>
+			<Sidebar />
+		</dialog>
+	{/if}
 	<div class="workspace">
 		<header>
 			<div class="brand">
@@ -333,12 +390,13 @@
 			</div>
 			<button
 				class="square menu-button"
-				onclick={() => (navOpen = !navOpen)}
-				aria-expanded={navOpen}
-				title={navOpen ? t('Hide the resource list') : t('Show the resource list')}
+				onclick={() => (app.navOpen = !app.navOpen)}
+				aria-haspopup="dialog"
+				aria-expanded={app.navOpen}
+				title={app.navOpen ? t('Hide the resource list') : t('Show the resource list')}
 				aria-label={t('Resources')}
 			>
-				<Icon name={navOpen ? 'close' : 'menu'} />
+				<Icon name={app.navOpen ? 'close' : 'menu'} />
 			</button>
 			<div class="history">
 				<button
@@ -399,9 +457,9 @@
 			{/if}
 			<span class="divider"></span>
 			<NamespacePicker />
-			<button class="palette-button" data-tour="palette" onclick={() => (app.paletteOpen = true)} aria-label={t('Search or run a command')}>
+			<button class="palette-button" data-tour="palette" onclick={() => (app.paletteOpen = true)} aria-label={t('Go anywhere or run a command')}>
 				<Icon name="search" size={17} />
-				<span>{t('Search or run a command')}</span>
+				<span>{t('Go anywhere or run a command')}</span>
 				<kbd>Ctrl K</kbd>
 			</button>
 			{#if app.localTerminal && app.cluster && !app.snapshot}
@@ -414,26 +472,14 @@
 					<Icon name="terminal" size={17} />
 				</button>
 			{/if}
-			<button
-				class="square scheme"
-				onclick={() => app.appearance.toggleScheme()}
-				title={app.appearance.skin
-					? app.appearance.dark
-						? t("The skin {skin} sets the colors; use Kubri's light colors instead", { skin: app.appearance.skin })
-						: t("The skin {skin} sets the colors; use Kubri's dark colors instead", { skin: app.appearance.skin })
-					: app.appearance.dark
-						? t('Use light colors')
-						: t('Use dark colors')}
-				aria-label={app.appearance.dark ? t('Use light colors') : t('Use dark colors')}
-			>
-				<Icon name={app.appearance.dark ? 'sun' : 'moon'} />
-			</button>
+			{@render schemeButton()}
 			{#if !session.remote || app.readOnly}
 				<button
 					class="mode"
 					data-tour="read-only"
 					class:locked={app.readOnly}
-					class:unlocked={app.rails.unlockedUntil !== null}
+					class:writable={!!app.cluster && !app.readOnly}
+					class:prod={app.production || app.productionNamespace}
 					role="switch"
 					aria-checked={app.readOnly}
 					aria-label={t('Read-only')}
@@ -550,6 +596,23 @@
 	</div>
 </div>
 
+{#snippet schemeButton()}
+	<button
+		class="square scheme"
+		onclick={() => app.appearance.toggleScheme()}
+		title={app.appearance.skin
+			? app.appearance.dark
+				? t("The skin {skin} sets the colors; use Kubri's light colors instead", { skin: app.appearance.skin })
+				: t("The skin {skin} sets the colors; use Kubri's dark colors instead", { skin: app.appearance.skin })
+			: app.appearance.dark
+				? t('Use light colors')
+				: t('Use dark colors')}
+		aria-label={app.appearance.dark ? t('Use light colors') : t('Use dark colors')}
+	>
+		<Icon name={app.appearance.dark ? 'sun' : 'moon'} />
+	</button>
+{/snippet}
+
 {#if app.paletteOpen}<CommandPalette />{/if}
 {#if app.helpOpen}<HelpOverlay />{/if}
 {#if app.tourOpen}<Tour />{/if}
@@ -610,12 +673,16 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		min-height: 64px;
-		padding: 8px 20px;
+		min-height: 48px;
+		padding: 4px 16px;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface-1);
 	}
 	/* The sidebar shows the brand; the header takes it over when the sidebar is hidden. */
+	/* The context and namespace fit the header's height in two lines. */
+	header :global(:is(.switcher .current, .picker)) {
+		padding-block: 2px;
+	}
 	.brand {
 		display: none;
 		align-items: center;
@@ -752,11 +819,6 @@
 	.shell.production header {
 		box-shadow: inset 0 3px 0 var(--bad);
 	}
-	.mode.unlocked {
-		border-color: transparent;
-		background: color-mix(in srgb, var(--warn) 16%, var(--surface-1));
-		color: var(--warn);
-	}
 	.divider {
 		width: 1px;
 		height: 26px;
@@ -822,16 +884,32 @@
 		background: var(--surface-1);
 		transition: transform 0.12s;
 	}
+	/* Read-only is the safe state and looks calm; a context Kubri may change stands out, in red
+	   when it is production. */
+	.mode.locked {
+		color: var(--text);
+	}
+	.mode.locked > :global(svg) {
+		color: var(--ok);
+	}
 	.mode.locked .track {
-		background: var(--accent);
+		background: var(--ok);
 	}
 	.mode.locked .knob {
 		transform: translateX(12px);
 	}
-	.mode.locked {
-		border-color: transparent;
-		background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
-		color: var(--accent-strong);
+	.mode.writable {
+		border-color: color-mix(in srgb, var(--warn) 50%, var(--border));
+		background: color-mix(in srgb, var(--warn) 14%, var(--surface-1));
+		color: var(--warn);
+	}
+	.mode.writable.prod {
+		border-color: color-mix(in srgb, var(--bad) 55%, var(--border));
+		background: color-mix(in srgb, var(--bad) 16%, var(--surface-1));
+		color: var(--bad);
+	}
+	.mode.writable .track {
+		background: color-mix(in srgb, currentColor 35%, var(--border));
 	}
 	.mode:hover:not(:disabled) {
 		border-color: var(--accent);
@@ -862,6 +940,56 @@
 		flex: 1;
 		min-width: 0;
 		min-height: 0;
+	}
+	/* The sidebar of a narrow window: a drawer from the left, over the page. */
+	.drawer {
+		position: fixed;
+		inset: 0 auto 0 0;
+		flex-direction: column;
+		width: calc(min(320px, 100vw - 56px) + env(safe-area-inset-left));
+		max-width: none;
+		height: 100dvh;
+		max-height: none;
+		margin: 0;
+		padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+		border: none;
+		border-right: 1px solid var(--border);
+		background: var(--surface-1);
+		box-shadow: var(--shadow);
+		color: var(--text);
+		animation: slide-in 0.16s ease-out;
+	}
+	.drawer[open] {
+		display: flex;
+	}
+	.drawer::backdrop {
+		background: rgb(16 21 34 / 45%);
+	}
+	@keyframes slide-in {
+		from {
+			transform: translateX(-100%);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.drawer {
+			animation: none;
+		}
+	}
+	.drawer-bar {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex: none;
+		padding: 8px 8px 4px 20px;
+	}
+	.drawer-brand {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-right: auto;
+		font-size: 21px;
+		font-weight: 700;
+		letter-spacing: -0.045em;
 	}
 	main.waiting {
 		opacity: 0.45;
@@ -981,13 +1109,6 @@
 		.workspace {
 			display: contents;
 		}
-		.shell > :global(nav) {
-			order: 1;
-			display: none;
-		}
-		.shell.nav-open > :global(nav) {
-			display: flex;
-		}
 		.menu-button {
 			display: grid;
 		}
@@ -1002,7 +1123,7 @@
 			padding: 6px 8px;
 		}
 		.brand,
-		.scheme {
+		header .scheme {
 			display: none;
 		}
 		.help {
@@ -1077,6 +1198,13 @@
 		header :global(:is(.switcher .current, .picker)) {
 			min-height: 44px;
 			font-size: 15px;
+		}
+	}
+	/* A finger needs the room the header has with a mouse; the sidebar's brand keeps in line. */
+	@media (min-width: 721px) and (hover: none) and (pointer: coarse) {
+		header {
+			min-height: 64px;
+			padding-block: 8px;
 		}
 	}
 	/* The header is taller there: the popover starts below it. */

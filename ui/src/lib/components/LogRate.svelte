@@ -61,7 +61,7 @@
 		position: relative;
 		padding: 4px 16px 2px;
 		background: var(--surface-1);
-		border-bottom: 1px solid var(--border-subtle);
+		border-top: 1px solid var(--border-subtle);
 	}
 	svg {
 		display: block;

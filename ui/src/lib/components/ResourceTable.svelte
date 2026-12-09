@@ -6,6 +6,7 @@
 	import { t } from '../i18n';
 	import { limitShare, limitSuffix, limitsHint } from '../limits';
 	import { cellText, headerHint, isNameColumn, NOTHING, pressure, shownLabel, statusIcon, strains, tone, usageColumn, type CellSource, type DisplayColumn } from '../list-cells';
+	import { isNumeric, markState, metricFloor } from '../list-layout';
 	import { roving } from '../roving';
 	import { app } from '../state.svelte';
 	import type { SortState } from '../table';
@@ -22,13 +23,14 @@
 		nameMax,
 		markWidth,
 		stale,
-		holding,
+		measuring,
 		checkWidth = $bindable(0),
 		room = $bindable(0),
 		onpick,
 		onenter,
 		onopen,
 		onmark,
+		onmarkall,
 		onmenu,
 		onsort,
 		after
@@ -46,8 +48,8 @@
 		markWidth: number;
 		/** The rows are from before the list was left, until the cluster sends them again. */
 		stale: boolean;
-		/** Waiting a moment for the first metrics, so the columns are drawn once. */
-		holding: boolean;
+		/** metrics-server has not answered yet: its cells wait quietly, in columns as wide as their numbers will be. */
+		measuring: boolean;
 		/** The mark column's width, where the name sticks when the list scrolls sideways. */
 		checkWidth?: number;
 		/** The width the table has, to leave out the columns that matter least when it is narrow. */
@@ -56,6 +58,8 @@
 		onenter: (row: Row) => void;
 		onopen: (row: Row) => void;
 		onmark: (row: Row) => void;
+		/** Marks every row shown, or unmarks them. */
+		onmarkall: (marked: boolean) => void;
 		onmenu: (row: Row, x: number, y: number, align?: 'left' | 'right', column?: DisplayColumn) => void;
 		onsort: (index: number) => void;
 		/** What follows the table, such as a word when it is empty. */
@@ -82,7 +86,9 @@
 	const last = $derived(
 		windowed ? Math.min(rows.length, Math.ceil((scrollTop + viewHeight) / rowHeight) + OVERSCAN) : rows.length
 	);
-	const shown = $derived(holding ? [] : windowed ? rows.slice(first, last) : rows);
+	const shown = $derived(windowed ? rows.slice(first, last) : rows);
+	/** How many of the rows shown are marked, for the box in the header. */
+	const marks = $derived(markState(rows, selection));
 
 	// Rows are as high as the zoom and font make them.
 	$effect(() => {
@@ -128,11 +134,26 @@
 >
 	<table class:stale aria-rowcount={windowed ? rows.length + 1 : undefined} style:--check-width="{markWidth}px">
 		<thead>
-			<tr {@attach roving({ items: 'button.sort', orientation: 'horizontal' })}>
-				<th class="check" bind:offsetWidth={checkWidth}></th>
+			<tr {@attach roving({ items: 'input.all, button.sort', orientation: 'horizontal' })}>
+				<th class="check" bind:offsetWidth={checkWidth}>
+					<label title="{t('Mark all')} (Ctrl+A)">
+						<input
+							type="checkbox"
+							class="all"
+							aria-label={t('Mark all')}
+							checked={marks === 'all'}
+							disabled={!rows.length}
+							{@attach (box: HTMLInputElement) => {
+								box.indeterminate = marks === 'some';
+							}}
+							onclick={() => onmarkall(marks !== 'all')}
+						/>
+					</label>
+				</th>
 				{#each columns as column (column.label + column.index)}
 					<th
-						class:numeric={column.kind === 'metric'}
+						class:numeric={isNumeric(cells.columns, column)}
+						style:min-width={metricFloor(column) ? `${metricFloor(column)}px` : null}
 						class:name={isNameColumn(column)}
 						class:sorted={sort.column === column.index}
 						aria-sort={sort.column === column.index ? (sort.descending ? 'descending' : 'ascending') : 'none'}
@@ -216,7 +237,7 @@
 							class:name={column.kind === 'cell' && column.name}
 							style:max-width={isNameColumn(column) && nameMax ? `${nameMax}px` : null}
 							class:muted={column.kind === 'namespace' || (column.kind === 'cell' && column.age)}
-							class:numeric={column.kind === 'metric'}
+							class:numeric={isNumeric(cells.columns, column)}
 							class:limited={measure && limitSuffix(usage, measure)}
 						>
 							{#if column.kind === 'production'}
@@ -254,7 +275,8 @@
 									title={t('Describe {name}', { name: row.name })}
 									onclick={(e) => {
 										e.stopPropagation();
-										onopen(row);
+										// The second click of a double click opens nothing again: the row's double click drills down.
+										if (e.detail < 2) onopen(row);
 									}}>{text}</button
 								>
 							{:else if icon}
@@ -265,6 +287,8 @@
 								>
 							{:else if column.kind === 'cell' && column.label === 'Message'}
 								<span class="clamp" title={text}>{text}</span>
+							{:else if column.kind === 'metric' && measuring}
+								<span class="measuring" role="img" aria-label={t('Measuring…')} title={t('Measuring…')}></span>
 							{:else if column.kind === 'metric' && (column.label === 'CPU' || column.label === 'Mem')}
 								{@const trail = cells.trail(row.namespace, row.name)}
 								<span class="reading">{text}</span>{#if measure && limitSuffix(usage, measure)}
@@ -454,6 +478,16 @@
 		padding-left: 14px;
 		cursor: pointer;
 	}
+	/* The header's box marks every row shown, the whole cell its target as in the rows. */
+	th.check label {
+		min-height: 32px;
+	}
+	th.check input:is(:checked, :indeterminate) {
+		opacity: 1;
+	}
+	th.check input:disabled {
+		cursor: default;
+	}
 	/* The marks stay in sight, quieter until the row is pointed at, chosen or marked. */
 	.check input {
 		opacity: 0.45;
@@ -537,6 +571,7 @@
 	tbody tr.cursor td.check {
 		box-shadow: inset 3px 0 0 var(--accent);
 	}
+	/* The name opens the object: a faint underline says so, a full one when pointed at. */
 	.open {
 		max-width: 100%;
 		padding: 0;
@@ -548,10 +583,15 @@
 		text-align: left;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-	.open:hover {
-		color: var(--accent-strong);
 		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
+		text-decoration-thickness: 1px;
+		text-underline-offset: 3px;
+	}
+	.open:hover,
+	.open:focus-visible {
+		color: var(--accent-strong);
+		text-decoration-color: currentColor;
 	}
 	td.name {
 		font-family: var(--mono);
@@ -588,9 +628,19 @@
 	.muted {
 		color: var(--text-muted);
 	}
-	/* Numbers are left-aligned like every other column; same-width digits keep them easy to compare. */
+	/* Numbers line up on the right, with digits of one width, so they compare by size at a glance. */
 	.numeric {
 		font-variant-numeric: tabular-nums;
+		text-align: right;
+	}
+	/* A metric before metrics-server answers: a quiet bar where the number will be. */
+	.measuring {
+		display: inline-block;
+		width: 3.5ch;
+		height: 0.6em;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--text-muted) 22%, transparent);
+		vertical-align: middle;
 	}
 	.ok {
 		color: var(--ok);
@@ -622,6 +672,9 @@
 		}
 		.check label {
 			min-height: 52px;
+		}
+		th.check label {
+			min-height: 42px;
 		}
 		.check input {
 			opacity: 1;

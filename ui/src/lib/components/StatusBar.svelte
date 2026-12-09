@@ -9,10 +9,21 @@
 
 	const hints = $derived(footerHints(app));
 
-	/** Plays a hint's key, so that the hints work as buttons too. */
+	/** Where typing goes to the element, as in fields, the YAML editor and terminals (xterm types into a textarea). */
+	const TYPING = 'input, textarea, select, [role="combobox"], .cm-editor, [contenteditable="true"]';
+
+	/**
+	 * Plays a hint's key, so that the hints work as buttons too. The key goes to the window, where
+	 * the views take it wherever the focus is. Only Tab into the inspector starts from the focus,
+	 * which must be on the page: anything outside the inspector, such as a tab above the list or
+	 * this hint, and a field or editor in it, lets it go first.
+	 */
 	function press(key: string) {
 		const init = keyFromLabel(key);
-		if (init) window.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+		if (!init) return;
+		const focused = document.activeElement;
+		if (init.key === 'Tab' && focused instanceof HTMLElement && (!focused.closest('[data-inspector]') || focused.closest(TYPING))) focused.blur();
+		window.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
 	}
 
 	/** Keeps the focus where it is, so that the keys work on the list after a click. */

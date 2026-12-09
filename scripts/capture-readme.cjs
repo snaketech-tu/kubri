@@ -156,7 +156,7 @@ const ALLOWED=['startFavoriteForwards'];
     await page.locator('.row').first().waitFor();
     await shot('xray.png');
     await page.getByRole('button',{name:'Pods',exact:true}).click();
-    await page.getByRole('button',{name:'Search or run a command',exact:true}).click();
+    await page.getByRole('button',{name:'Go anywhere or run a command',exact:true}).click();
     await page.locator('.palette input').fill('deploy');
     await page.locator('.palette li').first().waitFor();
     await shot('palette.png');

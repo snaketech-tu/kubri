@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '../i18n';
+	import { plural, t } from '../i18n';
 	import { HISTORY_MS, type Sample } from '../pulse';
 
 	let {
@@ -19,8 +19,8 @@
 
 	const HEIGHT = 40;
 	const PAD = 5;
-	/** The line fills the width from the start, then scrolls once it covers the history. */
-	const MIN_SPAN_MS = 2 * 60 * 1000;
+	/** The line spans the samples so far, so it fills the width from the start; it scrolls once they cover the history. */
+	const MIN_SPAN_MS = 10 * 1000;
 
 	let width = $state(0);
 	let hover = $state<number | null>(null);
@@ -39,7 +39,7 @@
 	);
 	const shown = $derived(hover ?? samples.length - 1);
 	const point = $derived(points[shown]);
-	const minutes = $derived(Math.round(span / 60_000));
+	const minutes = $derived(Math.max(1, Math.round(span / 60_000)));
 
 	function agoText(at: number) {
 		const seconds = Math.round((now - at) / 1000);
@@ -64,7 +64,7 @@
 <!-- The latest value is also written out next to the chart, so hovering only adds history. -->
 <div class="spark" bind:clientWidth={width} {onpointermove} onpointerleave={() => (hover = null)} role="presentation">
 	{#if samples.length > 1 && width}
-		<svg {width} height={HEIGHT} role="img" aria-label={t('{label}, last {minutes} minutes', { label, minutes })}>
+		<svg {width} height={HEIGHT} role="img" aria-label={plural(minutes, '{label}, last minute', '{label}, last {minutes} minutes', { label, minutes })}>
 			<line class="base" x1={PAD} x2={width - PAD} y1={HEIGHT - PAD} y2={HEIGHT - PAD} />
 			<path class="area" d={area} />
 			<path class="line" d={line} />
@@ -78,7 +78,7 @@
 				<strong>{format(samples[hover].value)}</strong>
 				<span>{agoText(samples[hover].at)}</span>
 			{:else}
-				<span>{t('Last {minutes} minutes', { minutes })}</span>
+				<span>{plural(minutes, 'Last minute', 'Last {minutes} minutes', { minutes })}</span>
 				<span>{t('now')}</span>
 			{/if}
 		</div>

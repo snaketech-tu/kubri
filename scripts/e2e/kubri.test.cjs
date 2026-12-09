@@ -192,8 +192,10 @@ describe('arrow keys', () => {
 		await tabTo(() => document.activeElement?.classList.contains('table-wrap'), 'the list');
 		await page.keyboard.press('Tab');
 		const next = await page.evaluate(() => document.activeElement?.className ?? '');
-		// One stop for the column headings, none for the buttons in each row.
-		assert.match(next, /\bsort\b/);
+		// One stop for the header row, starting at its box that marks every row; none for the buttons in each row.
+		assert.match(next, /\ball\b/);
+		await page.keyboard.press('ArrowRight');
+		assert.match(await page.evaluate(() => document.activeElement?.className ?? ''), /\bsort\b/);
 		await page.keyboard.press('Tab');
 		assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.table-wrap')), false);
 
@@ -261,7 +263,7 @@ describe('back and breadcrumbs', () => {
 		await h.openList(page, server.url, { resource: 'deployments.v1.apps', heading: 'Deployments', filter: 'web' });
 		await page.keyboard.press('Enter');
 		await page.getByRole('heading', { name: 'Pods', level: 1, exact: true }).waitFor();
-		// context › namespace › Deployments › web › Pods
+		// Deployments › web › Pods
 		await crumbs().getByRole('button', { name: 'Deployments', exact: true }).waitFor();
 		await crumbs().getByRole('button', { name: 'web', exact: true }).click();
 		await page.getByRole('heading', { name: 'Deployments', level: 1, exact: true }).waitFor();
@@ -273,14 +275,6 @@ describe('back and breadcrumbs', () => {
 		await page.getByRole('heading', { name: 'web', level: 2, exact: true }).waitFor({ state: 'detached' });
 		await page.keyboard.press('Backspace');
 		await page.getByRole('heading', { name: 'Pods', level: 1, exact: true }).waitFor();
-	});
-
-	check('opens the namespace list from the namespace in the breadcrumb', async () => {
-		await h.openList(page, server.url, { resource: 'pods.v1', heading: 'Pods' });
-		await crumbs().getByRole('button', { name: 'e2e', exact: true }).click();
-		await page.getByRole('option', { name: 'All namespaces' }).waitFor();
-		await page.keyboard.press('Escape');
-		await page.getByRole('option', { name: 'All namespaces' }).waitFor({ state: 'detached' });
 	});
 });
 

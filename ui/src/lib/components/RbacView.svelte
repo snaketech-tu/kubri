@@ -374,7 +374,7 @@
 	.kind {
 		margin-right: 4px;
 		color: var(--text-muted);
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--sans);
 		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.04em;

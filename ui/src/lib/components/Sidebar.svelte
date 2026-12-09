@@ -7,7 +7,7 @@
 	import { clampWidth, followDrag } from '../resize';
 	import { t } from '../i18n';
 	import { roving } from '../roving';
-	import { storedList, store } from '../storage';
+	import { stored, storedList, store } from '../storage';
 	import { session } from '../session.svelte';
 	import { app, byNamespace, favoriteKey, favoriteRoute, sameResource } from '../state.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
@@ -43,6 +43,14 @@
 	}
 
 	const running = $derived(app.benchmarks.filter((b) => b.state === 'running').length);
+
+	const KEYS_TIP_KEY = 'kubri.keysTip';
+	/** The reminder of the keys, until it is hidden; kept in the browser. */
+	let keysTip = $state(stored(KEYS_TIP_KEY) !== 'off');
+	function hideKeysTip() {
+		keysTip = false;
+		store(KEYS_TIP_KEY, 'off');
+	}
 
 	const listedTools = $derived(toolsFor(session.remote).slice(0, SIDEBAR_TOOLS));
 	const tool = $derived(toolOf(app.page));
@@ -143,7 +151,7 @@
 					title="{t('Objects by name, label and field')} (:search)"
 				>
 					<Icon name="search" />
-					<span class="label">{t('Search')}</span>
+					<span class="label">{t('Search the cluster')}</span>
 					<span class="hint">:search</span>
 				</button>
 				{#each app.prefs.settings.searches as saved (saved.name)}
@@ -256,10 +264,15 @@
 			<Icon name="settings" />
 			<span class="label">{t('Settings')}</span>
 		</button>
-		<div class="keys">
-			<strong><Icon name="terminal" size={16} /> {t('Your keys. Still here.')}</strong>
-			<span>{t('Use')} <kbd>:</kbd> {t('or')} <kbd>Ctrl K</kbd> {t('to jump anywhere.')}</span>
-		</div>
+		{#if keysTip}
+			<div class="keys">
+				<strong><Icon name="terminal" size={16} /> {t('Your keys. Still here.')}</strong>
+				<span>{t('Use')} <kbd>:</kbd> {t('or')} <kbd>Ctrl K</kbd> {t('to jump anywhere.')}</span>
+				<button class="dismiss" onclick={hideKeysTip} title={t('Hide this tip')} aria-label={t('Hide this tip')}>
+					<Icon name="close" size={14} />
+				</button>
+			</div>
+		{/if}
 		<button onclick={() => (app.activity.open = true)} title={t('Changes made in this session, with undo')}>
 			<Icon name="history" />
 			<span class="label">{t('Activity')}</span>
@@ -428,10 +441,10 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		height: 64px;
+		height: 48px;
 		flex: none;
 		padding: 0 22px;
-		font-size: 26px;
+		font-size: 22px;
 		font-weight: 700;
 		letter-spacing: -0.045em;
 	}
@@ -550,10 +563,11 @@
 		border-top: 1px solid var(--border-subtle);
 	}
 	.keys {
+		position: relative;
 		display: grid;
 		gap: 4px;
 		margin-bottom: 8px;
-		padding: 10px 12px;
+		padding: 10px 28px 10px 12px;
 		border: 1px solid var(--border);
 		border-radius: 8px;
 		font-size: 11.5px;
@@ -565,6 +579,15 @@
 		gap: 7px;
 		color: var(--text);
 		font-size: 12px;
+	}
+	.keys .dismiss {
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		width: 24px;
+		height: 24px;
+		justify-content: center;
+		padding: 0;
 	}
 	kbd {
 		padding: 0 4px;
@@ -645,38 +668,15 @@
 			position: relative;
 		}
 	}
+	/* In a narrow window the sidebar is a drawer, which shows the brand in its own bar. */
 	@media (max-width: 720px) {
 		nav {
-			max-height: min(240px, 45dvh);
+			flex: 1;
 			border-right: 0;
-			border-bottom: 1px solid var(--border);
 		}
 		.brand,
-		.keys,
-		.shade,
-		h3,
-		hr,
-		.hint {
+		.keys {
 			display: none;
-		}
-		/* Activity and Settings stay within reach, in a row below the pages. */
-		.bottom {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 4px;
-			padding: 8px 12px;
-		}
-		.scroll {
-			padding: 8px 12px;
-		}
-		.items {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 4px;
-		}
-		button {
-			width: auto;
-			padding: 6px 10px;
 		}
 	}
 	/* On a touch screen: no keys to explain, and no unpin button that shows only on hover, where
@@ -690,14 +690,16 @@
 			min-height: 44px;
 			font-size: 15px;
 		}
-	}
-	/* On a phone the pages are a block of buttons that wraps: more of it in sight. */
-	@media (max-width: 720px) and (hover: none) and (pointer: coarse) {
-		nav {
-			max-height: min(340px, 55dvh);
+		.keys .dismiss {
+			width: 36px;
+			height: 36px;
+			min-height: 0;
 		}
-		button {
-			padding: 8px 12px;
+	}
+	/* The brand keeps in line with the header, which is taller for a finger. */
+	@media (min-width: 721px) and (hover: none) and (pointer: coarse) {
+		.brand {
+			height: 64px;
 		}
 	}
 </style>

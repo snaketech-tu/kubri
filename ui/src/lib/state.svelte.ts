@@ -65,6 +65,7 @@ import { run as runAction } from './state/run';
 import { Preferences } from './state/settings.svelte';
 import { KindViews } from './state/views.svelte';
 import { touchScreen } from './touch';
+import { Countdowns } from './countdowns';
 
 export * from './state/model';
 export { NO_CONTEXT_SETTINGS, legacyContextSettings } from './state/settings.svelte';
@@ -162,6 +163,8 @@ export class AppState {
 	benchmarkId = $state<number | null>(null);
 	paletteOpen = $state(false);
 	helpOpen = $state(false);
+	/** The sidebar, open as a drawer over the page in a narrow window. */
+	navOpen = $state(false);
 
 	/** The first-run tour; shown once, and again from the help. */
 	tourOpen = $state(false);
@@ -200,6 +203,7 @@ export class AppState {
 	menu = $state<Menu | null>(null);
 	toasts = $state<Toast[]>([]);
 	#toastId = 0;
+	#toastTimers = new Countdowns((id) => this.dismissToast(id));
 
 	/** The k9s configuration of the connected context. */
 	k9s = $state<K9sConfig | null>(null);
@@ -234,8 +238,8 @@ export class AppState {
 	/** Set by the current view: what it has under the cursor. */
 	focus: (() => Focus) | null = null;
 
-	/** True while an overlay owns the keyboard. */
-	overlayOpen = $derived(
+	/** True while an overlay other than the sidebar's drawer is open: the drawer closes for it. */
+	otherOverlayOpen = $derived(
 		this.paletteOpen ||
 			this.helpOpen ||
 			this.tourOpen ||
@@ -251,6 +255,9 @@ export class AppState {
 			this.explaining !== null ||
 			drafts.pending !== null
 	);
+
+	/** True while an overlay owns the keyboard. */
+	overlayOpen = $derived(this.navOpen || this.otherOverlayOpen);
 
 	/** Where plugins run now, which decides the plugins on offer. */
 	pluginView = $derived<PluginView>(
@@ -932,7 +939,18 @@ export class AppState {
 	toast(text: string, tone: Toast['tone'] = 'ok') {
 		const id = ++this.#toastId;
 		this.toasts.push({ id, tone, text });
-		setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'bad' ? 8000 : 4000);
+		this.#toastTimers.start(id, tone === 'bad' ? 8000 : 4000);
+	}
+
+	/** Closes a message before its time. */
+	dismissToast(id: number) {
+		this.#toastTimers.stop(id);
+		this.toasts = this.toasts.filter((t) => t.id !== id);
+	}
+
+	/** Keeps the messages on screen while the pointer or the focus is on them. */
+	holdToasts(held: boolean) {
+		this.#toastTimers.hold(held);
 	}
 
 	/** Remembers where the current context is, to return there after switching away. */

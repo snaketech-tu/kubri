@@ -33,6 +33,7 @@
 	import LogRate from './LogRate.svelte';
 	import Select from './Select.svelte';
 	import { touchScreen } from '../touch';
+	import { anchorOf, keepHeights, noteHeights, rowStarts, windowOf } from '../windowing';
 
 	let {
 		target,
@@ -55,7 +56,12 @@
 
 	/** Older lines are dropped beyond this, to keep the view fast. */
 	const MAX_LINES = 10_000;
-	const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16'];
+	/** Pods take their colors from `--pod-0` to `--pod-7` below, made from the theme's. */
+	const POD_COLORS = 8;
+	const podColor = (index: number) => `var(--pod-${Math.max(0, index) % POD_COLORS})`;
+	// Long logs render only the rows in view and some around them, so 10,000 lines stay quick.
+	const WINDOWED_FROM = 300;
+	const OVERSCAN = 30;
 	// k9s `logger` settings: lines to start with, how far back, wrap, timestamps, autoscroll.
 	const logger = untrack(() => app.k9s?.logger);
 	const { ranges: RANGES, start: startRange } = logRanges(logger?.tail ?? 100, logger?.sinceSeconds ?? -1);
@@ -129,7 +135,7 @@
 	const showSource = $derived(sources.length > 1);
 	const pods = $derived([...new Set(sources.map((s) => s.pod))]);
 	/** A color per pod, so that a pod keeps its color in the picker and on its lines. */
-	const colorOf = (source: number) => COLORS[Math.max(0, pods.indexOf(sources[source]?.pod)) % COLORS.length];
+	const colorOf = (source: number) => podColor(pods.indexOf(sources[source]?.pod));
 	const query = $derived(parseQuery(filter));
 	const matcher = $derived(lineMatcher(query, sources));
 	// Fold first, so that only lines that really came in a row count as repeats; a row keeps the level of its first line.
@@ -194,16 +200,69 @@
 	const neverStarted = $derived(cause !== null && !cause.ran && !lines.some((l) => l.kind !== 'error'));
 
 	/** Which instance and stream the lines come from, so that a view never passes for another. */
-	const streamState = $derived.by((): { tone: 'warn' | 'ok' | ''; text: string } => {
-		if (neverStarted && cause) return { tone: 'warn', text: t('No logs: {container} never started.', { container: cause.container }) };
-		if (loki) return { tone: '', text: lokiSource ? t('History from Loki at {source}. These lines do not update.', { source: lokiSource }) : t('Asking Loki…') };
-		if (previous) return { tone: 'warn', text: t('Previous container instance, which ended. These lines do not update.') };
-		if (app.snapshot) return { tone: '', text: t('The last lines saved in the snapshot. These lines do not update.') };
-		if (status === 'connecting') return { tone: '', text: t('Connecting to the log stream…') };
-		if (status === 'ended' && follow && cause) return { tone: 'warn', text: t('The stream ended because {container} stopped.', { container: cause.container }) };
-		if (status === 'ended') return { tone: '', text: follow ? t('The stream ended. Reconnect to continue.') : t('Snapshot of the current instance.') };
-		return { tone: 'ok', text: follow ? t('Streaming the current container instance.') : t('Snapshot of the current instance.') };
+	/** `word` is what the toolbar shows of it, `text` says it in full. */
+	const streamState = $derived.by((): { tone: 'warn' | 'ok' | ''; word: string; text: string } => {
+		if (neverStarted && cause) return { tone: 'warn', word: t('Not started'), text: t('No logs: {container} never started.', { container: cause.container }) };
+		if (loki) return { tone: '', word: t('History'), text: lokiSource ? t('History from Loki at {source}. These lines do not update.', { source: lokiSource }) : t('Asking Loki…') };
+		if (previous) return { tone: 'warn', word: t('Ended'), text: t('Previous container instance, which ended. These lines do not update.') };
+		if (app.snapshot) return { tone: '', word: t('Snapshot'), text: t('The last lines saved in the snapshot. These lines do not update.') };
+		if (status === 'connecting') return { tone: '', word: t('Connecting…'), text: t('Connecting to the log stream…') };
+		if (!follow) return { tone: '', word: t('Snapshot'), text: t('Snapshot of the current instance.') };
+		if (status === 'ended' && cause) return { tone: 'warn', word: t('Stopped'), text: t('The stream ended because {container} stopped.', { container: cause.container }) };
+		if (status === 'ended') return { tone: '', word: t('Ended'), text: t('The stream ended. Reconnect to continue.') };
+		return { tone: 'ok', word: t('Live'), text: t('Streaming the current container instance.') };
 	});
+	const stateText = $derived(stick ? streamState.text : `${streamState.text} ${t('Autoscroll is paused.')}`);
+
+	/** How far the lines are scrolled, how big their view is, and where the first row starts in it. */
+	let scrollTop = $state(0);
+	let viewHeight = $state(600);
+	let viewWidth = $state(0);
+	let listTop = $state(0);
+	/**
+	 * Heights of the rows measured on screen, by the id of their first line. Rows not measured yet
+	 * count as one line high: measured once for each way of drawing them, so that it never swings
+	 * with the rows that happen to be on screen.
+	 */
+	let heights = $state.raw(new Map<number, number>());
+	let rowHeight = $state(19);
+	let rowHeightFor = '';
+	/** Rows a text selection starts and ends in: they stay on the page, or the selection would end. */
+	let selected = $state.raw<number[]>([]);
+	/** The row being brought into view: it stays on the page until it is there. */
+	let revealing = $state<number | null>(null);
+	/** The row at the top of the view and how far into it: it keeps its place when rows above it change height. */
+	let anchor: { id: number; offset: number } | null = null;
+	const starts = $derived(rowStarts(visible.length, (i) => heights.get(visible[i].line.id) ?? rowHeight));
+	const span = $derived.by(() => {
+		if (visible.length <= WINDOWED_FROM) return { first: 0, last: visible.length };
+		const top = scrollTop - listTop;
+		const keep = [...selected, ...(revealing === null ? [] : [revealing])].map((id) => visible.findIndex((r) => r.line.id === id));
+		return windowOf(starts, { top, bottom: top + viewHeight }, OVERSCAN, keep);
+	});
+	const shown = $derived(visible.slice(span.first, span.last));
+	/** The room the rows not rendered take, above and below those that are. */
+	const above = $derived(starts[span.first]);
+	const below = $derived(starts[visible.length] - starts[span.last]);
+	/** How rows are drawn: when it changes, the heights measured before no longer hold. */
+	const layout = $derived(
+		[wrap, timestamps, table, showSource, fold, columns.join(), [...hiddenPods].join(), wrap ? viewWidth : 0].join('|')
+	);
+
+	/** Forgets the rows of a log that is gone: a new stream counts its lines from 0 again. */
+	function forgetRows() {
+		heights = new Map();
+		selected = [];
+		revealing = null;
+		anchor = null;
+		scrollTop = 0;
+	}
+
+	/** Empties the view; Shift+C. */
+	function clear() {
+		lines = [];
+		forgetRows();
+	}
 
 	/** Colors lines by their level, when they name one; lines without one stay plain. */
 	function tone(line: ViewLine): string {
@@ -243,6 +302,7 @@
 			...RANGES.get(range)?.options
 		};
 		lines = [];
+		forgetRows();
 		sources = [];
 		hiddenPods = new Set();
 		open = new Set();
@@ -323,20 +383,119 @@
 		};
 	});
 
+	// Measures the rows on screen whenever they or the way they are drawn change.
+	let measuredFor = '';
+	let measuredOpen = untrack(() => open);
+	$effect(() => {
+		void shown;
+		const toggled = open !== measuredOpen;
+		measuredOpen = open;
+		const fresh = layout !== measuredFor;
+		measuredFor = layout;
+		untrack(() => measure(fresh, toggled));
+	});
+
+	/**
+	 * Notes the height of every row on the page, and where the first of them starts. While following,
+	 * the latest line stays in view, unless the change is a row someone just unfolded.
+	 */
+	function measure(fresh: boolean, toggled: boolean) {
+		const rows = scroller?.querySelectorAll<HTMLElement>('[data-row]');
+		if (!scroller || !rows?.length) {
+			if (fresh) heights = new Map();
+			return;
+		}
+		noteRowHeight(scroller);
+		const measured = [...rows].map((el) => [Number(el.dataset.row), el.getBoundingClientRect().height] as const);
+		const top = Math.round(rows[0].getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - above);
+		if (Math.abs(top - listTop) >= 1) listTop = top;
+		const next = noteHeights(heights, measured, fresh);
+		if (next) heights = next;
+		// Lines dropped from the start leave their heights behind.
+		if (heights.size > visible.length + 2000) heights = keepHeights(heights, visible.map((r) => r.line.id));
+		if (next && stick && !toggled) void tick().then(toEnd);
+	}
+
+	/** The height of a row one line high, once for each way of drawing rows: what rows not yet measured count as. */
+	function noteRowHeight(body: HTMLElement) {
+		if (rowHeightFor === layout) return;
+		const line = body.querySelector<HTMLElement>('[data-row] > .line:not(.mark), [data-row] > tr.row > td');
+		if (!line) return;
+		const style = getComputedStyle(line);
+		const height = parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+		if (!(height > 0)) return;
+		rowHeight = height;
+		rowHeightFor = layout;
+	}
+
+	/** Keeps the rows a text selection in the log starts and ends in on the page while it lasts. */
+	function onselectionchange() {
+		const selection = document.getSelection();
+		const ids = selection && !selection.isCollapsed ? [selection.anchorNode, selection.focusNode].map(rowOf).filter((id) => id !== null) : [];
+		if (ids.join() !== selected.join()) selected = ids;
+	}
+
+	/** The id of the row a node is in, when it is one of the log's. */
+	function rowOf(node: Node | null): number | null {
+		const row = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>('[data-row]');
+		return row && scroller?.contains(row) ? Number(row.dataset.row) : null;
+	}
+
+	// While following, new lines, rows drawn differently and a resized view keep the latest line in view.
 	$effect(() => {
 		void visible;
-		if (stick) void tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
+		void layout;
+		void viewHeight;
+		if (stick) void tick().then(toEnd);
 	});
+
+	// Otherwise the row at the top of the view stays there when rows above it change height.
+	$effect(() => {
+		void starts;
+		untrack(() => {
+			if (!stick) void tick().then(keepAnchor);
+		});
+	});
+
+	function toEnd() {
+		if (!scroller) return;
+		scroller.scrollTop = scroller.scrollHeight;
+		scrollTop = scroller.scrollTop;
+	}
+
+	/** Notes the row at the top of the view, after a scroll. */
+	function noteAnchor() {
+		if (!visible.length) {
+			anchor = null;
+			return;
+		}
+		const { row, offset } = anchorOf(starts, scrollTop - listTop);
+		anchor = { id: visible[row].line.id, offset };
+	}
+
+	/** Scrolls back to the row at the top of the view after rows above it changed height. */
+	function keepAnchor() {
+		if (stick || !scroller || !anchor) return;
+		const { id, offset } = anchor;
+		const row = visible.findIndex((r) => r.line.id === id);
+		if (row < 0) return;
+		const top = listTop + starts[row] + offset;
+		if (Math.abs(top - scroller.scrollTop) < 1) return;
+		scroller.scrollTop = top;
+		scrollTop = scroller.scrollTop;
+	}
 
 	function onscroll() {
 		if (!scroller) return;
 		stick = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24;
 		autoscroll = stick;
+		scrollTop = scroller.scrollTop;
+		noteAnchor();
 	}
 
 	function jumpToEnd() {
 		stick = autoscroll = true;
-		if (scroller) scroller.scrollTop = scroller.scrollHeight;
+		toEnd();
 	}
 
 	/** Stops following the latest line, or jumps back to it. */
@@ -357,9 +516,33 @@
 	/** Brings a row into view, without autoscroll pulling it away again. */
 	function reveal(id: number) {
 		stick = autoscroll = false;
-		void tick().then(() =>
-			scroller?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' })
-		);
+		revealing = id;
+		// A row out of the rendered ones has no element yet: scroll to where it is, then center it.
+		const row = visible.findIndex((r) => r.line.id === id);
+		if (scroller && row >= 0 && (row < span.first || row >= span.last)) {
+			scroller.scrollTop = listTop + starts[row] - scroller.clientHeight / 2;
+			scrollTop = scroller.scrollTop;
+			noteAnchor();
+		}
+		void settle(id);
+	}
+
+	/** Centers a row, and again once the rows drawn around it are measured, as they can move it. */
+	async function settle(id: number) {
+		await tick();
+		center(id);
+		await new Promise(requestAnimationFrame);
+		await tick();
+		center(id);
+		if (revealing === id) revealing = null;
+	}
+
+	function center(id: number) {
+		const row = scroller?.querySelector(`[data-id="${id}"]`);
+		if (!scroller || !row || revealing !== id) return;
+		row.scrollIntoView({ block: 'center', behavior: 'instant' });
+		scrollTop = scroller.scrollTop;
+		noteAnchor();
 	}
 
 	/** Steps to the next or previous match; n and N. */
@@ -444,7 +627,7 @@
 					copy();
 					return true;
 				case 'C':
-					lines = [];
+					clear();
 					return true;
 				case 's':
 					toggleAutoscroll();
@@ -488,8 +671,15 @@
 		>{/if}<span class={extra}>{line.text}</span>
 {/snippet}
 
+<svelte:document {onselectionchange} />
+
 <div class="logs">
 	<div class="toolbar">
+		<!-- Which instance and stream the lines come from, in a word; the whole sentence is its tooltip and is read out. -->
+		<span class="live {streamState.tone}" title={stateText}>
+			<span aria-hidden="true">{streamState.word}</span>
+			<span class="sr-only" role="status">{stateText}</span>
+		</span>
 		{#if containers.length > 1}
 			<Select bind:value={container} options={[{ value: '', label: t('All containers') }, ...plainOptions(containers)]} title={t('Container')} aria-label={t('Container')} compact />
 		{:else if containers.length === 1}
@@ -575,9 +765,36 @@
 				<label title={t('Keep the latest line in view (s)')}><input type="checkbox" checked={stick} onchange={toggleAutoscroll} /> {t('Autoscroll')}</label>
 			</div>
 		</details>
-		<button class="export" onclick={save} title={t('Save the shown lines (Ctrl+S)')} aria-label={t('Export')}
-			><Icon name="download" size={15} /> <span>{t('Export')}</span></button
-		>
+		{#if table && names.length}
+			<details class="columns" {@attach dropdown}>
+				<summary>{t('Columns')}</summary>
+				<div class="menu">
+					{#each names.slice(0, 40) as name (name)}
+						<label
+							><input type="checkbox" checked={columns.includes(name)} onchange={(e) => pick(name, e.currentTarget.checked)} />
+							{name}</label
+						>
+					{/each}
+					{#if picked}<button onclick={() => (picked = null)}>{t('Reset')}</button>{/if}
+				</div>
+			</details>
+		{/if}
+		<span class="tools">
+			<button class="tool" onclick={mark} title={t('Draw a line to tell what comes after it (m)')} aria-label={t('Mark')}><Icon name="bookmark" size={15} /></button>
+			<button class="tool" onclick={copy} title={t('Copy the shown lines (c)')} aria-label={t('Copy')}><Icon name="copy" size={15} /></button>
+			<!-- Pressing keeps the selection, which is what gets explained. -->
+			<button
+				class="tool"
+				onmousedown={(e) => e.preventDefault()}
+				onclick={explain}
+				title={t('Explain the selected lines, or the last 200 shown (x)')}
+				aria-label={t('Explain')}><Icon name="book" size={15} /></button
+			>
+			<button class="tool" onclick={clear} title={t('Clear the view (Shift+C)')} aria-label={t('Clear')}><Icon name="close" size={15} /></button>
+			<button class="export" onclick={save} title={t('Save the shown lines (Ctrl+S)')} aria-label={t('Export')}
+				><Icon name="download" size={15} /> <span>{t('Export')}</span></button
+			>
+		</span>
 	</div>
 	{#if loki}
 		<form
@@ -611,42 +828,15 @@
 					ondblclick={() => togglePod(pod, true)}
 					title={t('Show or hide {pod}; double-click to show it alone', { pod })}
 				>
-					<span class="dot" style:background={COLORS[pods.indexOf(pod) % COLORS.length]}></span>{pod}
+					<span class="dot" style:background={podColor(pods.indexOf(pod))}></span>{pod}
 				</button>
 			{/each}
 		</div>
 	{/if}
-	<div class="stream-state {streamState.tone}">
-		<span class="state" role="status">
-			<Icon name={streamState.tone === 'ok' ? 'event' : 'pending'} size={15} />
-			{streamState.text}{stick ? '' : ` ${t('Autoscroll is paused.')}`}
-		</span>
-		<span class="buttons">
-			{#if table && names.length}
-				<details class="columns" {@attach dropdown}>
-					<summary>{t('Columns')}</summary>
-					<div class="menu">
-						{#each names.slice(0, 40) as name (name)}
-							<label
-								><input type="checkbox" checked={columns.includes(name)} onchange={(e) => pick(name, e.currentTarget.checked)} />
-								{name}</label
-							>
-						{/each}
-						{#if picked}<button onclick={() => (picked = null)}>{t('Reset')}</button>{/if}
-					</div>
-				</details>
-			{/if}
-			<button onclick={mark} title={t('Draw a line to tell what comes after it (m)')}>{t('Mark')}</button>
-			<button onclick={copy} title={t('Copy the shown lines (c)')}>{t('Copy')}</button>
-			<!-- Pressing keeps the selection, which is what gets explained. -->
-			<button onmousedown={(e) => e.preventDefault()} onclick={explain} title={t('Explain the selected lines, or the last 200 shown (x)')}>{t('Explain')}</button>
-			<button onclick={() => (lines = [])} title={t('Clear the view (Shift+C)')}>{t('Clear')}</button>
-		</span>
-	</div>
 	{#if buckets}
 		<LogRate {buckets} onjump={(i) => visible[i] && reveal(visible[i].line.id)} />
 	{/if}
-	<div class="body" class:wrap bind:this={scroller} {onscroll}>
+	<div class="body" class:wrap bind:this={scroller} bind:clientHeight={viewHeight} bind:clientWidth={viewWidth} {onscroll}>
 		{#if dropped}
 			<div class="note">{plural(dropped, '{n} older line was dropped to keep the view fast.', '{n} older lines were dropped to keep the view fast.')}</div>
 		{/if}
@@ -664,9 +854,13 @@
 						{#each columns as c (c)}<th>{c}</th>{/each}
 					</tr>
 				</thead>
-				<tbody>
-					{#each visible as row (row.line.id)}
-						{@const line = row.line}
+				{#if above}
+					<tbody aria-hidden="true"><tr class="spacer" style:height="{above}px"><td colspan={columns.length + 3}></td></tr></tbody>
+				{/if}
+				<!-- A body per row, so that a row and its details are measured as one. -->
+				{#each shown as row (row.line.id)}
+					{@const line = row.line}
+					<tbody data-row={line.id}>
 						{#if line.kind === 'mark'}
 							<tr class="mark" data-id={line.id}><td colspan={columns.length + 3}></td></tr>
 						{:else if line.kind === 'marker'}
@@ -699,48 +893,55 @@
 								<tr class="detail"><td colspan={columns.length + 3}><pre>{[pretty(line), ...row.more.map((m) => m.text)].join('\n')}</pre></td></tr>
 							{/if}
 						{/if}
-					{/each}
-				</tbody>
+					</tbody>
+				{/each}
+				{#if below}
+					<tbody aria-hidden="true"><tr class="spacer" style:height="{below}px"><td colspan={columns.length + 3}></td></tr></tbody>
+				{/if}
 			</table>
 		{:else}
-			{#each visible as row (row.line.id)}
+			{#if above}<div class="spacer" aria-hidden="true" style:height="{above}px"></div>{/if}
+			{#each shown as row (row.line.id)}
 				{@const line = row.line}
-				{#if line.kind === 'mark'}
-					<div class="line mark" data-id={line.id}></div>
-				{:else if line.kind === 'marker'}
-					<div class="marker" data-id={line.id}><span>{line.text}</span></div>
-				{:else}
-					<div
-						class="line {tone(line)}"
-						class:error={line.kind === 'error'}
-						class:hit={!onlyMatches && hitSet.has(line.id)}
-						class:current={hits[current] === line.id}
-						data-id={line.id}
-					>
-						{@render textLine(line)}{#if row.count > 1}<span class="times" title={t('The same line {count} times in a row', { count: row.count })}
-								>× {row.count}</span
-							>{/if}{#if line.fields && line.text.trimStart().startsWith('{')}<button
-								class="fold"
-								onclick={() => toggle(line.id)}
-								aria-expanded={open.has(line.id)}
-								title={t('Show the fields of this line')}>{open.has(line.id) ? t('Hide fields') : '{…}'}</button
-							>{/if}
-					</div>
-					{#if line.fields && open.has(line.id) && !row.more.length}
-						<pre class="pretty">{pretty(line)}</pre>
-					{/if}
-					{#if row.more.length}
-						{#if open.has(line.id)}
-							{#each row.more as m (m.id)}
-								<div class="line {tone(m)} more" class:hit={!onlyMatches && filter && matcher(m)}>{@render textLine(m)}</div>
-							{/each}
+				<div class="item" data-row={line.id}>
+					{#if line.kind === 'mark'}
+						<div class="line mark" data-id={line.id}></div>
+					{:else if line.kind === 'marker'}
+						<div class="marker" data-id={line.id}><span>{line.text}</span></div>
+					{:else}
+						<div
+							class="line {tone(line)}"
+							class:error={line.kind === 'error'}
+							class:hit={!onlyMatches && hitSet.has(line.id)}
+							class:current={hits[current] === line.id}
+							data-id={line.id}
+						>
+							{@render textLine(line)}{#if row.count > 1}<span class="times" title={t('The same line {count} times in a row', { count: row.count })}
+									>× {row.count}</span
+								>{/if}{#if line.fields && line.text.trimStart().startsWith('{')}<button
+									class="fold"
+									onclick={() => toggle(line.id)}
+									aria-expanded={open.has(line.id)}
+									title={t('Show the fields of this line')}>{open.has(line.id) ? t('Hide fields') : '{…}'}</button
+								>{/if}
+						</div>
+						{#if line.fields && open.has(line.id) && !row.more.length}
+							<pre class="pretty">{pretty(line)}</pre>
 						{/if}
-						<button class="fold more-toggle" onclick={() => toggle(line.id)} aria-expanded={open.has(line.id)}>
-							{open.has(line.id) ? t('Fold') : plural(row.more.length, '… {n} more line', '… {n} more lines')}
-						</button>
+						{#if row.more.length}
+							{#if open.has(line.id)}
+								{#each row.more as m (m.id)}
+									<div class="line {tone(m)} more" class:hit={!onlyMatches && filter && matcher(m)}>{@render textLine(m)}</div>
+								{/each}
+							{/if}
+							<button class="fold more-toggle" onclick={() => toggle(line.id)} aria-expanded={open.has(line.id)}>
+								{open.has(line.id) ? t('Fold') : plural(row.more.length, '… {n} more line', '… {n} more lines')}
+							</button>
+						{/if}
 					{/if}
-				{/if}
+				</div>
 			{/each}
+			{#if below}<div class="spacer" aria-hidden="true" style:height="{below}px"></div>{/if}
 		{/if}
 		{#if neverStarted}
 			<!-- The card says why. -->
@@ -801,44 +1002,82 @@
 		font-size: 12px;
 		font-variant-ligatures: none;
 	}
-	/* Where the lines come from, and how they are shown. */
-	.stream-state {
-		display: flex;
-		flex-wrap: wrap;
+	/* Where the lines come from, in a word: green while they stream, amber when they ended. */
+	.live {
+		display: inline-flex;
+		flex: none;
 		align-items: center;
-		gap: 6px 14px;
-		padding: 6px 16px;
-		border-top: 1px solid var(--border-subtle);
-		border-bottom: 1px solid var(--border-subtle);
-		background: var(--surface-2);
-		font-size: 12px;
-	}
-	.state {
-		display: flex;
-		flex: 1 1 260px;
-		align-items: center;
-		gap: 8px;
+		gap: 6px;
+		padding: 2px 9px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
 		color: var(--text-muted);
-	}
-	.stream-state.warn {
-		background: color-mix(in srgb, var(--warn) 12%, var(--surface-1));
-	}
-	.warn .state {
-		color: var(--warn);
+		font-size: 11.5px;
 		font-weight: 600;
+		white-space: nowrap;
 	}
-	.ok .state {
+	.live::before {
+		content: '';
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
+	}
+	.live.ok {
+		border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+		background: color-mix(in srgb, var(--ok) 10%, var(--surface-1));
 		color: var(--ok);
 	}
-	.buttons {
+	.live.ok::before {
+		animation: pulse 2s ease-in-out infinite;
+	}
+	.live.warn {
+		border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+		background: color-mix(in srgb, var(--warn) 12%, var(--surface-1));
+		color: var(--warn);
+	}
+	@keyframes pulse {
+		50% {
+			opacity: 0.35;
+		}
+	}
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.tools {
 		display: flex;
+		gap: 4px;
+	}
+	.toolbar .tool {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		gap: 6px;
+		padding: 4px 6px;
+		color: var(--text-muted);
+	}
+	.toolbar .tool:hover {
+		color: var(--text);
 	}
 	.logs {
 		position: relative;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
+		/* Pod colors, made from the theme's, so that they read in light, dark and skins. */
+		--pod-0: var(--accent);
+		--pod-1: var(--ok);
+		--pod-2: color-mix(in oklch, var(--accent), var(--bad));
+		--pod-3: var(--warn);
+		--pod-4: color-mix(in oklch, var(--accent), var(--ok));
+		--pod-5: color-mix(in oklch, var(--warn), var(--bad));
+		--pod-6: color-mix(in oklch, var(--ok), var(--warn));
+		--pod-7: var(--bad);
 	}
 	.toolbar {
 		display: flex;
@@ -899,7 +1138,6 @@
 		white-space: nowrap;
 	}
 	.toolbar button,
-	.buttons button,
 	.end button {
 		padding: 4px 10px;
 		border: 1px solid var(--border);
@@ -912,10 +1150,20 @@
 		min-height: 0;
 		overflow: auto;
 		padding: 8px 0 24px;
+		border-top: 1px solid var(--border-subtle);
+		/* Kubri keeps the view on its row itself, as rows come and go above it. */
+		overflow-anchor: none;
 		background: var(--bg);
 		font-family: var(--mono);
 		font-size: 12.5px;
 		line-height: 1.55;
+	}
+	/* A row of the log with what it unfolds, measured as one: margins stay inside it. */
+	.item {
+		display: flow-root;
+	}
+	tr.spacer td {
+		padding: 0;
 	}
 	.line {
 		padding: 0 16px;
@@ -999,7 +1247,7 @@
 		gap: 10px;
 		margin: 6px 16px;
 		color: var(--accent);
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--sans);
 		font-size: 12px;
 	}
 	.marker::before,
@@ -1030,7 +1278,7 @@
 		padding: 4px 10px;
 		background: var(--surface-2);
 		color: var(--text-muted);
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--sans);
 		font-size: 11.5px;
 		font-weight: 600;
 		text-align: left;
@@ -1161,7 +1409,7 @@
 	.note {
 		padding: 6px 16px;
 		color: var(--text-muted);
-		font-family: Inter, system-ui, sans-serif;
+		font-family: var(--sans);
 	}
 	.end {
 		display: flex;
@@ -1189,8 +1437,7 @@
 		box-shadow: var(--shadow);
 		font-size: 12px;
 	}
-	/* On a phone the controls take less of the height the lines need: Export as an icon, and the
-	   stream's state clipped on the row of its buttons. */
+	/* On a phone the controls take less of the height the lines need: Export as an icon too. */
 	@media (max-width: 720px) {
 		.toolbar {
 			gap: 6px;
@@ -1199,26 +1446,20 @@
 		.export span {
 			display: none;
 		}
-		.stream-state {
-			flex-wrap: nowrap;
-			padding: 4px 12px;
-		}
-		.state {
-			flex: 1 1 0;
-			min-width: 0;
-			overflow: hidden;
-			white-space: nowrap;
-		}
 	}
 	/* Buttons a finger can hit, and lines a step bigger; the bar stays low for the lines' sake. */
 	@media (hover: none) and (pointer: coarse) {
 		.toolbar button,
-		.buttons button,
 		.end button {
 			min-height: 36px;
 			font-size: 13.5px;
 		}
-		.stream-state {
+		.toolbar .tool,
+		.export {
+			min-width: 36px;
+		}
+		.live {
+			min-height: 30px;
 			font-size: 13px;
 		}
 		.line {

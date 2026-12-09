@@ -2,6 +2,7 @@
 	import { t } from '../i18n';
 	import type { ColumnSettings } from '../api';
 	import { NO_COLUMNS, moved, toggled, type Arrangeable } from '../columns';
+	import { app } from '../state.svelte';
 	import Icon from './Icon.svelte';
 	import Phrase from './Phrase.svelte';
 
@@ -28,6 +29,39 @@
 	let name = $state('');
 	let path = $state('');
 	let box = $state<HTMLDivElement>();
+	/** Where it shows as a popover, over everything else: below the element it is in, at its right edge. */
+	let place = $state<{ top: number; right: number; maxHeight: number } | null>(null);
+
+	const canPopover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+
+	function position() {
+		const anchor = box?.parentElement?.getBoundingClientRect();
+		if (!anchor) return;
+		const top = anchor.bottom + 6;
+		place = {
+			top,
+			right: Math.max(8, window.innerWidth - anchor.right),
+			maxHeight: Math.max(160, Math.min(window.innerHeight * 0.7, window.innerHeight - top - 8))
+		};
+	}
+
+	/** What had the focus when it opened, such as its button, for Esc to go back to. */
+	const opener = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
+
+	$effect(() => {
+		if (!box || !canPopover) return;
+		box.showPopover();
+		position();
+		const scrolled = (e: Event) => {
+			if (!box?.contains(e.target as Node)) position();
+		};
+		document.addEventListener('scroll', scrolled, true);
+		window.addEventListener('resize', position);
+		return () => {
+			document.removeEventListener('scroll', scrolled, true);
+			window.removeEventListener('resize', position);
+		};
+	});
 
 	const labels = $derived(columns.map((c) => c.label));
 	/** Shown without the wide view; a column only the wide view shows says so. */
@@ -56,12 +90,21 @@
 		});
 	}
 
+	// Another overlay, such as the context switcher, takes over: the chooser would stay on top of it.
+	$effect(() => {
+		if (app.overlayOpen) onclose();
+	});
+
+	/**
+	 * Esc closes it wherever the focus is, as on its button right after a click, before the list
+	 * takes Esc to close the inspector.
+	 */
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			e.stopPropagation();
-			onclose();
-		}
+		if (e.key !== 'Escape' || app.overlayOpen) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (opener?.isConnected && box?.contains(document.activeElement)) opener.focus();
+		onclose();
 	}
 
 	function onpointerdown(e: PointerEvent) {
@@ -70,10 +113,19 @@
 	}
 </script>
 
-<svelte:window {onpointerdown} />
+<svelte:window {onpointerdown} onkeydowncapture={onkeydown} />
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="popover" role="dialog" aria-label={t('Columns for {kind}', { kind })} tabindex="-1" bind:this={box} {onkeydown}>
+<div
+	class="popover"
+	role="dialog"
+	aria-label={t('Columns for {kind}', { kind })}
+	tabindex="-1"
+	popover={canPopover ? 'manual' : undefined}
+	style:top={place ? `${place.top}px` : null}
+	style:right={place ? `${place.right}px` : null}
+	style:max-height={place ? `${place.maxHeight}px` : null}
+	bind:this={box}
+>
 	<div class="head">
 		<strong>{t('Columns for {kind}', { kind })}</strong>
 		<button class="link" onclick={() => onchange(defaults)} disabled={JSON.stringify(settings) === JSON.stringify(defaults)}>
@@ -132,6 +184,7 @@
 		flex-direction: column;
 		gap: 8px;
 		width: 320px;
+		max-width: calc(100vw - 16px);
 		max-height: 70vh;
 		padding: 12px;
 		border: 1px solid var(--border);
@@ -139,7 +192,15 @@
 		background: var(--surface-1);
 		box-shadow: var(--shadow);
 		overflow: auto;
+		color: var(--text);
 		font-size: 12.5px;
+	}
+	/* Over everything else, placed below its button from the script. */
+	.popover:popover-open {
+		position: fixed;
+		bottom: auto;
+		left: auto;
+		margin: 0;
 	}
 	.head {
 		display: flex;

@@ -257,7 +257,6 @@
 		gap: 10px;
 		padding: 14px 16px 12px;
 		border: 1px solid var(--border);
-		border-top: 3px solid var(--context-color, var(--border));
 		border-radius: 10px;
 		background: var(--surface-1);
 		color: var(--text);
@@ -265,15 +264,14 @@
 	}
 	.cluster:hover {
 		border-color: var(--text-muted);
-		border-top-color: var(--context-color, var(--text-muted));
 	}
-	/* The state line says how a cluster is; the border only marks the connected one. */
+	/* The state line says how a cluster is and the swatch by its name which context it is; the
+	   border only marks the connected one. */
 	.cluster.checking {
 		opacity: 0.75;
 	}
 	.cluster.current {
 		border-color: var(--accent);
-		border-top-color: var(--context-color, var(--accent));
 		box-shadow: 0 0 0 1px var(--accent);
 	}
 	.head {

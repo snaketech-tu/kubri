@@ -10,8 +10,11 @@
 	import { CHECK_AT_MOST, reach, STALE_MS } from '../reach.svelte';
 	import { touchScreen } from '../touch';
 
+	const id = $props.id();
 	let query = $state('');
 	let input = $state<HTMLInputElement>();
+	let list = $state<HTMLUListElement>();
+	let active = $state(0);
 
 	const filtered = $derived(
 		switcherOrder(
@@ -25,6 +28,8 @@
 			query
 		)
 	);
+	/** The context ↑ and ↓ move to, and Enter picks, within the list as it is now. */
+	const cursor = $derived(Math.min(active, filtered.length - 1));
 
 	function toggle() {
 		app.contextMenuOpen = !app.contextMenuOpen;
@@ -35,6 +40,7 @@
 		if (!app.contextMenuOpen) return;
 		untrack(() => {
 			query = '';
+			active = 0;
 			if (!touchScreen()) queueMicrotask(() => input?.focus());
 			// Picks up contexts added to the kubeconfig since Kubri started.
 			void app.reloadContexts(true);
@@ -49,8 +55,41 @@
 		if (name !== app.cluster?.context) void app.switchContext(name);
 	}
 
+	// Typing starts again at the first match.
+	$effect(() => {
+		void query;
+		active = 0;
+	});
+
+	const optionId = (i: number) => `${id}-option-${i}`;
+
+	function move(by: number) {
+		if (!filtered.length) return;
+		active = Math.max(0, Math.min(filtered.length - 1, cursor + by));
+		list?.querySelector(`#${CSS.escape(optionId(active))}`)?.scrollIntoView({ block: 'nearest' });
+	}
+
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && filtered[0]) choose(filtered[0].name);
+		switch (e.key) {
+			case 'ArrowDown':
+				move(1);
+				break;
+			case 'ArrowUp':
+				move(-1);
+				break;
+			case 'PageDown':
+				move(8);
+				break;
+			case 'PageUp':
+				move(-8);
+				break;
+			case 'Enter':
+				if (filtered[cursor]) choose(filtered[cursor].name);
+				break;
+			default:
+				return;
+		}
+		e.preventDefault();
 	}
 
 	function onwindowkeydown(e: KeyboardEvent) {
@@ -94,20 +133,39 @@
 
 	{#if app.contextMenuOpen}
 		<div class="backdrop" onclick={() => (app.contextMenuOpen = false)} role="presentation"></div>
-		<div class="menu" role="listbox">
+		<div class="menu">
 			<div class="search">
-				<input bind:this={input} bind:value={query} {onkeydown} aria-label={t('Search contexts')} placeholder={t('Search contexts…')} />
+				<input
+					bind:this={input}
+					bind:value={query}
+					{onkeydown}
+					role="combobox"
+					aria-expanded="true"
+					aria-controls="{id}-list"
+					aria-autocomplete="list"
+					aria-activedescendant={filtered.length ? optionId(cursor) : undefined}
+					aria-label={t('Search contexts')}
+					placeholder={t('Search contexts…')}
+					spellcheck="false"
+					autocomplete="off"
+				/>
 				<button class="reload" onclick={() => app.reloadContexts()} title={t('Reload kubeconfig')} aria-label={t('Reload kubeconfig')}>↻</button>
 			</div>
-			<ul>
-				{#each filtered as ctx (ctx.name)}
+			<ul id="{id}-list" role="listbox" aria-label={t('Contexts')} bind:this={list}>
+				{#each filtered as ctx, i (ctx.name)}
 					{@const settings = app.prefs.contextSettingsOf(ctx.name)}
 					{@const known = reach.of[ctx.name]}
-					<li>
+					<li role="presentation">
+						<!-- The search field keeps the focus and points at the option ↑ and ↓ move to. -->
+						<!-- Not mouseenter: a list that opens under a resting pointer keeps its first entry. -->
 						<button
+							id={optionId(i)}
 							class:active={ctx.name === app.cluster?.context}
+							class:cursor={i === cursor}
 							onclick={() => choose(ctx.name)}
+							onmousemove={() => (active = i)}
 							role="option"
+							tabindex="-1"
 							aria-selected={ctx.name === app.cluster?.context}
 						>
 							<span class="name">
@@ -130,7 +188,7 @@
 						</button>
 					</li>
 				{:else}
-					<li class="empty">{t('No matching contexts')}</li>
+					<li class="empty" role="presentation">{t('No matching contexts')}</li>
 				{/each}
 			</ul>
 			<!-- Snapshots and kubeconfig files are files on the computer, out of reach of a remote device. -->
@@ -320,11 +378,14 @@
 		background: none;
 		border: none;
 	}
-	li button:hover {
+	li button.cursor {
 		background: var(--surface-2);
 	}
 	li button.active {
 		background: color-mix(in srgb, var(--accent) 15%, transparent);
+	}
+	li button.active.cursor {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 	}
 	.badge {
 		margin-left: 6px;

@@ -6,12 +6,14 @@
 	import { isTauri } from '@tauri-apps/api/core';
 	import { stepZoom } from '../appearance';
 	import { app } from '../state.svelte';
+	import { lightDismiss } from '../dismiss';
 	import { session } from '../session.svelte';
 	import { t } from '../i18n';
 
 	let input = $state('');
 	let active = $state(0);
 	let field = $state<HTMLInputElement>();
+	let box = $state<HTMLDialogElement>();
 	/** Objects whose name has what is typed, found as it is typed. */
 	let hits = $state.raw<SearchHit[]>([]);
 	let asked = 0;
@@ -151,16 +153,17 @@
 		return { rest: s.label, whole: true };
 	});
 
-	$effect(() => {
-		field?.focus();
-	});
-
 	// Closing gives the focus back to where it was, if that is still on screen.
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
+		box?.showModal();
 		return () => {
 			if (previous?.isConnected) previous.focus();
 		};
+	});
+
+	$effect(() => {
+		field?.focus();
 	});
 
 	// `:ctx` offers contexts added to the kubeconfig since Kubri started.
@@ -211,8 +214,16 @@
 	}
 </script>
 
-<div class="backdrop" onclick={close} role="presentation"></div>
-<div class="palette" role="dialog" aria-modal="true" aria-label={t('Command palette')}>
+<dialog
+	{@attach lightDismiss}
+	class="palette"
+	aria-label={t('Command palette')}
+	bind:this={box}
+	oncancel={(e) => {
+		e.preventDefault();
+		close();
+	}}
+>
 	<div class="prompt">
 		<span>:</span>
 		<div class="field">
@@ -259,30 +270,31 @@
 	<footer>
 		<kbd>↑↓</kbd> {t('select')} <kbd>Tab</kbd> <kbd>→</kbd> {t('complete')} <kbd>Enter</kbd> {t('run')} <kbd>Esc</kbd> {t('close')}
 	</footer>
-</div>
+</dialog>
 
 <style>
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 40;
+	.palette::backdrop {
 		background: rgb(0 0 0 / 25%);
 	}
 	.palette {
 		position: fixed;
-		top: 12vh;
-		left: 50%;
-		z-index: 41;
+		inset: 12vh 0 auto;
 		width: min(640px, calc(100vw - 32px));
-		transform: translateX(-50%);
-		display: flex;
-		flex-direction: column;
+		max-width: none;
 		max-height: 70vh;
+		margin: 0 auto;
+		padding: 0;
+		flex-direction: column;
 		border: 1px solid var(--border);
 		border-radius: 12px;
 		background: var(--surface-1);
 		box-shadow: var(--shadow);
+		color: var(--text);
 		overflow: hidden;
+	}
+	/* Only while open: a dialog shown as flex would show before it opens. */
+	.palette[open] {
+		display: flex;
 	}
 	.prompt {
 		display: flex;
@@ -335,7 +347,7 @@
 	}
 	/* The hint reads as a sentence, not as typed text. */
 	.prompt input::placeholder {
-		font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		font-family: var(--sans);
 		font-size: 14.5px;
 	}
 	ul {
