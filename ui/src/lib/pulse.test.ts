@@ -84,14 +84,16 @@ describe('attention items', () => {
 		expect(item.title).toBe('emails needs the Secret api-token, which does not exist');
 	});
 
-	it('puts outages before warnings that may resolve on their own', () => {
+	it('puts what is wrong now before warnings about objects that are fine again', () => {
 		const items = attentionItems([
-			entry({ object: { resource: pods, namespace: 'shop', name: 'inventory' }, event: event('inventory', 'FailedScheduling', 1), reasons: ['FailedScheduling'] }),
-			entry({ event: event('emails', 'BackOff', 5), reasons: ['BackOff'] })
+			entry({ event: event('emails', 'BackOff', 5), reasons: ['BackOff'] }),
+			entry({ object: { resource: pods, namespace: 'shop', name: 'inventory' }, health: 'warning', state: 'Pending' }),
+			entry({ object: { resource: pods, namespace: 'shop', name: 'checkout' }, health: 'failed', objects: [pod('checkout', 'CrashLoopBackOff')], unhealthy: 1 })
 		]);
 		expect(items.map((i) => [i.name, i.severity])).toEqual([
-			['emails', 'critical'],
-			['inventory', 'warning']
+			['checkout', 'critical'],
+			['inventory', 'warning'],
+			['emails', 'warning']
 		]);
 	});
 

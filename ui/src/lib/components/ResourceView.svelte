@@ -303,10 +303,11 @@
 	});
 
 	// Only the rows that need a look, as the overview asks when it opens a list of a kind in trouble.
+	// The overview may count what the list cannot tell, as for CronJobs: then the list shows all.
 	$effect(() => {
-		if (!app.attentionRequest) return;
+		if (!app.attentionRequest || !(table.hasLoaded || table.error)) return;
 		app.attentionRequest = false;
-		showTab('attention');
+		if (faulty.length) showTab('attention');
 	});
 
 	// The object to put the cursor on, as after jumping to an owner.

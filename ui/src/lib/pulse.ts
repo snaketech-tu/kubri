@@ -124,12 +124,6 @@ export interface AttentionItem {
 	log: { pod: ObjectRef; container: string } | null;
 }
 
-/**
- * Reasons that mean something is down or cannot start. Others, such as FailedScheduling or
- * Unhealthy, may resolve on their own and stay warnings.
- */
-const CRITICAL = /BackOff|CrashLoop|OOM|Evicted|ImagePull|ErrImage|Error|^Failed(Create|Mount|AttachVolume)?$/;
-
 /** States of objects, as the core words them, in plain words. `Init:` is left off before. */
 const STATES: [RegExp, (name: string) => string][] = [
 	[/^OOMKilled/, (n) => t('{name} ran out of memory', { name: n })],
@@ -179,10 +173,14 @@ function stateLine(entry: Attention): string {
 	return [...new Set([entry.state, ...entry.objects.map((o) => o.detail)].filter(Boolean))].join(' · ');
 }
 
+/** Critical only while it fails: what only warnings tell of is fine now, such as a pod that crashed once. */
 function severityOf(entry: Attention): AttentionItem['severity'] {
-	if (entry.health) return entry.health === 'failed' ? 'critical' : 'warning';
-	return entry.reasons.some((r) => CRITICAL.test(r)) ? 'critical' : 'warning';
+	return entry.health === 'failed' ? 'critical' : 'warning';
 }
+
+/** What fails first, then what is not quite right, then what only warnings tell of, as the core orders them. */
+const RANK = { failed: 0, warning: 1, ok: 2 } as const;
+const rank = (entry: Attention) => (entry.health ? RANK[entry.health] : 3);
 
 function logOf(entry: Attention): AttentionItem['log'] {
 	const crashing = entry.objects.find((o) => o.container);
@@ -194,7 +192,7 @@ function logOf(entry: Attention): AttentionItem['log'] {
 
 /** What needs a look, as the overview lists it: what fails first, then what the warnings say. */
 export function attentionItems(entries: Attention[]): AttentionItem[] {
-	const items = entries.map((entry): AttentionItem => {
+	return [...entries].sort((a, b) => rank(a) - rank(b)).map((entry): AttentionItem => {
 		const pods = entry.objects.filter((o) => o.kind === 'Pod').map((o) => o.object);
 		const line = stateLine(entry);
 		const event = entry.event;
@@ -216,8 +214,6 @@ export function attentionItems(entries: Attention[]): AttentionItem[] {
 			log: logOf(entry)
 		};
 	});
-	const rank = (item: AttentionItem) => (item.severity === 'critical' ? 0 : 1);
-	return items.sort((a, b) => rank(a) - rank(b));
 }
 
 /** Whether a kind has objects that need a look, so its list opens on those. */

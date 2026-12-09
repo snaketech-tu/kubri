@@ -2751,6 +2751,7 @@ const de: Record<string, string> = {
 	'{name}: {reserved} reserved': '{name}: {reserved} reserviert',
 	'{name}: {reserved} reserved, {used} in use': '{name}: {reserved} reserviert, {used} genutzt',
 	'Counts only namespace {name}: you may not list pods in other namespaces': 'Zählt nur Namespace {name}: Pods anderer Namespaces darfst du nicht auflisten',
+	"Counts only the namespaces in this context's settings: you may not list pods in all namespaces": 'Zählt nur die Namespaces aus den Einstellungen dieses Kontexts: Pods in allen Namespaces darfst du nicht auflisten',
 	// Port-forward favorites in bulk
 	'{name} declares no TCP port. Start a port-forward to it and keep it as a favorite instead.': '{name} gibt keinen TCP-Port an. Starte stattdessen einen Port-Forward dorthin und behalte ihn als Favoriten.',
 	'None of them declares a TCP port.': 'Keines davon gibt einen TCP-Port an.',

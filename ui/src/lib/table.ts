@@ -152,7 +152,19 @@ export function isFaulty(columns: Column[], row: Row): boolean {
 		(c) => /^(status|phase)$/i.test(c.name) && /^(Completed|Complete|Succeeded)$/.test(String(c.value))
 	);
 	// A finished pod is not ready, and that is fine.
-	return cells.some((c) => (c.tone === 'bad' && !(done && /^ready$/i.test(c.name))) || (c.tone === 'warn' && !done));
+	return cells.some((c) => (c.tone === 'bad' && !(done && /^ready$/i.test(c.name))) || (c.tone === 'warn' && !done)) || short(columns, row);
+}
+
+/** DaemonSets and ReplicaSets count their pods in columns of their own: fewer ready than desired needs a look. */
+function short(columns: Column[], row: Row): boolean {
+	const count = (name: string) => {
+		const value = row.cells[columns.findIndex((c) => c.name === name)];
+		if (typeof value === 'number') return value;
+		return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : null;
+	};
+	const desired = count('Desired');
+	const ready = count('Ready');
+	return desired !== null && ready !== null && ready < desired;
 }
 
 /** Whether rows of the kind can need attention: it has a state, readiness or health, or is Events. */

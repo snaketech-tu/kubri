@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::future::Future;
 
-use futures::StreamExt;
 use k8s_openapi::NamespaceResourceScope;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -15,12 +14,13 @@ use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use kube::{Api, Client};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::sync::Semaphore;
 
 use crate::attention::Attention;
 use crate::health::{self, Health, Status};
 use crate::rollouts::Rollout;
 use crate::typed::resource_ref;
-use crate::{EventInfo, Kubri, MetricsKind, ObjectRef, ResourceRef, Result, Usage, parse_quantity};
+use crate::{Error, EventInfo, Kubri, MetricsKind, ObjectRef, ResourceRef, Result, Usage, parse_quantity};
 
 /// Warning events older than this are left out of the overview.
 const RECENT: SignedDuration = SignedDuration::from_hours(1);
@@ -166,12 +166,12 @@ pub(crate) enum Scope<'a> {
     Some(&'a [String]),
 }
 
-/// Namespaces listed at once per kind, when the settings name several.
-const AT_ONCE: usize = 6;
+/// Lists of single namespaces running at once, over all kinds, when the settings name several.
+const AT_ONCE: usize = 12;
 
 /// Lists a namespaced kind everywhere `scope` covers. Of several namespaces, one that cannot be
 /// listed is left out, unless none can.
-async fn list_in<K>(client: &Client, scope: Scope<'_>) -> Result<Vec<K>, String>
+async fn list_in<K>(client: &Client, scope: Scope<'_>, limit: &Semaphore) -> Result<Vec<K>, String>
 where
     K: kube::Resource<Scope = NamespaceResourceScope, DynamicType = ()> + Clone + DeserializeOwned + Debug,
 {
@@ -183,15 +183,16 @@ where
     // Made first, so no closure is held across the await and the future stays `Send`.
     let lists: Vec<_> = names
         .iter()
-        .map(|ns| list(Api::<K>::namespaced(client.clone(), ns)))
+        .map(|ns| limited(limit, list(Api::<K>::namespaced(client.clone(), ns))))
         .collect();
-    merge(at_once(lists).await)
+    merge(futures::future::join_all(lists).await)
 }
 
 /// The Certificates everywhere `scope` covers; `None` when cert-manager is not installed.
 async fn certificates_in(
     client: &Client,
     scope: Scope<'_>,
+    limit: &Semaphore,
 ) -> Option<Result<Vec<serde_json::Value>, String>> {
     let names = match scope {
         Scope::All => return crate::certmanager::list(client, None).await,
@@ -200,15 +201,21 @@ async fn certificates_in(
     };
     let lists: Vec<_> = names
         .iter()
-        .map(|ns| crate::certmanager::list(client, Some(ns)))
+        .map(|ns| limited(limit, crate::certmanager::list(client, Some(ns))))
         .collect();
-    let found: Vec<_> = at_once(lists).await.into_iter().flatten().collect();
+    let found: Vec<_> = futures::future::join_all(lists)
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
     (!found.is_empty()).then(|| merge(found))
 }
 
-/// Runs `tasks` a few at once, keeping their order.
-async fn at_once<F: Future>(tasks: Vec<F>) -> Vec<F::Output> {
-    futures::stream::iter(tasks).buffered(AT_ONCE).collect().await
+/// Runs `task` once `limit` lets it, so the namespaces of every kind are not all listed at once.
+async fn limited<F: Future>(limit: &Semaphore, task: F) -> F::Output {
+    // The semaphore is never closed, so this waits for a permit and holds it while `task` runs.
+    let _permit = limit.acquire().await;
+    task.await
 }
 
 /// The lists together; an error only when every one failed.
@@ -255,13 +262,26 @@ struct Listed {
     volumes: Result<Vec<PersistentVolume>, String>,
 }
 
-/// Lists everything the overview needs, all at once: no list depends on another.
-async fn fetch(c: &Client, scope: Scope<'_>) -> (Listed, Result<Vec<Event>, String>, Certificates) {
+/// Lists everything the overview needs, all at once: no list depends on another. Certificates
+/// only where the cluster serves cert-manager's.
+async fn fetch(
+    c: &Client,
+    scope: Scope<'_>,
+    cert_manager: bool,
+) -> (Listed, Result<Vec<Event>, String>, Certificates) {
+    let limit = &Semaphore::new(AT_ONCE);
     // Room for new pods is a question about the whole cluster, so its requests count every pod.
     let all_pods = async {
         match scope {
             Scope::All => None,
             _ => Some(list(Api::<Pod>::all(c.clone())).await),
+        }
+    };
+    let certificates = async {
+        if cert_manager {
+            certificates_in(c, scope, limit).await
+        } else {
+            None
         }
     };
     let (
@@ -281,19 +301,19 @@ async fn fetch(c: &Client, scope: Scope<'_>) -> (Listed, Result<Vec<Event>, Stri
         certificates,
     ) = futures::join!(
         list(Api::<Node>::all(c.clone())),
-        list_in::<Pod>(c, scope),
+        list_in::<Pod>(c, scope, limit),
         all_pods,
-        list_in::<Deployment>(c, scope),
-        list_in::<StatefulSet>(c, scope),
-        list_in::<DaemonSet>(c, scope),
-        list_in::<ReplicaSet>(c, scope),
-        list_in::<Job>(c, scope),
-        list_in::<CronJob>(c, scope),
-        list_in::<HorizontalPodAutoscaler>(c, scope),
-        list_in::<PersistentVolumeClaim>(c, scope),
+        list_in::<Deployment>(c, scope, limit),
+        list_in::<StatefulSet>(c, scope, limit),
+        list_in::<DaemonSet>(c, scope, limit),
+        list_in::<ReplicaSet>(c, scope, limit),
+        list_in::<Job>(c, scope, limit),
+        list_in::<CronJob>(c, scope, limit),
+        list_in::<HorizontalPodAutoscaler>(c, scope, limit),
+        list_in::<PersistentVolumeClaim>(c, scope, limit),
         list(Api::<PersistentVolume>::all(c.clone())),
-        list_in::<Event>(c, scope),
-        certificates_in(c, scope),
+        list_in::<Event>(c, scope, limit),
+        certificates,
     );
     let listed = Listed {
         nodes,
@@ -324,8 +344,9 @@ pub(crate) async fn gather(
     resolve: impl Fn(&str, &str) -> Option<ResourceRef>,
     now: Timestamp,
 ) -> Pulse {
+    let cert_manager = resolve("cert-manager.io/v1", "Certificate").is_some();
     let ((listed, events, certificates), (usage, namespace_usage)) = futures::join!(
-        fetch(&client, scope),
+        fetch(&client, scope, cert_manager),
         futures::future::join(metrics, namespace_metrics)
     );
     let (certificate_pulse, certificates) = match certificates {
@@ -448,8 +469,9 @@ impl Listed {
         let Ok(pods) = &self.pods else {
             return Consumers::default();
         };
+        // metrics-server that has measured nothing yet, as just after it starts, is no measure.
         let usage = match namespace_usage {
-            Some(Ok(usage)) => Some(usage.as_slice()),
+            Some(Ok(usage)) if !usage.is_empty() => Some(usage.as_slice()),
             _ => None,
         };
         let rank = |resource: &str, scale: f64, pick: fn(&Usage) -> f64| match scope {
@@ -511,12 +533,14 @@ fn top_pods(
     scale: f64,
     pick: fn(&Usage) -> f64,
 ) -> Vec<Consumer> {
+    let by_name: Option<HashMap<&str, &Usage>> =
+        usage.map(|u| u.iter().map(|u| (u.name.as_str(), u)).collect());
     let consumers = pods
         .iter()
         .filter(|p| placed(p) && !finished(p))
         .map(|p| {
             let name = p.metadata.name.as_deref().unwrap_or_default();
-            let used = usage.map(|u| u.iter().find(|u| u.name == name).map_or(0.0, pick));
+            let used = by_name.as_ref().map(|u| u.get(name).map_or(0.0, |u| pick(u)));
             Consumer {
                 object: crate::attention::object_of(p),
                 requested: pod_request(p, resource) * scale,
@@ -919,8 +943,13 @@ impl Kubri {
         // Without a namespace chosen, the namespaces the context's settings name, as lists show.
         let allowed = match namespace {
             Some(_) => None,
-            None => self.allowed_namespaces(&session).await.ok().flatten(),
+            None => self.allowed_namespaces(&session).await?,
         };
+        if allowed.as_ref().is_some_and(Vec::is_empty) {
+            return Err(Error::Unsupported(
+                "no namespace matches the label selector in this context's settings".into(),
+            ));
+        }
         let scope = match (namespace, allowed.as_deref()) {
             (Some(ns), _) => Scope::One(ns),
             (None, Some(names)) => Scope::Some(names),

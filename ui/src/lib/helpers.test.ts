@@ -324,6 +324,21 @@ describe('table rows', () => {
 		expect(faulty(['a', '0/1', 'Completed'])).toBe(false);
 	});
 
+	it('finds DaemonSets with fewer pods ready than desired', () => {
+		const columns = ['Name', 'Desired', 'Current', 'Ready'].map((name) => ({
+			name,
+			type: name === 'Name' ? 'string' : 'integer',
+			format: '',
+			description: '',
+			priority: 0
+		}));
+		const faulty = (cells: Row['cells']) => isFaulty(columns, row('agent', 'x', cells));
+		expect(faulty(['agent', 3, 3, 0])).toBe(true);
+		expect(faulty(['agent', '3', '3', '2'])).toBe(true);
+		expect(faulty(['agent', 3, 3, 3])).toBe(false);
+		expect(faulty(['agent', 0, 0, 0])).toBe(false);
+	});
+
 	it('writes CSV', () => {
 		expect(toCsv(['Name', 'Labels'], [['web', 'a=1,b=2'], ['say "hi"', '']])).toBe(
 			'Name,Labels\nweb,"a=1,b=2"\n"say ""hi""",\n'

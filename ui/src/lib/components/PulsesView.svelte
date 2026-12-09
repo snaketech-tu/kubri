@@ -62,14 +62,13 @@
 		const ns = namespace;
 		const key = `${app.cluster?.context}/${ns}`;
 		let cancelled = false;
-		let loading = false;
+		/** The load under way: a refresh asked for meanwhile waits for it instead of starting another. */
+		let loading: Promise<void> | null = null;
 		pulse = null;
 		error = null;
 		cpuHistory = record(kept.get(key)?.cpu ?? [], null, Date.now());
 		memoryHistory = record(kept.get(key)?.memory ?? [], null, Date.now());
-		const load = async () => {
-			if (loading) return;
-			loading = true;
+		const fetchPulse = async () => {
 			try {
 				const next = await backend.call('pulse', { namespace: ns });
 				if (cancelled) return;
@@ -82,10 +81,9 @@
 				kept.set(key, { cpu: cpuHistory, memory: memoryHistory });
 			} catch (err) {
 				if (!cancelled) error = errorMessage(err);
-			} finally {
-				loading = false;
 			}
 		};
+		const load = () => (loading ??= fetchPulse().finally(() => (loading = null)));
 		const loadHistory = async () => {
 			if (!app.integrations.has('prometheus')) return;
 			try {
@@ -119,14 +117,17 @@
 
 	const PODS: ResourceRef = { group: '', version: 'v1', plural: 'pods' };
 
-	/** Opens a list; with `problems`, only the rows that need a look, since those are why it was opened. */
-	function openList(ref: ResourceRef, problems = false) {
+	/**
+	 * Opens a list, in `namespace` when given; with `problems`, only the rows that need a look,
+	 * since those are why it was opened.
+	 */
+	function openList(ref: ResourceRef, problems = false, namespace?: string) {
 		const resource = findResource(app.resources, ref);
 		if (!resource) {
 			app.toast(t('{plural} is not served by this cluster', { plural: ref.plural }), 'bad');
 			return;
 		}
-		app.open(resource);
+		app.open(resource, namespace);
 		if (problems && app.page === 'resources') app.attentionRequest = true;
 	}
 
@@ -140,10 +141,18 @@
 		else app.toast(t('{kind} {name} cannot be opened here', { kind: object.resource.plural, name: object.name }), 'bad');
 	}
 
-	/** One pod that cannot start opens itself; several open the pods that need a look. */
+	/**
+	 * One pod that cannot start opens itself; several open the pods that need a look, where they
+	 * are: they are counted in all namespaces, whichever is selected.
+	 */
 	function openWaiting(waiting: WaitingPod[]) {
-		if (waiting.length === 1) openObject(waiting[0].object);
-		else openList(PODS, true);
+		if (waiting.length === 1) {
+			openObject(waiting[0].object);
+			return;
+		}
+		const places = new Set(waiting.map((w) => w.object.namespace ?? ''));
+		const [only] = places;
+		openList(PODS, true, places.size === 1 && only ? only : 'all');
 	}
 
 	/** A pod opens itself; a namespace opens its pods. */
@@ -350,6 +359,8 @@
 					<span class="live" title={t('Refreshes every {seconds} seconds', { seconds: REFRESH_MS / 1000 })}>
 						<span class="dot"></span>{t('Updated {age} ago', { age: age(new Date(updated).toISOString(), now) || '0s' })}
 					</span>
+				{/if}
+				{#if updated || error}
 					<button class="link" onclick={() => void refreshNow()} disabled={refreshing}>
 						{refreshing ? t('Refreshing…') : t('Refresh')}
 					</button>
@@ -640,6 +651,7 @@
 		<button
 			class="kpi"
 			class:cursor={marked(index)}
+			class:noted={r?.short && waiting.length}
 			data-tile={index}
 			onclick={() => activate(index)}
 			title={r?.reserved != null
@@ -677,9 +689,11 @@
 					<span class="kpi-note">{t('{used} used of {capacity}', { used: format(r.used ?? 0), capacity: format(r.capacity) })}</span>
 				{:else if r.partial}
 					<span class="kpi-note">{t('{reserved} of {capacity} reserved', { reserved: format(r.reserved), capacity: format(r.capacity) })}</span>
-					{#if namespace}
-						<span class="kpi-note">{t('Counts only namespace {name}: you may not list pods in other namespaces', { name: namespace })}</span>
-					{/if}
+					<span class="kpi-note">
+						{namespace
+							? t('Counts only namespace {name}: you may not list pods in other namespaces', { name: namespace })
+							: t("Counts only the namespaces in this context's settings: you may not list pods in all namespaces")}
+					</span>
 				{:else}
 					<span class="legend-list {tone}">
 						{#if r.namespace && namespace}
@@ -800,8 +814,9 @@
 	}
 	.state {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 12px;
+		gap: 6px 12px;
 	}
 	.live {
 		display: inline-flex;
@@ -911,11 +926,15 @@
 		font-weight: 400;
 		color: var(--text-muted);
 	}
+	/* The callout below sits outside the tile, so the tile's focus ring does not cross it. */
+	.kpi.noted {
+		padding-bottom: 8px;
+	}
 	.kpi-note.short {
 		display: flex;
 		gap: 5px;
 		align-items: flex-start;
-		margin: -10px 20px 16px;
+		margin: 0 20px 16px;
 		padding: 0;
 		border: none;
 		background: none;
@@ -1277,6 +1296,10 @@
 		font-weight: 600;
 		color: var(--text-muted);
 	}
+	.rows + .sub {
+		padding-top: 14px;
+		border-top: 1px solid var(--border);
+	}
 	.kinds button {
 		display: grid;
 		/* The name keeps whole words; the counts wrap first. */
@@ -1415,8 +1438,20 @@
 		.kpi {
 			padding: 14px;
 		}
+		.kpi.noted {
+			padding-bottom: 6px;
+		}
 		.kpi-note.short {
-			margin: -8px 14px 14px;
+			margin: 0 14px 14px;
+		}
+		/* The amount goes under the name, so a long one leaves the name its room. */
+		.rows button {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 4px;
+		}
+		.amount {
+			flex-wrap: wrap;
+			white-space: normal;
 		}
 		.kpis > :nth-child(3) {
 			grid-column: span 2;
@@ -1460,6 +1495,10 @@
 			font-size: 17px;
 		}
 		.link {
+			min-height: 36px;
+		}
+		.kpi-note.short {
+			align-items: center;
 			min-height: 36px;
 		}
 	}

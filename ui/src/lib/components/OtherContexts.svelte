@@ -24,6 +24,13 @@
 		}
 	}
 
+	/** So "a minute ago" keeps up with the time. */
+	let now = $state(Date.now());
+	$effect(() => {
+		const clock = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(clock);
+	});
+
 	/** The dot: filled in the health color, a ring when the API server did not answer. */
 	function tone(known: ContextReach | undefined) {
 		if (!known) return 'unknown';
@@ -56,7 +63,7 @@
 								{app.prefs.contextName(ctx.name)}
 								{#if settings.production}<span class="badge">{t('production')}</span>{/if}
 							</span>
-							<span class="state">{known ? `${known.summary}, ${relative(new Date(known.at).toISOString(), Date.now())}` : t('Not checked yet')}</span>
+							<span class="state">{known ? `${known.summary}, ${relative(new Date(known.at).toISOString(), now)}` : t('Not checked yet')}</span>
 						</span>
 					</button>
 				</li>

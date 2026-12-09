@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Node, PersistentVolumeClaim, Pod};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 
@@ -183,8 +183,9 @@ impl Found {
         }
     }
 
-    /// Deployments, StatefulSets or DaemonSets that are not healthy. One that is only partly
-    /// ready while it rolls out or was just made is on its way, not in trouble.
+    /// Deployments, StatefulSets or DaemonSets that are not healthy. One that is not ready while
+    /// it rolls out or was just made is on its way, not in trouble, unless its rollout is stuck.
+    /// Pods that crash or cannot pull their image still show, from [`Self::pods`].
     fn workloads<K: kube::Resource<DynamicType = ()>>(
         &mut self,
         items: &[K],
@@ -194,7 +195,8 @@ impl Found {
     ) {
         for item in items {
             let status = check(item);
-            let on_its_way = status.health == Health::Warning && (rolls(item) || young(item.meta(), now));
+            let stuck = status.detail.ends_with("rollout stuck");
+            let on_its_way = !stuck && (rolls(item) || young(item.meta(), now));
             if status.health == Health::Ok || on_its_way {
                 continue;
             }
@@ -203,14 +205,14 @@ impl Found {
     }
 
     /// Failed Jobs. A CronJob keeps its older runs for their history; only its newest says how
-    /// it does now.
+    /// it does now. Jobs of other controllers each count.
     fn jobs(&mut self, jobs: &[Job], owners: &Owners) {
         let mut newest: HashMap<&str, &Job> = HashMap::new();
         let mut alone = Vec::new();
         for job in jobs {
-            match controller(&job.metadata) {
-                Some(owner) => {
-                    let kept = newest.entry(owner).or_insert(job);
+            match controller(&job.metadata).filter(|o| o.kind == "CronJob") {
+                Some(cron) => {
+                    let kept = newest.entry(cron.uid.as_str()).or_insert(job);
                     if created(&job.metadata) > created(&kept.metadata) {
                         *kept = job;
                     }
@@ -285,7 +287,8 @@ impl Found {
         entry.warnings = entry.warnings.saturating_add(warning.event.count.max(1));
     }
 
-    /// Failing first, then those with the most objects in trouble, then the latest warnings.
+    /// Failing first, then those with the most objects in trouble, then the latest warnings;
+    /// by kind, namespace and name after that, so the order stays the same between refreshes.
     fn finish(self) -> Vec<Attention> {
         let mut all: Vec<Attention> = self.0.into_values().collect();
         for entry in &mut all {
@@ -296,12 +299,17 @@ impl Found {
             });
             entry.objects.truncate(OBJECTS);
         }
-        let seen = |a: &Attention| a.event.as_ref().and_then(|e| e.event.last_seen.clone());
+        let seen = |a: &Attention| {
+            let last = a.event.as_ref()?.event.last_seen.as_deref()?;
+            last.parse::<Timestamp>().ok()
+        };
         all.sort_by(|a, b| {
             b.health
                 .cmp(&a.health)
                 .then_with(|| b.unhealthy.cmp(&a.unhealthy))
                 .then_with(|| seen(b).cmp(&seen(a)))
+                .then_with(|| a.kind.cmp(&b.kind))
+                .then_with(|| a.object.namespace.cmp(&b.object.namespace))
                 .then_with(|| a.object.name.cmp(&b.object.name))
         });
         all.truncate(ENTRIES);
@@ -335,12 +343,11 @@ fn crashing(pod: &Pod) -> Option<(&str, Option<&str>)> {
         })
 }
 
-fn controller(meta: &ObjectMeta) -> Option<&str> {
+fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
     meta.owner_references
         .iter()
         .flatten()
         .find(|o| o.controller == Some(true))
-        .map(|o| o.uid.as_str())
 }
 
 fn created(meta: &ObjectMeta) -> Option<Timestamp> {
@@ -584,5 +591,142 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].health, found[0].warnings), (Some(Health::Failed), 4));
         assert_eq!(found[0].reasons, ["BackOff"]);
+    }
+
+    fn names(found: &[Attention]) -> Vec<(&str, &str)> {
+        found
+            .iter()
+            .map(|a| (a.kind.as_str(), a.object.name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn gives_new_workloads_time_to_start() {
+        let made = "2026-10-28T07:59:00Z";
+        let deployments: Vec<Deployment> = vec![
+            from(json!({ "metadata": meta("new", "d1", None, made),
+                "spec": { "replicas": 1, "selector": {}, "template": {} },
+                "status": { "replicas": 1, "updatedReplicas": 1 } })),
+            from(json!({ "metadata": meta("stuck", "d2", None, made),
+                "spec": { "replicas": 1, "selector": {}, "template": {} },
+                "status": { "replicas": 1, "updatedReplicas": 1, "conditions": [{ "type": "Progressing",
+                    "status": "False", "reason": "ProgressDeadlineExceeded" }] } })),
+        ];
+        let set = |name: &str, created: &str| -> StatefulSet {
+            from(json!({ "metadata": meta(name, name, None, created),
+                "spec": { "replicas": 1, "selector": {}, "serviceName": name, "template": {} },
+                "status": { "replicas": 1, "updatedReplicas": 1, "currentRevision": "r1", "updateRevision": "r1" } }))
+        };
+        let stateful_sets = [set("db-new", made), set("db-old", "2026-10-28T07:00:00Z")];
+        let daemon_sets: Vec<DaemonSet> = vec![from(json!({ "metadata": meta("agent", "ds", None, made),
+            "spec": { "selector": {}, "template": {} },
+            "status": { "desiredNumberScheduled": 2, "currentNumberScheduled": 2, "numberMisscheduled": 0,
+                "numberReady": 0, "updatedNumberScheduled": 2 } }))];
+        let objects = Objects {
+            deployments: &deployments,
+            stateful_sets: &stateful_sets,
+            daemon_sets: &daemon_sets,
+            ..Default::default()
+        };
+        let found = gather(&objects, &Owners::default(), &[], now());
+        assert_eq!(
+            names(&found),
+            [("Deployment", "stuck"), ("StatefulSet", "db-old")]
+        );
+    }
+
+    #[test]
+    fn reports_every_failed_job_of_a_controller_other_than_a_cron_job() {
+        let job = |name: &str| -> Job {
+            from(
+                json!({ "metadata": meta(name, name, Some(("Workflow", "wf")), "2026-10-28T07:00:00Z"),
+                "status": { "conditions": [{ "type": "Failed", "status": "True", "reason": "BackoffLimitExceeded" }] } }),
+            )
+        };
+        let jobs = [job("step-a"), job("step-b")];
+        let objects = Objects {
+            jobs: &jobs,
+            ..Default::default()
+        };
+        let found = gather(&objects, &Owners::default(), &[], now());
+        assert_eq!(names(&found), [("Job", "step-a"), ("Job", "step-b")]);
+    }
+
+    #[test]
+    fn finds_nodes_and_claims_in_trouble() {
+        let node = |name: &str, unschedulable: bool, pressure: &str| -> Node {
+            from(
+                json!({ "metadata": { "name": name }, "spec": { "unschedulable": unschedulable },
+                "status": { "conditions": [{ "type": "Ready", "status": "True" },
+                    { "type": "MemoryPressure", "status": pressure }] } }),
+            )
+        };
+        let nodes = [
+            node("cordoned", true, "False"),
+            node("short", false, "True"),
+            node("cordoned-and-short", true, "True"),
+        ];
+        let claim = |name: &str, created: &str, phase: &str| -> PersistentVolumeClaim {
+            from(json!({ "metadata": meta(name, name, None, created), "status": { "phase": phase } }))
+        };
+        let claims = [
+            claim("lost", "2026-10-28T07:00:00Z", "Lost"),
+            claim("waiting-long", "2026-10-28T07:00:00Z", "Pending"),
+            claim("waiting-new", "2026-10-28T07:59:00Z", "Pending"),
+        ];
+        let objects = Objects {
+            nodes: &nodes,
+            claims: &claims,
+            ..Default::default()
+        };
+        let found = gather(&objects, &Owners::default(), &[], now());
+        assert_eq!(
+            names(&found),
+            [
+                ("PersistentVolumeClaim", "lost"),
+                ("Node", "cordoned-and-short"),
+                ("Node", "short"),
+                ("PersistentVolumeClaim", "waiting-long"),
+            ]
+        );
+        assert_eq!(found[2].state, "MemoryPressure");
+    }
+
+    #[test]
+    fn keeps_the_same_order_between_refreshes() {
+        let failing = |namespace: &str, i: usize| -> Pod {
+            let mut pod = pod(
+                &format!("p{i:02}"),
+                None,
+                json!({ "phase": "Failed", "reason": "Evicted" }),
+            );
+            pod.metadata.namespace = Some(namespace.into());
+            pod.metadata.uid = Some(format!("{namespace}-{i}"));
+            pod
+        };
+        let pods: Vec<Pod> = (0..15).flat_map(|i| [failing("b", i), failing("a", i)]).collect();
+        let objects = Objects {
+            pods: &pods,
+            ..Default::default()
+        };
+        let first = gather(&objects, &Owners::default(), &[], now());
+        assert_eq!(first.len(), ENTRIES);
+        let place = |a: &Attention| (a.object.namespace.clone().unwrap(), a.object.name.clone());
+        assert_eq!(place(&first[0]), ("a".into(), "p00".into()));
+        assert_eq!(place(&first[14]), ("a".into(), "p14".into()));
+        assert_eq!(place(&first[15]), ("b".into(), "p00".into()));
+        for _ in 0..5 {
+            assert_eq!(gather(&objects, &Owners::default(), &[], now()), first);
+        }
+    }
+
+    #[test]
+    fn orders_warnings_by_when_they_were_seen() {
+        let mut early = warning("early", "BackOff", 0, 1);
+        early.event.last_seen = Some("2026-10-28T07:59:59.9Z".into());
+        let mut late = warning("late", "BackOff", 0, 1);
+        late.event.last_seen = Some("2026-10-28T07:59:59.95Z".into());
+        let found = gather(&Objects::default(), &Owners::default(), &[early, late], now());
+        assert_eq!(names(&found), [("Pod", "late"), ("Pod", "early")]);
     }
 }
