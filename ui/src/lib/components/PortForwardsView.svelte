@@ -174,6 +174,15 @@
 				case 'F':
 					choose();
 					return true;
+				case 'Escape':
+					if (!app.details) return false;
+					app.details = null;
+					app.layout.maximized = false;
+					return true;
+				case 'f':
+					if (!app.details) return false;
+					app.layout.maximized = !app.layout.maximized;
+					return true;
 			}
 			return false;
 		})();

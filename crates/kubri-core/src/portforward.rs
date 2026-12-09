@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::{FutureExt, SinkExt, StreamExt};
-use k8s_openapi::api::core::v1::{Pod, Service};
+use k8s_openapi::api::core::v1::{Pod, Service, ServicePort};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use kube::runtime::{WatchStreamExt, watcher};
 use kube::{Api, Client, Resource};
@@ -109,7 +109,8 @@ pub struct PortForwardInfo {
     pub bytes_sent: u64,
     /// Bytes received from the pod, over all connections.
     pub bytes_received: u64,
-    /// Why the last connection failed, cleared by the next successful one.
+    /// Why the last connection failed, cleared by the next successful one and when the forward
+    /// picks a ready pod.
     pub error: Option<String>,
     /// How and when the last connection ended.
     pub last_end: Option<ConnectionEnd>,
@@ -225,9 +226,25 @@ struct Shared {
     repick: Option<Repick>,
     /// Told whenever the forward changes pods, to wake the connections waiting for one.
     changed: watch::Sender<()>,
+    /// How many picks of the pod have started.
+    picks: AtomicU64,
+    /// Lets one pick run at a time, and holds the number of the last that worked, counted by
+    /// `picks`.
+    picking: tokio::sync::Mutex<u64>,
 }
 
 impl Shared {
+    fn new(info: PortForwardInfo, repick: Option<Repick>) -> Self {
+        Shared {
+            info: Mutex::new(info),
+            traffic: Traffic::default(),
+            repick,
+            changed: watch::Sender::new(()),
+            picks: AtomicU64::new(0),
+            picking: tokio::sync::Mutex::new(0),
+        }
+    }
+
     fn snapshot(&self) -> PortForwardInfo {
         let mut info = self.info.locked().clone();
         info.bytes_sent = self.traffic.sent.load(Ordering::Relaxed);
@@ -243,16 +260,50 @@ impl Shared {
 
     /// Picks the pod to use now, and says whether there is one. Without one, a forward whose
     /// pod is `gone` waits for a pod; otherwise it stays on its pod, which is not ready.
+    ///
+    /// Picks run one after the other, so an older pick never overwrites a newer one. A pick
+    /// asked for while another runs is left out when one that started after it was asked for
+    /// worked: that one saw at least as much.
     async fn repick(&self, gone: bool) -> Result<bool> {
         let Some(repick) = &self.repick else {
             // A forward to a pod itself stays on it.
             self.info.locked().pod_ready = false;
             return Ok(false);
         };
+        let asked = self.picks.load(Ordering::SeqCst);
+        let mut last = self.picking.lock().await;
+        if *last > asked {
+            return Ok(self.settle(gone));
+        }
+        let number = self.picks.fetch_add(1, Ordering::SeqCst) + 1;
         let picked = repick().await?;
+        *last = number;
         let found = picked.is_some();
         self.move_to(picked, gone);
         Ok(found)
+    }
+
+    /// Picks the pod again after a change to the target's pods, and says whether there is one.
+    /// When that fails, the error is shown with the forward.
+    async fn pick_again(&self, gone: bool) -> bool {
+        self.repick(gone).await.unwrap_or_else(|err| {
+            tracing::warn!(%err, "port-forward could not pick another pod");
+            self.info.locked().error = Some(err.to_string());
+            false
+        })
+    }
+
+    /// Whether the forward has a ready pod after another pick. Without one, a forward whose pod
+    /// is `gone` waits for a pod.
+    fn settle(&self, gone: bool) -> bool {
+        let found = {
+            let info = self.info.locked();
+            !info.waiting && info.pod_ready
+        };
+        if !found && gone {
+            self.move_to(None, true);
+        }
+        found
     }
 
     fn move_to(&self, picked: Option<(String, u16)>, gone: bool) {
@@ -269,6 +320,8 @@ impl Shared {
                     info.pod_port = port;
                     info.pod_ready = true;
                     info.waiting = false;
+                    // An error of a connection before, or of waiting for a pod, is over.
+                    info.error = None;
                 }
                 None => {
                     info.pod_ready = false;
@@ -299,6 +352,26 @@ impl Shared {
     fn uses(&self, pod: &Pod) -> bool {
         let info = self.info.locked();
         !info.waiting && pod.metadata.name.as_deref() == Some(info.pod.as_str())
+    }
+
+    /// Takes in one event of the watch of the target's pods; `Some(gone)` when the forward
+    /// should pick its pod again. `listed` says whether the forward's pod was among the pods
+    /// listed, while the list is read again.
+    fn change(&self, event: watcher::Event<Pod>, listed: &mut bool) -> Option<bool> {
+        match event {
+            watcher::Event::Init => {
+                *listed = false;
+                None
+            }
+            watcher::Event::InitApply(pod) => {
+                *listed |= self.uses(&pod);
+                self.seen(&pod, false)
+            }
+            watcher::Event::Apply(pod) => self.seen(&pod, false),
+            watcher::Event::Delete(pod) => self.seen(&pod, true),
+            // The list no longer has the forward's pod: it went away while the watch was down.
+            watcher::Event::InitDone => (!*listed && self.current().is_some()).then_some(true),
+        }
     }
 }
 
@@ -342,16 +415,12 @@ pub(crate) async fn start(
         error: None,
         last_end: None,
     };
-    let shared = Arc::new(Shared {
-        info: Mutex::new(info),
-        traffic: Traffic::default(),
-        repick: destination.repick,
-        changed: watch::Sender::new(()),
-    });
+    let shared = Arc::new(Shared::new(info, destination.repick));
     let client = destination.api.clone().into_client();
-    let follow = destination
-        .follow
-        .map(|config| follow(Arc::clone(&shared), destination.api, config).boxed());
+    let follow = destination.follow.map(|config| {
+        let events = watcher(destination.api, config).default_backoff().boxed();
+        follow(Arc::clone(&shared), events).boxed()
+    });
     let task = tokio::spawn(serve(
         listeners,
         client,
@@ -368,36 +437,48 @@ pub(crate) async fn start(
 /// Keeps a forward on a usable pod: watches the target's pods, and picks another as soon as
 /// its pod goes away, starts shutting down or is no longer ready, or the first ready one
 /// while it has none. For a pod itself it only keeps track of whether it is ready.
-async fn follow(shared: Arc<Shared>, api: Api<Pod>, config: watcher::Config) {
-    let mut events = watcher(api, config).default_backoff().boxed();
+async fn follow<S>(shared: Arc<Shared>, mut events: S)
+where
+    S: futures::Stream<Item = watcher::Result<watcher::Event<Pod>>> + Unpin,
+{
     // Whether the forward's pod was among the pods listed, while the list is read again.
     let mut listed = false;
     while let Some(event) = events.next().await {
-        let repick = match event {
-            Ok(watcher::Event::Init) => {
-                listed = false;
-                None
-            }
-            Ok(watcher::Event::InitApply(pod)) => {
-                listed |= shared.uses(&pod);
-                shared.seen(&pod, false)
-            }
-            Ok(watcher::Event::Apply(pod)) => shared.seen(&pod, false),
-            Ok(watcher::Event::Delete(pod)) => shared.seen(&pod, true),
-            // The list no longer has the forward's pod: it went away while the watch was down.
-            Ok(watcher::Event::InitDone) => (!listed && shared.current().is_some()).then_some(true),
-            Err(err) => {
-                tracing::debug!(%err, "port-forward: watching pods failed");
-                None
-            }
+        let event = match event {
+            Ok(event) => event,
+            Err(err) if ends_watching(&err) => return,
+            Err(_) => continue,
         };
-        if let Some(gone) = repick
-            && let Err(err) = shared.repick(gone).await
-        {
-            tracing::warn!(%err, "port-forward could not pick another pod");
-            shared.info.locked().error = Some(err.to_string());
+        let initial = matches!(event, watcher::Event::InitApply(_));
+        if let Some(gone) = shared.change(event, &mut listed) {
+            // The pod just picked is there, whether the pods listed so far had it or not.
+            listed |= shared.pick_again(gone).await && initial;
         }
     }
+}
+
+/// Whether the watch of a forward's pods ends at `err`: when the cluster refuses it for good,
+/// asking again would be refused again. A connection that cannot reach the pod still picks
+/// another, and so does Reconnect.
+fn ends_watching(err: &watcher::Error) -> bool {
+    if refused(err) {
+        tracing::warn!(%err, "port-forward cannot watch the pods of its target");
+        return true;
+    }
+    tracing::debug!(%err, "port-forward: watching pods failed");
+    false
+}
+
+/// Whether the cluster refuses to watch the pods for good, as when it is not allowed.
+fn refused(err: &watcher::Error) -> bool {
+    let code = match err {
+        watcher::Error::InitialListFailed(kube::Error::Api(s))
+        | watcher::Error::WatchStartFailed(kube::Error::Api(s))
+        | watcher::Error::WatchFailed(kube::Error::Api(s)) => s.code,
+        watcher::Error::WatchError(s) => s.code,
+        _ => return false,
+    };
+    matches!(code, 403..=405)
 }
 
 /// Listens on `address`. Like kubectl, `localhost` means both loopback addresses, 127.0.0.1
@@ -505,7 +586,15 @@ async fn to_pod(
     namespace: &str,
     socket: &mut TcpStream,
 ) -> Result<EndedBy, Failure> {
-    let Some((pod, port)) = destination(shared).await else {
+    let found = match shared.current() {
+        Some(found) => Some(found),
+        // A client that leaves while the forward waits for a pod ends its connection.
+        None => tokio::select! {
+            found = destination(shared) => found,
+            () = left(socket) => return Ok(EndedBy::Client),
+        },
+    };
+    let Some((pod, port)) = found else {
         return Err(Failure::Open(format!(
             "no pod was ready within {} seconds",
             WAIT_FOR_POD.as_secs()
@@ -549,6 +638,16 @@ async fn destination(shared: &Shared) -> Option<(String, u16)> {
         }
     };
     tokio::time::timeout(WAIT_FOR_POD, wait).await.ok().flatten()
+}
+
+/// Ends when the local client closes its connection without having sent anything. Nothing is
+/// read: what a client sent stays for the pod, and once it sent something this never ends.
+async fn left(socket: &TcpStream) {
+    let mut first = [0u8; 1];
+    if matches!(socket.peek(&mut first).await, Ok(0) | Err(_)) {
+        return;
+    }
+    std::future::pending().await
 }
 
 enum Failure {
@@ -624,13 +723,13 @@ where
                 }
                 Ok(n) => {
                     client_sent = true;
-                    traffic.sent.fetch_add(n as u64, Ordering::Relaxed);
                     let mut frame = Vec::with_capacity(n + 1);
                     frame.push(0);
                     frame.extend_from_slice(&buffer[..n]);
                     if let Err(e) = to_pod.send(Message::binary(frame)).await {
                         break Err(Failure::Copy(e.to_string()));
                     }
+                    traffic.sent.fetch_add(n as u64, Ordering::Relaxed);
                 }
                 Err(e) => break Err(Failure::Copy(e.to_string())),
             },
@@ -708,16 +807,20 @@ fn failed<W: AsyncWrite + Unpin>(
     Err(Failure::Copy(message))
 }
 
-/// Maps a Service port to the port its pods listen on. Named target ports are looked up
-/// in the pod's container ports.
-pub(crate) fn service_target_port(service: &Service, port: u16, pod: &Pod) -> Result<u16> {
+/// The port of a Service with the number `port`.
+pub(crate) fn service_port(service: &Service, port: u16) -> Result<&ServicePort> {
     let ports = service.spec.as_ref().and_then(|s| s.ports.as_ref());
-    let service_port = ports
+    ports
         .into_iter()
         .flatten()
         .find(|p| p.port == i32::from(port))
-        .ok_or_else(|| Error::Unsupported(format!("the service has no port {port}")))?;
-    match &service_port.target_port {
+        .ok_or_else(|| Error::Unsupported(format!("the service has no port {port}")))
+}
+
+/// Maps a Service port to the port its pods listen on. Named target ports are looked up
+/// in the pod's container ports.
+pub(crate) fn service_target_port(service: &Service, port: u16, pod: &Pod) -> Result<u16> {
+    match &service_port(service, port)?.target_port {
         None => Ok(port),
         Some(IntOrString::Int(target)) => {
             u16::try_from(*target).map_err(|_| Error::Unsupported(format!("invalid target port {target}")))
@@ -796,7 +899,7 @@ fn repicker(session: &Arc<Session>, target: &ObjectRef, remote_port: u16) -> Rep
         let session = Arc::clone(&session);
         let target = target.clone();
         Box::pin(async move {
-            let picked = session.forward_destination(&target, remote_port).await?;
+            let picked = session.forward_destination(&target, remote_port).await?.pod;
             Ok(picked.map(|(pod, port)| (pod.metadata.name.unwrap_or_default(), port)))
         })
     })
@@ -822,14 +925,17 @@ impl Kubri {
         let target = &request.target;
         let session = self.object_session(target).await?;
         let api = session.pod_api(target.namespace.as_deref())?;
-        let picked = session.forward_destination(target, request.remote_port).await?;
-        let (repick, follow) = if session.is_core(&target.resource, "Pod")? {
-            let config = watcher::Config::default().fields(&format!("metadata.name={}", target.name));
-            (None, config)
-        } else {
-            let selector = session.pod_selector(target).await?;
-            let repick = repicker(&session, target, request.remote_port);
-            (Some(repick), watcher::Config::default().labels(&selector))
+        let found = session.forward_destination(target, request.remote_port).await?;
+        let picked = found.pod;
+        let (repick, follow) = match &found.selector {
+            None => {
+                let config = watcher::Config::default().fields(&format!("metadata.name={}", target.name));
+                (None, config)
+            }
+            Some(selector) => {
+                let repick = repicker(&session, target, request.remote_port);
+                (Some(repick), watcher::Config::default().labels(selector))
+            }
         };
         let destination = Destination {
             namespace: api.namespace().unwrap_or_default().to_owned(),
@@ -1164,16 +1270,15 @@ mod tests {
         ];
         assert_eq!(pick_pod(pods).unwrap().metadata.name.as_deref(), Some("new"));
         assert!(pick_pod(vec![pod("broken", "2026-10-27T09:00:00Z", false)]).is_none());
-        // Pods of the same age: always the same one.
-        let twins = || {
-            vec![
-                pod("b", "2026-10-27T10:00:00Z", true),
-                pod("a", "2026-10-27T10:00:00Z", true),
-            ]
-        };
+        // Pods of the same age: always the same one, in whatever order they are listed.
+        let twins = vec![
+            pod("b", "2026-10-27T10:00:00Z", true),
+            pod("a", "2026-10-27T10:00:00Z", true),
+        ];
+        let reversed = twins.iter().rev().cloned().collect();
         assert_eq!(
-            pick_pod(twins()).unwrap().metadata.name,
-            pick_pod(twins()).unwrap().metadata.name
+            pick_pod(twins).unwrap().metadata.name,
+            pick_pod(reversed).unwrap().metadata.name
         );
     }
 
@@ -1236,12 +1341,7 @@ mod tests {
             error: None,
             last_end: None,
         };
-        Shared {
-            info: Mutex::new(info),
-            traffic: Traffic::default(),
-            repick,
-            changed: watch::Sender::new(()),
-        }
+        Shared::new(info, repick)
     }
 
     #[test]
@@ -1267,10 +1367,13 @@ mod tests {
     #[test]
     fn records_a_move_to_another_pod() {
         let forward = shared("web-1", None);
+        forward.info.locked().error = Some("no pod was ready within 30 seconds".into());
         forward.move_to(Some(("web-2".into(), 8080)), false);
         let info = forward.snapshot();
         assert_eq!(info.pod, "web-2");
         assert_eq!(info.moved.unwrap().from, "web-1");
+        // The error from before it had a ready pod is over.
+        assert_eq!(info.error, None);
         // Gone with no other pod: it waits, and remembers the pod it had.
         forward.move_to(None, true);
         let info = forward.snapshot();
@@ -1281,6 +1384,103 @@ mod tests {
         let forward = shared("web-1", None);
         forward.move_to(None, false);
         assert_eq!(forward.current(), Some(("web-1".into(), 8080)));
+    }
+
+    /// A way to pick pods that answers with `answers` in turn, the last one again and again,
+    /// each after its delay, and counts how often it picked.
+    fn picker(answers: Vec<(Duration, Option<&'static str>)>) -> (Repick, Arc<AtomicU64>) {
+        let calls = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&calls);
+        let repick: Repick = Arc::new(move || {
+            let n = usize::try_from(counted.fetch_add(1, Ordering::SeqCst)).unwrap();
+            let (delay, pod) = answers[n.min(answers.len() - 1)];
+            Box::pin(async move {
+                tokio::time::sleep(delay).await;
+                Ok(pod.map(|p| (p.to_owned(), 8080)))
+            })
+        });
+        (repick, calls)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_older_pick_does_not_overwrite_a_newer_one() {
+        // The first pick is slow and finds no ready pod; the one asked for while it runs finds one.
+        let (repick, calls) = picker(vec![
+            (Duration::from_secs(5), None),
+            (Duration::ZERO, Some("web-2")),
+        ]);
+        let forward = Arc::new(shared("web-1", Some(repick)));
+        let first = tokio::spawn({
+            let forward = Arc::clone(&forward);
+            async move { forward.repick(false).await.unwrap() }
+        });
+        tokio::task::yield_now().await;
+        assert!(forward.repick(true).await.unwrap());
+        assert!(!first.await.unwrap());
+        let info = forward.snapshot();
+        assert_eq!(info.pod, "web-2");
+        assert!(info.pod_ready && !info.waiting);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn picks_asked_for_at_once_are_done_once_or_twice() {
+        let (repick, calls) = picker(vec![(Duration::from_secs(1), Some("web-2"))]);
+        let forward = Arc::new(shared("", Some(repick)));
+        let picks: Vec<_> = (0..5)
+            .map(|_| {
+                let forward = Arc::clone(&forward);
+                tokio::spawn(async move { forward.repick(false).await.unwrap() })
+            })
+            .collect();
+        for pick in picks {
+            assert!(pick.await.unwrap());
+        }
+        assert!(calls.load(Ordering::SeqCst) <= 2, "{calls:?}");
+        assert_eq!(forward.current(), Some(("web-2".into(), 8080)));
+    }
+
+    #[tokio::test]
+    async fn a_pod_picked_while_the_pods_are_listed_again_counts_as_listed() {
+        // The forward waits; the list read again has a ready pod, which it moves to at once.
+        let (repick, calls) = picker(vec![(Duration::ZERO, Some("web-2"))]);
+        let forward = Arc::new(shared("", Some(repick)));
+        let events = futures::stream::iter(vec![
+            Ok(watcher::Event::Init),
+            Ok(watcher::Event::InitApply(pod(
+                "web-2",
+                "2026-10-27T12:00:00Z",
+                true,
+            ))),
+            Ok(watcher::Event::InitDone),
+        ]);
+        follow(Arc::clone(&forward), events).await;
+        assert_eq!(forward.current(), Some(("web-2".into(), 8080)));
+        // Not picked again at the end of the list, as if the pod were gone.
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    fn api_error(code: u16) -> watcher::Error {
+        let status = serde_json::from_value(json!({
+            "status": "Failure", "message": "no", "reason": "", "code": code
+        }))
+        .unwrap();
+        watcher::Error::WatchStartFailed(kube::Error::Api(Box::new(status)))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_watching_pods_when_the_cluster_does_not_allow_it() {
+        assert!(refused(&api_error(403)) && refused(&api_error(405)));
+        assert!(!refused(&api_error(500)) && !refused(&watcher::Error::NoResourceVersion));
+        let watching = |code| {
+            let events = futures::stream::iter(vec![Err(api_error(code))]).chain(futures::stream::pending());
+            tokio::time::timeout(
+                Duration::from_secs(60),
+                follow(Arc::new(shared("web-1", None)), events),
+            )
+        };
+        assert!(watching(403).await.is_ok(), "it stops when refused");
+        assert!(watching(500).await.is_err(), "it goes on after other errors");
     }
 
     #[test]

@@ -13,9 +13,11 @@ describe('what a running forward shows', () => {
 		expect(toPod(target('apps', 'deployments'))).toBe(false);
 	});
 
-	it('says where it moved from, and nothing when it never moved', () => {
-		expect(movedFrom({ moved: { from: 'web-1', at: '2026-11-05T09:58:00Z' } }, now)).toBe('Moved here from web-1, 2m ago');
-		expect(movedFrom({ moved: null }, now)).toBeNull();
+	it('says where it moved from, and nothing when it never moved or waits for a pod', () => {
+		const moved = { from: 'web-1', at: '2026-11-05T09:58:00Z' };
+		expect(movedFrom({ moved, waiting: false }, now)).toBe('Moved here from web-1, 2m ago');
+		expect(movedFrom({ moved: null, waiting: false }, now)).toBeNull();
+		expect(movedFrom({ moved, waiting: true }, now)).toBeNull();
 	});
 
 	it('sums up its traffic', () => {

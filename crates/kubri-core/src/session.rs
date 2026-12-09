@@ -32,6 +32,14 @@ pub(crate) struct Session {
     pub(crate) grafana_logs: tokio::sync::Mutex<Option<(integrations::Endpoint, String, Option<String>)>>,
 }
 
+/// Where a forward goes now.
+pub(crate) struct ForwardTo {
+    /// The pod and the port on it; `None` while a Service or workload has no ready pod.
+    pub pod: Option<(Pod, u16)>,
+    /// For a Service or workload, the label selector that picks its pods.
+    pub selector: Option<String>,
+}
+
 impl Session {
     /// Fails with [`Error::Forbidden`] when RBAC denies `check`. Where the API server cannot
     /// say, the action goes ahead and the API server decides.
@@ -169,35 +177,45 @@ impl Session {
         Ok(Api::namespaced(self.client.clone(), namespace))
     }
 
-    /// The pod a forward to `target` reaches now, and the port on it: the pod itself, or for a
-    /// Service or workload the newest ready pod, with a Service port mapped to the pod port it
-    /// targets. `None` while a Service or workload has no ready pod.
+    /// Where a forward to `target` goes now: the pod itself, or for a Service or workload the
+    /// newest ready pod, with a Service port mapped to the pod port it targets. A Service
+    /// without `remote_port` is an error even while it has no ready pod.
     pub(crate) async fn forward_destination(
         &self,
         target: &ObjectRef,
         remote_port: u16,
-    ) -> Result<Option<(Pod, u16)>> {
+    ) -> Result<ForwardTo> {
         let api = self.pod_api(target.namespace.as_deref())?;
         if self.is_core(&target.resource, "Pod")? {
-            return Ok(Some((api.get(&target.name).await?, remote_port)));
+            let pod = api.get(&target.name).await?;
+            return Ok(ForwardTo {
+                pod: Some((pod, remote_port)),
+                selector: None,
+            });
         }
-        let Some(pod) = portforward::pick_pod(self.pods_of(target).await?) else {
-            return Ok(None);
-        };
-        let port = if self.is_core(&target.resource, "Service")? {
-            let services: Api<Service> =
-                Api::namespaced(self.client.clone(), api.namespace().unwrap_or_default());
-            let service = services.get(&target.name).await?;
-            portforward::service_target_port(&service, remote_port, &pod)?
+        let (object, selector) = self.with_pod_selector(target).await?;
+        let service = if self.is_core(&target.resource, "Service")? {
+            let service: Service = serde_json::from_value(object)?;
+            portforward::service_port(&service, remote_port)?;
+            Some(service)
         } else {
-            remote_port
+            None
         };
-        Ok(Some((pod, port)))
-    }
-
-    /// The pods behind `target`: the pod itself, or the pods a workload or Service selects.
-    pub(crate) async fn pods_of(&self, target: &ObjectRef) -> Result<Vec<Pod>> {
-        Ok(self.pods_and_selector(target).await?.0)
+        let pods = api.list(&ListParams::default().labels(&selector)).await?.items;
+        let pod = match portforward::pick_pod(pods) {
+            Some(pod) => {
+                let port = match &service {
+                    Some(service) => portforward::service_target_port(service, remote_port, &pod)?,
+                    None => remote_port,
+                };
+                Some((pod, port))
+            }
+            None => None,
+        };
+        Ok(ForwardTo {
+            pod,
+            selector: Some(selector),
+        })
     }
 
     /// The pods behind `target`, and for a workload or Service the label selector that picks
@@ -210,15 +228,15 @@ impl Session {
                 .await?;
             return Ok((vec![pod], None));
         }
-        let selector = self.pod_selector(target).await?;
+        let (_, selector) = self.with_pod_selector(target).await?;
         let pods = self.pod_api(target.namespace.as_deref())?;
         let mut pods = pods.list(&ListParams::default().labels(&selector)).await?.items;
         pods.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
         Ok((pods, Some(selector)))
     }
 
-    /// The label selector that picks the pods of a workload or Service.
-    pub(crate) async fn pod_selector(&self, target: &ObjectRef) -> Result<String> {
+    /// A workload or Service, and the label selector that picks its pods.
+    async fn with_pod_selector(&self, target: &ObjectRef) -> Result<(Value, String)> {
         let info = self.info_for(&target.resource)?;
         if !info.namespaced {
             return Err(Error::Unsupported(format!(
@@ -230,8 +248,11 @@ impl Session {
             .api(&target.resource, target.namespace.as_deref())?
             .get(&target.name)
             .await?;
-        selector::pod_selector(&serde_json::to_value(object)?)
-            .ok_or_else(|| Error::Unsupported(format!("{} {} does not select pods", info.kind, target.name)))
+        let object = serde_json::to_value(object)?;
+        let selector = selector::pod_selector(&object).ok_or_else(|| {
+            Error::Unsupported(format!("{} {} does not select pods", info.kind, target.name))
+        })?;
+        Ok((object, selector))
     }
 
     /// An API handle for `resource`. `namespace` is ignored for cluster-scoped resources.

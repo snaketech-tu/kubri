@@ -20,10 +20,10 @@ export function reconnectedText(forward: Pick<PortForwardInfo, 'pod' | 'podReady
 	return forward.podReady ? t('Now forwarding to {pod}', { pod: forward.pod }) : t('No pod is ready. The forward stays on {pod}.', { pod: forward.pod });
 }
 
-/** Where the forward came from when it last moved to another pod, for its row; null when it never moved. */
-export function movedFrom(forward: Pick<PortForwardInfo, 'moved'>, now: number): string | null {
+/** Where the forward came from when it last moved to another pod, for its row; null when it never moved or waits for a pod. */
+export function movedFrom(forward: Pick<PortForwardInfo, 'moved' | 'waiting'>, now: number): string | null {
 	const moved = forward.moved;
-	return moved ? t('Moved here from {pod}, {when}', { pod: moved.from, when: relative(moved.at, now) }) : null;
+	return moved && !forward.waiting ? t('Moved here from {pod}, {when}', { pod: moved.from, when: relative(moved.at, now) }) : null;
 }
 
 /** Bytes sent to the pod and received from it, in short for the row. */

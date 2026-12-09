@@ -47,7 +47,8 @@ bytesSent: number,
  */
 bytesReceived: number, 
 /**
- * Why the last connection failed, cleared by the next successful one.
+ * Why the last connection failed, cleared by the next successful one and when the forward
+ * picks a ready pod.
  */
 error: string | null, 
 /**
