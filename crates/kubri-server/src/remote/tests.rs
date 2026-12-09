@@ -208,7 +208,7 @@ pub(super) async fn pair(test: &Test, access: DeviceAccess) -> Phone {
         .post(
             "/api/remote/pair",
             None,
-            json!({ "token": token, "name": "Tolga's iPhone" }),
+            json!({ "token": token, "name": "Alex's iPhone" }),
         )
         .await;
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
@@ -541,7 +541,7 @@ async fn pairs_a_device_the_user_approved_and_signs_it_in_with_its_passkey() {
     assert_eq!(
         names,
         [
-            ("pair device", Some("Tolga's iPhone"), true),
+            ("pair device", Some("Alex's iPhone"), true),
             ("approve device", Some("iPhone"), true),
             ("add device", Some("iPhone"), true),
             ("sign in", Some("iPhone"), true),

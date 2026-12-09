@@ -96,7 +96,7 @@ cargo run --release -p kubri-server    # root, after `pnpm build`: production UI
 
 ## Git and pull requests
 
-- Commit as `snake.tech <tolga.urhan@hotmail.de>` (`git config user.name "snake.tech"` and `user.email` in a fresh clone).
+- Commit as `snake.tech <9079973+snaketech-tu@users.noreply.github.com>` (`git config user.name "snake.tech"` and `user.email` in a fresh clone).
 - No AI attribution anywhere: no `Co-Authored-By` or session trailers, no "Generated with" footers in commits, PR bodies or comments, no tool-named branch prefixes. Branches use `feat/`, `fix/`, `docs/` or `release/`.
 - Branch off `main` and do not stack PRs: PRs are squash-merged and a stacked PR's base does not retarget.
 - Commit and PR titles describe the change in plain words (e.g. "Load kubeconfig files in the app").

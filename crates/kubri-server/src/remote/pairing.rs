@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(pairing.current_offer(ORIGIN, now), Some(offer.clone()));
 
         let address = "100.64.0.7".parse().ok();
-        let (id, code) = pairing.claim(&token, "  Tolga's iPhone ", address, now).unwrap();
+        let (id, code) = pairing.claim(&token, "  Alex's iPhone ", address, now).unwrap();
         assert!(
             code.len() == 6 && code.chars().all(|c| c.is_ascii_digit()),
             "{code}"
@@ -340,7 +340,7 @@ mod tests {
         let waiting = pairing.waiting(now).unwrap();
         assert_eq!(
             (waiting.name.as_str(), waiting.code.as_str()),
-            ("Tolga's iPhone", code.as_str())
+            ("Alex's iPhone", code.as_str())
         );
         assert_eq!(waiting.address.as_deref(), Some("100.64.0.7"));
         assert_eq!(pairing.progress(&id, now), Progress::Waiting);
