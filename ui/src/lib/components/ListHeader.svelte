@@ -4,7 +4,7 @@
 	import { t } from '../i18n';
 	import type { DisplayColumn } from '../list-cells';
 	import { navPlace } from '../nav';
-	import { app, findResource, type ListScope } from '../state.svelte';
+	import { ALL_NAMESPACES, app, findResource, type ListScope } from '../state.svelte';
 	import { session } from '../session.svelte';
 	import Crumbs, { type Crumb } from './Crumbs.svelte';
 	import ColumnChooser from './ColumnChooser.svelte';
@@ -53,11 +53,14 @@
 		if (!scope) return [label];
 		if (owner) {
 			const { from, resource, list } = owner;
-			return [
+			const path = [
 				{ label: list, onclick: () => app.backToOwner(from), title: t('Back to the {kind} list', { kind: resource.kind }) },
 				{ label: from.object.name, onclick: () => app.backToOwner(from, true), title: t('Describe {name}', { name: from.object.name }) },
 				label
 			];
+			// The list goes back to the namespace it showed, which the header no longer shows.
+			if (!resource.namespaced || from.namespace === app.namespace) return path;
+			return [from.namespace === ALL_NAMESPACES ? t('all namespaces') : from.namespace, ...path];
 		}
 		return [{ label, onclick: () => (app.scope = null), title: t('Show all {kind} objects', { kind: resource.kind }) }, scope.title];
 	});
@@ -135,7 +138,7 @@
 
 <style>
 	header {
-		padding: 20px 0 16px;
+		padding: 12px 0 10px;
 	}
 	.heading {
 		display: flex;
@@ -152,11 +155,11 @@
 	}
 	h1 {
 		margin: 0;
-		font-size: 26px;
-		letter-spacing: -0.03em;
+		font-size: 20px;
+		letter-spacing: -0.02em;
 	}
 	.count {
-		font-size: 18px;
+		font-size: 15px;
 		font-weight: 600;
 		color: var(--text-muted);
 	}
@@ -238,19 +241,19 @@
 	   are for a bigger screen. */
 	@media (max-width: 720px) {
 		header {
-			padding: 10px 0 8px;
+			padding: 8px 0 6px;
 		}
 		.heading {
 			flex-wrap: nowrap;
 		}
 		h1 {
-			font-size: 21px;
+			font-size: 18px;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 		.count {
-			font-size: 15px;
+			font-size: 14px;
 		}
 		.all,
 		.csv {

@@ -7,6 +7,7 @@ import { t } from './i18n';
 import type { IconName } from './components/Icon.svelte';
 import { columnRank, columnWidth, overflowing } from './columns';
 import { limitSuffix, type Measure } from './limits';
+import { metricFloor } from './list-layout';
 import { isPods } from './pods';
 import type { ProductionRule } from './production';
 import { cellTone, type Tone } from './status';
@@ -280,7 +281,8 @@ export function fitColumns(s: CellSource, columns: DisplayColumn[], rows: Row[],
 			return suffix ? `${cellText(s, r, c)} ${suffix}` : cellText(s, r, c);
 		});
 		const width = columnWidth(shownLabel(c), texts, { mono: isNameColumn(c), icon: rank === Infinity && !isNameColumn(c), max: isNameColumn(c) ? nameMax : undefined });
-		return { label: c.label, rank, width };
+		// Metrics keep the room their numbers take before they come, so the columns stay put.
+		return { label: c.label, rank, width: Math.max(width, metricFloor(c)) };
 	});
 	const left = overflowing(fit, space);
 	return { drawn: columns.filter((c) => !left.includes(c.label)), left, nameMax };

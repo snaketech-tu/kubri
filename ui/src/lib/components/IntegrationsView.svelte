@@ -405,7 +405,7 @@
 	/* Examples, not values: in the text font and lighter, so an empty field does not look filled in. */
 	input::placeholder {
 		color: color-mix(in srgb, var(--text-muted) 75%, transparent);
-		font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		font-family: var(--sans);
 		font-style: italic;
 	}
 	.absent {

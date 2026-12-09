@@ -392,6 +392,26 @@
 		app.showDetails(details.resource, details.target, value);
 	}
 
+	/** The key that opens each tab, as the actions and the status bar show it; in the tab's tooltip. */
+	const TAB_KEYS: Partial<Record<DetailsTab, string>> = { describe: 'd', yaml: 'y', metrics: 'm', logs: 'l', shell: 's' };
+
+	function tabLabel(value: DetailsTab): string {
+		switch (value) {
+			case 'describe':
+				return t('Overview');
+			case 'events':
+				return t('Events');
+			case 'yaml':
+				return 'YAML';
+			case 'metrics':
+				return t('Metrics');
+			case 'logs':
+				return t('Logs');
+			case 'shell':
+				return t('Shell');
+		}
+	}
+
 	/** The tabs on offer, in their order, for the arrow keys. */
 	const tabs = $derived<DetailsTab[]>([
 		'describe',
@@ -663,13 +683,10 @@
 					tabindex={details.tab === value ? 0 : -1}
 					class:active={details.tab === value}
 					onclick={() => tab(value)}
+					title={TAB_KEYS[value] ? `${tabLabel(value)} (${TAB_KEYS[value]})` : undefined}
 				>
-					{#if value === 'describe'}{t('Overview')} <kbd>d</kbd>
-					{:else if value === 'events'}{t('Events')} <span class="n" class:alert={warnings}>{events.length}</span>
-					{:else if value === 'yaml'}YAML <kbd>y</kbd>
-					{:else if value === 'metrics'}{t('Metrics')} <kbd>m</kbd>
-					{:else if value === 'logs'}{t('Logs')} <kbd>l</kbd>
-					{:else}{t('Shell')} <kbd>s</kbd>{/if}
+					{tabLabel(value)}
+					{#if value === 'events'}<span class="n" class:alert={warnings}>{events.length}</span>{/if}
 				</button>
 			{/each}
 		</div>
@@ -711,6 +728,12 @@
 			{/if}
 		{/if}
 	</nav>
+	<!-- The object's actions, in one place at the top; logs and shells have their own tools there. -->
+	{#if !tool}
+		<div class="actions">
+			<ActionBar {actions} hints={false} compact max={3} />
+		</div>
+	{/if}
 
 	{#if error && isNotFound(error)}
 		{@const prefix = isPods(details.resource) ? workloadPrefix(details.target.name) : null}
@@ -847,10 +870,6 @@
 			</div>
 		{/if}
 	</div>
-	<!-- Logs and shells have their own tools at the top; the object's actions are on the other tabs. -->
-	{#if !['logs', 'shell'].includes(details.tab)}
-		<ActionBar {actions} hints={false} compact max={3} />
-	{/if}
 </aside>
 
 <style>
@@ -1071,6 +1090,20 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.actions :global(.bar.compact) {
+		padding: 6px 16px 6px 20px;
+		border-bottom: 1px solid var(--border-subtle);
+	}
+	/* On a phone the actions stay at the bottom, where the thumb is, as under the lists. */
+	@media (max-width: 720px) {
+		.actions {
+			order: 1;
+		}
+		.actions :global(.bar.compact) {
+			border-top: 1px solid var(--border-subtle);
+			border-bottom: none;
+		}
 	}
 	.view {
 		display: flex;

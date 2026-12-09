@@ -77,7 +77,9 @@ const de: Record<string, string> = {
 	'Settings for': 'Einstellungen für',
 	'Kept in Kubri\'s settings file; the kubeconfig is never changed.': 'Gespeichert in Kubris Einstellungsdatei; die kubeconfig bleibt unverändert.',
 	'All contexts in Settings': 'Alle Kontexte in den Einstellungen',
-	'Search or run a command': 'Suchen oder Befehl ausführen',
+	'Go anywhere or run a command': 'Überallhin springen oder Befehl ausführen',
+	'Search the cluster': 'Cluster durchsuchen',
+	'Hide this tip': 'Diesen Tipp ausblenden',
 	'Terminal with kubectl and helm set to this context and namespace (Ctrl+`, with Shift another one)': 'Terminal mit kubectl und helm für diesen Kontext und Namespace (Ctrl+`, mit Shift ein weiteres)',
 	'Terminal': 'Terminal',
 	'The skin {skin} sets the colors; use Kubri\'s light colors instead': 'Der Skin {skin} bestimmt die Farben; stattdessen Kubris helle Farben nutzen',
@@ -2485,6 +2487,7 @@ const de: Record<string, string> = {
 	'Last line': 'Letzte Zeile',
 	'Last {n} lines': 'Letzte {n} Zeilen',
 	'Last minute': 'Letzte Minute',
+	'{label}, last minute': '{label}, letzte Minute',
 	'Last second': 'Letzte Sekunde',
 	'Last {n} seconds': 'Letzte {n} Sekunden',
 	'Reachable': 'Erreichbar',
@@ -2533,6 +2536,8 @@ const de: Record<string, string> = {
 	'Connected to {name}': 'Verbunden mit {name}',
 	'Snapshot · {name}': 'Snapshot · {name}',
 	'Live · {name}': 'Live · {name}',
+	'Live': 'Live',
+	'Not started': 'Nicht gestartet',
 
 	// Why a pod does not fit on a node
 	'the pod is bound to node {0}': 'der Pod ist an den Node {0} gebunden',

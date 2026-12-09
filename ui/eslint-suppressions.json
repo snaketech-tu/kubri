@@ -320,9 +320,6 @@
   "src/lib/components/ColumnChooser.svelte": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    },
-    "svelte/no-unused-svelte-ignore": {
-      "count": 1
     }
   },
   "src/lib/components/CommandPalette.svelte": {

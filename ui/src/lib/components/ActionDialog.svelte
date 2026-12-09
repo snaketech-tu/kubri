@@ -459,6 +459,13 @@
 	const reviewing = $derived(!!preview && !!change && JSON.stringify(change) === previewed);
 	/** A dry run is due before the button runs the action. */
 	const needsPreview = $derived(change !== null && !reviewing);
+	/** The action can show a diff: the dialog opens as wide as the diff needs, so it does not grow then. */
+	const reviewable = $derived(
+		dialog.kind === 'resources' ||
+			dialog.kind === 'memory' ||
+			((dialog.kind === 'scale' || dialog.kind === 'restart' || dialog.kind === 'image' || dialog.kind === 'labels') &&
+				app.prefs.settings.diff[dialog.kind])
+	);
 
 	/** The same as a kubectl or helm command, as the fields now say. */
 	const commandLine = $derived(actionCommand(dialog, context, fields));
@@ -516,7 +523,7 @@
 <dialog
 	{@attach lightDismiss}
 	class="dialog"
-	class:wide={reviewing || dialog.kind === 'resources'}
+	class:wide={reviewable || reviewing}
 	aria-label={title}
 	{onkeydown}
 	oncancel={(e) => {

@@ -2,10 +2,12 @@
 	import { t } from '../i18n';
 	import { backend, type Plugin, type PluginRun } from '../api';
 	import { app } from '../state.svelte';
+	import { lightDismiss } from '../dismiss';
 	import { mountTerminal, TERMINAL_BACKGROUND } from '../terminal';
 
 	let { plugin, run }: { plugin: Plugin; run: PluginRun } = $props();
 
+	let box = $state<HTMLDialogElement>();
 	let element = $state<HTMLDivElement>();
 	let status = $state<'starting' | 'running' | 'exited'>('starting');
 	let failed = $state(false);
@@ -15,6 +17,15 @@
 		const t = run.target ?? run.release;
 		if (!t) return null;
 		return t.namespace ? `${t.namespace}/${t.name}` : t.name;
+	});
+
+	// Before the terminal below opens, which then takes the focus.
+	$effect(() => {
+		const previous = document.activeElement as HTMLElement | null;
+		box?.showModal();
+		return () => {
+			if (previous?.isConnected) previous.focus();
+		};
 	});
 
 	$effect(() => {
@@ -52,14 +63,29 @@
 			e.preventDefault();
 			e.stopPropagation();
 			close();
+		} else if (e.key === 'Escape' && !element?.contains(e.target as Node)) {
+			// Outside the terminal, as on the Stop button, Esc does nothing: the browser closes a
+			// dialog on a second Esc even when the first was refused.
+			e.preventDefault();
 		}
 	}
 </script>
 
 <svelte:window onkeydowncapture={onkeydown} />
 
-<div class="backdrop" role="presentation"></div>
-<div class="window" role="dialog" aria-modal="true" aria-label={title}>
+<!-- Neither Esc nor a click beside it stops a plugin that runs: the Stop button does. Should the
+     browser close it all the same, the plugin stops as with the button. -->
+<dialog
+	{@attach lightDismiss}
+	class="window"
+	aria-label={title}
+	bind:this={box}
+	oncancel={(e) => {
+		e.preventDefault();
+		if (status === 'exited') close();
+	}}
+	onclose={close}
+>
 	<header>
 		<div class="title">
 			<strong>{title}</strong>
@@ -73,26 +99,32 @@
 		</button>
 	</header>
 	<div class="screen" style:background={TERMINAL_BACKGROUND}><div class="host" bind:this={element}></div></div>
-</div>
+</dialog>
 
 <style>
-	.backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 45;
+	.window::backdrop {
 		background: rgb(0 0 0 / 40%);
 	}
 	.window {
 		position: fixed;
 		inset: 32px;
-		z-index: 46;
-		display: flex;
+		width: auto;
+		height: auto;
+		max-width: none;
+		max-height: none;
+		margin: 0;
+		padding: 0;
 		flex-direction: column;
 		border: 1px solid var(--border);
 		border-radius: 12px;
 		background: var(--surface-1);
 		box-shadow: var(--shadow);
+		color: var(--text);
 		overflow: hidden;
+	}
+	/* Only while open: a dialog shown as flex would show before it opens. */
+	.window[open] {
+		display: flex;
 	}
 	header {
 		display: flex;

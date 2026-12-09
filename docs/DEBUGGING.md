@@ -15,6 +15,7 @@ Press <kbd>l</kbd> on a pod, a workload or a Service, or <kbd>p</kbd> for the pr
 | Fold | Repeated lines show once with `× 312`, and stack traces fold under their first line; click to unfold. |
 | Rate strip | Lines per time slot above the log, with errors and warnings in their colors. Click a bar to jump to that time. |
 | Range | <kbd>0</kbd> to <kbd>6</kbd>: the last lines, all, or the last 1, 5, 15 or 30 minutes or hour. |
+| Live | The badge at the start of the toolbar says whether the log is live, has ended or shows history; hover it for the details. |
 | Copy and save | <kbd>c</kbd> copies and <kbd>Ctrl</kbd>+<kbd>S</kbd> saves exactly what is shown, folds and filters included. |
 | Explain | <kbd>x</kbd> asks your model about the selected lines, or the last 200 shown. See [Explain](EXPLAIN.md). |
 

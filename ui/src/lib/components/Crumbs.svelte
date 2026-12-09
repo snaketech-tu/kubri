@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { ALL_NAMESPACES, app } from '../state.svelte';
+	import { app } from '../state.svelte';
 	import { t } from '../i18n';
 	import Icon from './Icon.svelte';
 
@@ -14,43 +14,30 @@
 	}: {
 		crumbs: Crumb[];
 		/**
-		 * Where the page sits: the context, and its namespace unless the page is not namespaced
-		 * (`context`) or shows cluster-wide objects (`cluster`); none for pages across contexts.
+		 * Where the page sits: in the context and its namespace (`namespace`, `context`), which the
+		 * header's pickers show and the path leaves out; among cluster-wide objects (`cluster`),
+		 * which the path says, as the namespace picker does not apply; or across contexts (`none`).
 		 */
 		prefix?: 'namespace' | 'cluster' | 'context' | 'none';
 	} = $props();
 
-	/** Every page's path starts in the context, as the header shows it. */
-	const trail = $derived.by((): Crumb[] => {
-		if (prefix === 'none' || !app.cluster) return crumbs;
-		const label = app.prefs.contextName(app.cluster.context);
-		// On the overview the context leads to the other contexts; elsewhere to its overview.
-		const start: Crumb[] = [
-			app.page === 'pulses'
-				? { label, onclick: () => (app.contextMenuOpen = true), title: `${t('Switch context')} (Ctrl+Shift+C)` }
-				: { label, onclick: () => app.showPulses(), title: t('Overview') }
-		];
-		if (prefix === 'namespace') {
-			start.push({
-				label: app.namespace === ALL_NAMESPACES ? t('all namespaces') : app.namespace,
-				onclick: () => app.namespacePickRequest++,
-				title: t('Namespace (:ns, 0 for all)')
-			});
-		} else if (prefix === 'cluster') start.push(t('cluster-wide'));
-		return [...start, ...crumbs];
-	});
+	const trail = $derived<Crumb[]>(prefix === 'cluster' && app.cluster ? [t('cluster-wide'), ...crumbs] : crumbs);
+	/** A path of one step, which is not a link, only repeats the page's title; then there is none. */
+	const shown = $derived(prefix === 'none' || trail.length > 1 || typeof trail[0] !== 'string');
 </script>
 
-<nav class="crumbs" aria-label={t('Breadcrumb')}>
-	{#each trail as crumb, i (i)}
-		{#if i}<Icon name="next" size={12} />{/if}
-		{#if typeof crumb === 'string'}
-			<span aria-current={i === trail.length - 1 ? 'page' : undefined}>{crumb}</span>
-		{:else}
-			<button onclick={crumb.onclick} title={crumb.title}>{crumb.label}</button>
-		{/if}
-	{/each}
-</nav>
+{#if shown}
+	<nav class="crumbs" aria-label={t('Breadcrumb')}>
+		{#each trail as crumb, i (i)}
+			{#if i}<Icon name="next" size={12} />{/if}
+			{#if typeof crumb === 'string'}
+				<span aria-current={i === trail.length - 1 ? 'page' : undefined}>{crumb}</span>
+			{:else}
+				<button onclick={crumb.onclick} title={crumb.title}>{crumb.label}</button>
+			{/if}
+		{/each}
+	</nav>
+{/if}
 
 <style>
 	.crumbs {
