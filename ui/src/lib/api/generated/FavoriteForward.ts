@@ -22,4 +22,14 @@ address: string,
  * Starts whenever Kubri connects to the context. Favorites kept before this choice existed
  * did, so a missing value means yes.
  */
-startOnConnect: boolean, };
+startOnConnect: boolean, 
+/**
+ * The stack it belongs to, such as `Checkout flow`, to start and share with the others in
+ * it; empty for none, which groups it by its namespace.
+ */
+group?: string, 
+/**
+ * The start of the names of its environment variables, like `ORDERS` for `ORDERS_URL`;
+ * empty for one made from the target's name.
+ */
+env?: string, };
