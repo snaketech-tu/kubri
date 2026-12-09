@@ -30,4 +30,14 @@ scheme?: string,
 /**
  * A path to open after the address, such as `/admin`; empty for none.
  */
-path?: string, };
+path?: string, 
+/**
+ * The stack it belongs to, such as `Checkout flow`, to start and share with the others in
+ * it; empty for none, which groups it by its namespace.
+ */
+group?: string, 
+/**
+ * The start of the names of its environment variables, like `ORDERS` for `ORDERS_URL`;
+ * empty for one made from the target's name.
+ */
+env?: string, };

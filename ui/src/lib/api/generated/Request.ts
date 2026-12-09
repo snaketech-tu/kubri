@@ -15,6 +15,7 @@ import type { DiffSettings } from "./DiffSettings";
 import type { DrainOptions } from "./DrainOptions";
 import type { ExperimentalSettings } from "./ExperimentalSettings";
 import type { ExplainSettings } from "./ExplainSettings";
+import type { FavoriteForward } from "./FavoriteForward";
 import type { FieldTest } from "./FieldTest";
 import type { GitOpsAction } from "./GitOpsAction";
 import type { HelmChartRef } from "./HelmChartRef";
@@ -132,7 +133,7 @@ localPort?: number | null,
 /**
  * Address to listen on. Defaults to `127.0.0.1`.
  */
-address?: string | null, } | { "call": "startFavoriteForwards", } | { "call": "stopPortForward", id: number, } | { "call": "portsInUse", address: string | null, ports: Array<number>, } | { "call": "benchmarks", } | { "call": "startBenchmark", 
+address?: string | null, } | { "call": "startFavoriteForwards", } | { "call": "copyFavoriteForwards", to: string, favorites: Array<FavoriteForward>, } | { "call": "stopPortForward", id: number, } | { "call": "portsInUse", address: string | null, ports: Array<number>, } | { "call": "benchmarks", } | { "call": "startBenchmark", 
 /**
  * The port-forward to send the requests through.
  */

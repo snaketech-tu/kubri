@@ -1,16 +1,20 @@
 <script lang="ts">
-	import { t } from '../i18n';
+	import { plural, t } from '../i18n';
 	import { forControl } from '../keys';
 	import { follow } from '../roving';
 	import { tick } from 'svelte';
-	import { copyForward, forwardLink, openForward, saveFile, stopPortForward } from '../actions';
+	import { copyForward, forwardLink, openForward, saveFile, stopPortForward, writeClipboard } from '../actions';
 	import type { FavoriteForward, PortForwardInfo } from '../api';
-	import { age } from '../format';
+	import { age, errorMessage } from '../format';
+	import { envName, envText, type EnvFormat, type EnvForward } from '../forward-env';
 	import { exportFavorites as favoritesFile } from '../forward-import';
 	import { lastEnd } from '../forwards';
-	import { app, byNamespace, favoriteKey } from '../state.svelte';
+	import type { MenuAction } from '../menu';
+	import { storedList, store } from '../storage';
+	import { app, byStack, favoriteKey, favoriteMatches, matchesFilter, sharedPorts, stackNames, type FavoriteGroup } from '../state.svelte';
 	import PageHeader from './PageHeader.svelte';
 	import Phrase from './Phrase.svelte';
+	import SearchField from './SearchField.svelte';
 
 	let cursorId = $state<number | null>(null);
 	let now = $state(Date.now());
@@ -25,7 +29,16 @@
 		return () => clearInterval(timer);
 	});
 
-	const forwards = $derived(app.forwards);
+	/** Narrows the running forwards and the favorites by name, stack, target, namespace or port. */
+	let filter = $state('');
+	let filterInput = $state<HTMLInputElement>();
+
+	function forwardMatches(f: PortForwardInfo) {
+		const kept = app.favorites.of(f);
+		return matchesFilter(filter, [kept?.name, kept?.group, f.target.resource.plural, f.target.name, f.target.namespace, f.context, f.pod, f.localPort, f.remotePort]);
+	}
+
+	const forwards = $derived(filter.trim() ? app.forwards.filter(forwardMatches) : app.forwards);
 	const cursor = $derived.by(() => {
 		const i = forwards.findIndex((f) => f.id === cursorId);
 		return i === -1 ? 0 : i;
@@ -57,8 +70,119 @@
 	let renaming = $state<string | null>(null);
 	let list = $state<HTMLElement>();
 
-	/** Favorites by namespace; one group is shown without a heading. */
-	const groups = $derived(byNamespace(app.favorites.here));
+	const favorites = $derived(filter.trim() ? app.favorites.here.filter((f) => favoriteMatches(f, filter)) : app.favorites.here);
+	/** Favorites by stack, the others by namespace; one namespace alone is shown without a heading. */
+	const groups = $derived(byStack(favorites));
+	const shared = $derived(sharedPorts(app.favorites.here));
+	const stacks = $derived(stackNames(app.favorites.here));
+
+	// Workloads may ask for forwards in their k9s annotation: looked for once per context.
+	$effect(() => {
+		if (app.cluster && app.resources.length) void app.favorites.discover();
+	});
+
+	const FOLDED_KEY = 'kubri.forwardGroupsFolded';
+	/** The groups folded, by context and group, kept in the browser. */
+	let folded = $state<string[]>(storedList<string>(FOLDED_KEY));
+	const foldKey = (g: FavoriteGroup) => `${app.cluster?.context ?? ''}/${g.key}`;
+	/** While filtering, every group shows what matches. */
+	const isFolded = (g: FavoriteGroup) => !filter.trim() && folded.includes(foldKey(g));
+	function toggleFold(g: FavoriteGroup) {
+		const key = foldKey(g);
+		folded = folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key];
+		store(FOLDED_KEY, JSON.stringify(folded));
+	}
+
+	/** The favorite whose stack and variable name are being edited, by its key. */
+	let editing = $state<string | null>(null);
+	/** The stack being renamed. */
+	let renamingStack = $state<string | null>(null);
+
+	/** Saves the stack and variable name typed in, or with `save` false leaves them; the focus goes back to its button. */
+	async function endEdit(f: FavoriteForward, form: HTMLFormElement, save: boolean) {
+		const key = favoriteKey(f);
+		if (editing !== key) return;
+		const data = new FormData(form);
+		const field = (name: string) => {
+			const value = data.get(name);
+			return typeof value === 'string' ? value : '';
+		};
+		editing = null;
+		if (save) await app.favorites.setDetails(f, { group: field('group'), env: field('env') });
+		await tick();
+		list?.querySelector<HTMLButtonElement>(`button[data-stack="${CSS.escape(key)}"]`)?.focus();
+	}
+
+	/** Esc in the stack and variable fields leaves them as they were. */
+	function cancelEdit(e: KeyboardEvent & { currentTarget: HTMLInputElement }, f: FavoriteForward) {
+		if (e.key !== 'Escape' || !e.currentTarget.form) return;
+		e.preventDefault();
+		e.stopPropagation();
+		void endEdit(f, e.currentTarget.form, false);
+	}
+
+	/** Saves the stack's name typed in, or with `save` false leaves it; the focus goes to the stack again. */
+	async function endStackRename(stack: string, input: HTMLInputElement, save: boolean) {
+		if (renamingStack !== stack) return;
+		renamingStack = null;
+		const hadFocus = document.activeElement === input;
+		const name = input.value.trim();
+		if (save && !(await app.favorites.renameStack(stack, name))) return;
+		if (!hadFocus) return;
+		await tick();
+		const key = `stack/${save ? name : stack}`;
+		list?.querySelector<HTMLButtonElement>(`button.fold[data-group="${CSS.escape(key)}"]`)?.focus();
+	}
+
+	const envOfFavorite = (f: FavoriteForward): EnvForward => ({ env: f.env, name: f.target.name, remotePort: f.remotePort, address: f.address, localPort: f.localPort });
+	const envOfForward = (f: PortForwardInfo): EnvForward => ({
+		env: app.favorites.of(f)?.env,
+		name: f.target.name,
+		remotePort: f.remotePort,
+		address: f.address,
+		localPort: f.localPort
+	});
+
+	function copyEnv(list: EnvForward[], format: EnvFormat) {
+		void writeClipboard(envText(list, format)).then(
+			() => app.toast(plural(list.length, 'Copied the variables of {n} port-forward', 'Copied the variables of {n} port-forwards')),
+			(err: unknown) => app.toast(errorMessage(err), 'bad')
+		);
+	}
+
+	/** Copy as .env, JSON or shell exports; `primary` keeps each on a line of its own. */
+	function envActions(list: () => EnvForward[]): MenuAction[] {
+		const formats: [EnvFormat, string][] = [
+			['dotenv', t('Copy as .env')],
+			['json', t('Copy as JSON')],
+			['shell', t('Copy as shell exports')]
+		];
+		return formats.map(([format, label], i) => ({ label, keys: [], group: '', primary: 10 + i, run: () => copyEnv(list(), format) }));
+	}
+
+	function openMenu(e: MouseEvent, actions: MenuAction[]) {
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		app.menu = { actions, x: rect.right, y: rect.bottom + 4, align: 'right', hints: false };
+	}
+
+	/** What else can be done with a group of favorites, or all of them when `group` is null. */
+	function groupMenu(e: MouseEvent, list: FavoriteForward[], group: FavoriteGroup | null) {
+		const label = group ? (group.stack ?? group.namespace) : null;
+		const actions: MenuAction[] = [
+			...(group?.stack
+				? [{ label: t('Rename stack'), keys: [], group: 'Change', primary: 1, run: () => (renamingStack = group.stack) }]
+				: []),
+			{
+				label: t('Copy to another context…'),
+				keys: [],
+				group: 'Change',
+				primary: 2,
+				run: () => (app.dialog = { kind: 'copyFavorites', favorites: list, label })
+			},
+			...envActions(() => list.map(envOfFavorite))
+		];
+		openMenu(e, actions);
+	}
 
 	function addFavorites() {
 		if (canStart) app.dialog = { kind: 'addFavorites' };
@@ -130,6 +254,9 @@
 				case 'F':
 					choose();
 					return true;
+				case '/':
+					filterInput?.focus();
+					return true;
 			}
 			return false;
 		})();
@@ -147,6 +274,14 @@
 		subtitle={t('Local ports tunneled to pods. They keep running while you work elsewhere in Kubri, and move to another pod when theirs goes away.')}
 	>
 		{#snippet tools()}
+			{#if app.forwards.length || app.favorites.here.length > 5 || filter}
+				<div class="filter"><SearchField bind:value={filter} bind:input={filterInput} label={t('Filter port-forwards and favorites')} /></div>
+			{/if}
+			{#if forwards.length}
+				<button class="btn" onclick={(e) => openMenu(e, envActions(() => forwards.map(envOfForward)))} title={t('Copy the addresses of the running port-forwards as environment variables')}>
+					{t('Copy as…')}
+				</button>
+			{/if}
 			{#if canStart && app.favorites.here.length}<button class="btn" onclick={exportFavorites} title={t('Save the favorites of this context as a file to share')}>{t('Export favorites')}</button>{/if}
 			{#if canStart}<button class="btn" onclick={addFavorites} title={t('From kubectl commands, a file or every Service of a namespace')}>{t('Add favorites…')}</button>{/if}
 			{#if canStart && forwards.length}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
@@ -215,84 +350,80 @@
 				</table>
 			{:else}
 				<div class="empty" role="status">
-					<p>{t('No port-forwards running.')}</p>
-					<p class="muted"><Phrase text={t('Select a pod, deployment or service and press {key} to start one.')} kbd={{ key: 'Shift+F' }} /></p>
+					{#if app.forwards.length}
+						<p>{t('No running port-forward matches the filter.')}</p>
+					{:else}
+						<p>{t('No port-forwards running.')}</p>
+						<p class="muted"><Phrase text={t('Select a pod, deployment or service and press {key} to start one.')} kbd={{ key: 'Shift+F' }} /></p>
+					{/if}
 					{#if canStart}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
+				</div>
+			{/if}
+			{#if canStart && app.favorites.suggestions.length}
+				<div class="suggest" role="status">
+					<span>{t('Workloads in this cluster ask for port-forwards in their k9scli.io/port-forwards annotation.')}</span>
+					<button class="btn" onclick={() => (app.dialog = { kind: 'addFavorites', entries: app.favorites.suggestions })}>
+						{plural(app.favorites.suggestions.length, 'Import {n} forward suggested by the cluster', 'Import {n} forwards suggested by the cluster')}
+					</button>
+					<button class="btn" onclick={() => app.favorites.dismissSuggestions()}>{t('Not now')}</button>
 				</div>
 			{/if}
 			{#if app.favorites.here.length}
 				<div class="favorites" bind:this={list}>
+					<datalist id="kubri-stacks">
+						{#each stacks as stack (stack)}<option value={stack}></option>{/each}
+					</datalist>
 					<div class="group-head">
 						<h3>{t('Favorites in {context}', { context: app.cluster ? app.prefs.contextName(app.cluster.context) : '' })}</h3>
-						{@render switchAll(app.favorites.here, null)}
+						{@render groupTools(app.favorites.here, null)}
 					</div>
-					{#each groups as group (group.namespace)}
-					{#if groups.length > 1}
-						<div class="group-head">
-							<h4 class="mono">{group.namespace || t('No namespace')}</h4>
-							{@render switchAll(group.favorites, group.namespace)}
-						</div>
+					{#if shared.size}
+						<p class="warn" role="status">
+							{t('Some favorites share a local port, so only one of them can run at a time: {ports}', { ports: [...shared].join(', ') })}
+						</p>
 					{/if}
-					<ul>
-						{#each group.favorites as f (favoriteKey(f))}
-							{@const on = !!app.favorites.running(f)}
-							{@const busy = app.favorites.switching.includes(f)}
-							{@const running = app.favorites.running(f)}
-							{@const link = running && forwardLink(running)}
-							<li class:on>
-								<span class="dot" title={on ? t('Running') : t('Stopped')}></span>
-								<div class="what">
-									<div class="name">
-										{#if renaming === favoriteKey(f)}
-											<input
-												class="rename"
-												value={f.name}
-												placeholder={f.target.name}
-												maxlength="60"
-												aria-label={t('Name of this favorite')}
-												title={t('Enter saves, Esc cancels. Leave it empty to show the target.')}
-												{@attach selectAll}
-												onkeydown={(e) => {
-													if (e.key === 'Enter' || e.key === 'Escape') {
-														e.preventDefault();
-														e.stopPropagation();
-														void endRename(f, e.currentTarget, e.key === 'Enter');
-													}
-												}}
-												onblur={(e) => endRename(f, e.currentTarget, true)}
-											/>
-										{:else}
-											<strong>{f.name || f.target.name}</strong>
-										{/if}
-										<span class="muted">{f.name ? `${f.target.resource.plural}/${f.target.name}` : f.target.resource.plural}{f.target.namespace ? ` · ${f.target.namespace}` : ''}</span>
-									</div>
-									<div class="mono route">
-										{#if link?.web}
-											<a href={link.url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
-										{:else}
-											{f.address || '127.0.0.1'}:{f.localPort}
-										{/if}
-										<span class="muted">→ {f.remotePort}</span>
-									</div>
-								</div>
-								<span class="buttons">
-									<label class="check" title={t('Start it whenever Kubri connects to this context')}>
-										<input type="checkbox" checked={f.startOnConnect} onchange={(e) => app.favorites.setStartOnConnect(f, e.currentTarget.checked)} />
-										{t('Start on connect')}
-									</label>
-									{#if running}
-										<button class="btn" onclick={() => openForward(running)}>{link?.web ? t('Open') : t('Copy address')}</button>
-									{/if}
-									<button class="btn" class:danger={on} onclick={() => app.favorites.switch(f)} disabled={busy}>
-										{busy ? (on ? t('Stopping…') : t('Starting…')) : on ? t('Stop') : t('Start')}
-									</button>
-									<button class="btn" onclick={() => (app.dialog = { kind: 'newForward', favorite: f })} disabled={!canStart || busy} title={t('Change its target, ports, address or name')}>{t('Edit…')}</button>
-									<button class="btn" data-rename={favoriteKey(f)} onclick={() => startRename(f)} disabled={renaming === favoriteKey(f)} title={t('Give it a name to show instead of the target')}>{t('Rename')}</button>
-									<button class="btn" onclick={() => app.favorites.remove(f)} title={t('Forget this favorite')}>{t('Remove')}</button>
-								</span>
-							</li>
-						{/each}
-					</ul>
+					{#if !favorites.length}
+						<p class="muted">{t('No favorite matches the filter.')}</p>
+					{/if}
+					{#each groups as group (group.key)}
+						{@const folds = isFolded(group)}
+						{#if groups.length > 1 || group.stack}
+							<div class="group-head">
+								{#if renamingStack !== null && renamingStack === group.stack}
+									<input
+										class="rename"
+										value={group.stack}
+										maxlength="60"
+										aria-label={t('Name of this stack')}
+										title={t('Enter saves, Esc cancels. Leave it empty to take its favorites out of the stack.')}
+										{@attach selectAll}
+										onkeydown={(e) => {
+											if (e.key === 'Enter' || e.key === 'Escape') {
+												e.preventDefault();
+												e.stopPropagation();
+												void endStackRename(group.stack ?? '', e.currentTarget, e.key === 'Enter');
+											}
+										}}
+										onblur={(e) => endStackRename(group.stack ?? '', e.currentTarget, true)}
+									/>
+								{:else}
+									<h4 class:mono={!group.stack}>
+										<button class="fold" data-group={group.key} aria-expanded={!folds} onclick={() => toggleFold(group)}>
+											<span class="chevron" class:opened={!folds} aria-hidden="true">▾</span>
+											{group.stack ?? (group.namespace || t('No namespace'))}
+										</button>
+									</h4>
+								{/if}
+								{@render groupTools(group.favorites, group)}
+							</div>
+						{/if}
+						{#if !folds}
+							<ul>
+								{#each group.favorites as f (favoriteKey(f))}
+									{@render favoriteRow(f)}
+								{/each}
+							</ul>
+						{/if}
 					{/each}
 				</div>
 			{/if}
@@ -300,15 +431,129 @@
 	</div>
 </section>
 
-{#snippet switchAll(favorites: FavoriteForward[], namespace: string | null)}
-	{@const on = favorites.filter((f) => !!app.favorites.running(f)).length}
-	{#if favorites.length > 1}
-		<span class="group-buttons">
-			<span class="muted count">{t('{on} of {n} running', { on, n: favorites.length })}</span>
-			<button class="btn small" onclick={() => app.favorites.switchAll(favorites, true)} disabled={on === favorites.length} aria-label={namespace ? t('Start all in {namespace}', { namespace }) : undefined}>{t('Start all')}</button>
-			<button class="btn small" onclick={() => app.favorites.switchAll(favorites, false)} disabled={on === 0} aria-label={namespace ? t('Stop all in {namespace}', { namespace }) : undefined}>{t('Stop all')}</button>
+{#snippet favoriteRow(f: FavoriteForward)}
+	{@const on = !!app.favorites.running(f)}
+	{@const busy = app.favorites.switching.includes(f)}
+	{@const running = app.favorites.running(f)}
+	{@const link = running && forwardLink(running)}
+	<li class:on>
+		<span class="dot" title={on ? t('Running') : t('Stopped')}></span>
+		<div class="what">
+			<div class="name">
+				{#if renaming === favoriteKey(f)}
+					<input
+						class="rename"
+						value={f.name}
+						placeholder={f.target.name}
+						maxlength="60"
+						aria-label={t('Name of this favorite')}
+						title={t('Enter saves, Esc cancels. Leave it empty to show the target.')}
+						{@attach selectAll}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === 'Escape') {
+								e.preventDefault();
+								e.stopPropagation();
+								void endRename(f, e.currentTarget, e.key === 'Enter');
+							}
+						}}
+						onblur={(e) => endRename(f, e.currentTarget, true)}
+					/>
+				{:else}
+					<strong>{f.name || f.target.name}</strong>
+				{/if}
+				<span class="muted">{f.name ? `${f.target.resource.plural}/${f.target.name}` : f.target.resource.plural}{f.target.namespace ? ` · ${f.target.namespace}` : ''}</span>
+			</div>
+			<div class="mono route">
+				{#if link?.web}
+					<a href={link.url} target="_blank" rel="noreferrer" title={t('Open in the browser (o)')}>{f.address || '127.0.0.1'}:{f.localPort}</a>
+				{:else}
+					{f.address || '127.0.0.1'}:{f.localPort}
+				{/if}
+				<span class="muted">→ {f.remotePort}</span>
+			</div>
+			{#if shared.has(f.localPort)}
+				<small class="warn">{t('Another favorite uses local port {port} too', { port: f.localPort })}</small>
+			{/if}
+		</div>
+		<span class="buttons">
+			<label class="check" title={t('Start it whenever Kubri connects to this context')}>
+				<input type="checkbox" checked={f.startOnConnect} onchange={(e) => app.favorites.setStartOnConnect(f, e.currentTarget.checked)} />
+				{t('Start on connect')}
+			</label>
+			{#if running}
+				<button class="btn" onclick={() => openForward(running)}>{link?.web ? t('Open') : t('Copy address')}</button>
+			{/if}
+			<button class="btn" class:danger={on} onclick={() => app.favorites.switch(f)} disabled={busy}>
+				{busy ? (on ? t('Stopping…') : t('Starting…')) : on ? t('Stop') : t('Start')}
+			</button>
+			<button class="btn" onclick={() => (app.dialog = { kind: 'newForward', favorite: f })} disabled={!canStart || busy} title={t('Change its target, ports, address or name')}>{t('Edit…')}</button>
+			<button class="btn" data-rename={favoriteKey(f)} onclick={() => startRename(f)} disabled={renaming === favoriteKey(f)} title={t('Give it a name to show instead of the target')}>{t('Rename')}</button>
+			<button
+				class="btn"
+				data-stack={favoriteKey(f)}
+				onclick={() => (editing = favoriteKey(f))}
+				disabled={editing === favoriteKey(f)}
+				title={t('Put it in a stack to start and share with others, and name its environment variables')}
+			>{t('Stack…')}</button>
+			<button class="btn" onclick={() => app.favorites.remove(f)} title={t('Forget this favorite')}>{t('Remove')}</button>
 		</span>
-	{/if}
+		{#if editing === favoriteKey(f)}
+			<form
+				class="details"
+				onsubmit={(e) => {
+					e.preventDefault();
+					void endEdit(f, e.currentTarget, true);
+				}}
+			>
+				<label class="field">
+					{t('Stack')}
+					<input name="group" value={f.group ?? ''} list="kubri-stacks" maxlength="60" placeholder={t('None')} onkeydown={(e) => cancelEdit(e, f)} {@attach selectAll} />
+				</label>
+				<label class="field">
+					{t('Variable name')}
+					<input name="env" class="mono" value={f.env ?? ''} maxlength="60" placeholder={envName(f.target.name)} spellcheck="false" onkeydown={(e) => cancelEdit(e, f)} />
+				</label>
+				<button class="btn" type="submit">{t('Save')}</button>
+				<button
+					class="btn"
+					type="button"
+					onclick={(e) => {
+						if (e.currentTarget.form) void endEdit(f, e.currentTarget.form, false);
+					}}>{t('Cancel')}</button
+				>
+			</form>
+		{/if}
+	</li>
+{/snippet}
+
+{#snippet groupTools(favorites: FavoriteForward[], group: FavoriteGroup | null)}
+	{@const on = favorites.filter((f) => !!app.favorites.running(f)).length}
+	{@const starting = favorites.filter((f) => f.startOnConnect).length}
+	{@const name = group ? (group.stack ?? group.namespace) : null}
+	<span class="group-buttons">
+		{#if favorites.length > 1}
+			<span class="muted count">{t('{on} of {n} running', { on, n: favorites.length })}</span>
+			<label class="check" title={t('Start them whenever Kubri connects to this context')}>
+				<input
+					type="checkbox"
+					checked={starting === favorites.length}
+					indeterminate={starting > 0 && starting < favorites.length}
+					onchange={(e) => app.favorites.setStartOnConnectAll(favorites, e.currentTarget.checked)}
+					aria-label={name ? t('Start all in {namespace} on connect', { namespace: name }) : undefined}
+				/>
+				{t('Start on connect')}
+			</label>
+			<button class="btn small" onclick={() => app.favorites.switchAll(favorites, true)} disabled={on === favorites.length} aria-label={name ? t('Start all in {namespace}', { namespace: name }) : undefined}>{t('Start all')}</button>
+			<button class="btn small" onclick={() => app.favorites.switchAll(favorites, false)} disabled={on === 0} aria-label={name ? t('Stop all in {namespace}', { namespace: name }) : undefined}>{t('Stop all')}</button>
+		{/if}
+		<button
+			class="btn small"
+			aria-haspopup="menu"
+			onclick={(e) => groupMenu(e, favorites, group)}
+			title={t('Copy to another context, or copy as environment variables')}
+			aria-label={name ? t('More for {namespace}', { namespace: name }) : t('More for all favorites')}
+		>⋯</button>
+	</span>
 {/snippet}
 
 <style>
@@ -344,6 +589,80 @@
 	.group-head h3 {
 		margin: 0;
 	}
+	.fold {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--text);
+		font: inherit;
+	}
+	.fold .chevron {
+		display: inline-block;
+		color: var(--text-muted);
+		transform: rotate(-90deg);
+		transition: transform 0.12s;
+	}
+	.fold .chevron.opened {
+		transform: none;
+	}
+	.group-head > .rename {
+		margin-top: 8px;
+		width: min(260px, 100%);
+		padding: 3px 8px;
+		font-size: 13px;
+		font-weight: 600;
+	}
+	.filter {
+		width: min(240px, 100%);
+	}
+	.filter :global(.search) {
+		height: 32px;
+	}
+	.suggest {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 12px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--border-subtle);
+		background: color-mix(in srgb, var(--accent) 6%, var(--surface-1));
+		font-size: 13px;
+	}
+	.suggest span {
+		flex: 1 1 260px;
+	}
+	.warn {
+		color: var(--warn);
+	}
+	p.warn {
+		margin: 0 0 10px;
+		font-size: 13px;
+	}
+	.what small.warn {
+		font-size: 12px;
+	}
+	.details {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: 8px 10px;
+		flex-basis: 100%;
+	}
+	.details .field {
+		display: grid;
+		gap: 4px;
+		flex: 1 1 180px;
+		color: var(--text-muted);
+		font-size: 12px;
+	}
+	.details input {
+		padding: 4px 8px;
+		font-size: 13px;
+		color: var(--text);
+	}
 	.group-head h4 {
 		margin: 8px 0 0;
 		font-size: 13px;
@@ -354,6 +673,7 @@
 	}
 	.group-buttons {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 	}
@@ -427,6 +747,7 @@
 	}
 	.favorites .buttons {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		margin-left: auto;

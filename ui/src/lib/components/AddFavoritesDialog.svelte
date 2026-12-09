@@ -9,16 +9,18 @@
 		fewAtATime,
 		forwardKind,
 		parseImport,
+		pickPorts,
 		refOfKind,
 		remotePortOf,
 		type ForwardEntry,
 		type ImportProblem,
 		type PortConflict
 	} from '../forward-import';
+	import { appliedSync, missingFrom, portPlan, removedByDefault, synced, usableRow, type FileFavorite, type SyncField } from '../forward-sync';
 	import { plural, t } from '../i18n';
 	import { coreText } from '../i18n/errors';
 	import { plainOptions } from '../select';
-	import { ALL_NAMESPACES, app, sameResource, type Dialog } from '../state.svelte';
+	import { ALL_NAMESPACES, app, favoriteKey, favoriteLabel, sameResource, type Dialog } from '../state.svelte';
 	import Phrase from './Phrase.svelte';
 	import Select from './Select.svelte';
 
@@ -41,6 +43,12 @@
 	);
 	const namespaces = $derived([...new Set([namespace, ...app.namespaces])].filter(Boolean).sort());
 	let labels = $state('');
+	/** Taking every Service of a namespace: metrics, debug and health ports too. */
+	let noise = $state(false);
+	/** Taking every Service of a namespace: only ports with these names, such as `http, grpc`. */
+	let portNames = $state('');
+	/** A favorites file read again: favorites it changes and no longer has are shown too. */
+	let sync = $state(false);
 
 	/** A favorite to keep, as checked against the cluster. */
 	interface Row {
@@ -50,8 +58,11 @@
 		remote: number | null;
 		/** Why it cannot be kept as it is: no such object or port. */
 		problem: string | null;
-		/** A favorite with this target and port is kept already. */
+		/** A favorite with this target and port is kept already, as the file has it. */
 		kept: boolean;
+		/** The favorite kept already that the file changes, and what it changes. */
+		old: FavoriteForward | null;
+		changed: SyncField[];
 		/** The local port, as given, typed or chosen. */
 		local: number | null;
 		chosen: boolean;
@@ -59,6 +70,8 @@
 		keep: boolean;
 	}
 	let rows = $state<Row[]>([]);
+	/** Favorites the file read again no longer has, and whether to remove each. */
+	let removals = $state<{ favorite: FavoriteForward; remove: boolean }[]>([]);
 	let startOnConnect = $state(false);
 	let startNow = $state(true);
 	let busy = $state<string | null>(null);
@@ -76,6 +89,7 @@
 	$effect(() => {
 		untrack(() => {
 			if (dialog.targets?.length) void fromObjects(dialog.targets);
+			else if (dialog.entries?.length) void plan(dialog.entries);
 			else if (dialog.namespace) void fromNamespace();
 		});
 	});
@@ -102,21 +116,24 @@
 
 	const objectKey = (target: ObjectRef) => `${target.resource.group}/${target.resource.plural}/${target.namespace ?? ''}/${target.name}`;
 
-	async function fromObjects(targets: ObjectRef[]) {
+	/** Plans a favorite for each TCP port of `targets`; from a namespace, only the ports `pick` leaves. */
+	async function fromObjects(targets: ObjectRef[], pick?: { noise: boolean; names: string }) {
 		busy = t('Checking…');
 		error = null;
 		const objects = await load(targets);
-		const entries = entriesOf(
+		const all = entriesOf(
 			targets.flatMap((target) => {
 				const object = objects.get(objectKey(target));
 				const kind = forwardKind(target.resource.plural);
 				return object && typeof object !== 'string' && kind ? [{ kind, object }] : [];
 			})
 		);
+		const entries = pick ? pickPorts(all, pick) : all;
 		busy = null;
 		if (!entries.length) {
-			error =
-				targets.length === 1
+			error = all.length
+				? t('No port is left: include metrics, debug and health ports, or change the port names.')
+				: targets.length === 1
 					? t('{name} declares no TCP port. Start a port-forward to it and keep it as a favorite instead.', { name: targets[0].name })
 					: t('None of them declares a TCP port.');
 			return;
@@ -129,6 +146,7 @@
 		if (!services) return;
 		busy = t('Checking…');
 		error = null;
+		sync = false;
 		try {
 			const ns = namespace;
 			const result = await backend.call('search', { text: '', kinds: [services], allKinds: false, namespace: ns, labels: labels.trim(), fields: [], contexts: [], limit: 2000 });
@@ -142,7 +160,10 @@
 						: t('{namespace} has no Services.', { namespace: ns });
 				return;
 			}
-			await fromObjects(result.hits.map((h) => h.object));
+			await fromObjects(
+				result.hits.map((h) => h.object),
+				{ noise, names: portNames }
+			);
 		} catch (err) {
 			busy = null;
 			error = errorMessage(err);
@@ -161,6 +182,8 @@
 			error = t('None of it could be read. See below why.');
 			return;
 		}
+		// A favorites file is the list a team keeps: read again, it also changes and removes.
+		sync = result.format === 'file';
 		await plan(result.entries);
 	}
 
@@ -190,6 +213,8 @@
 				remote: typeof entry.remote === 'number' ? entry.remote : null,
 				problem: resource ? null : t('The cluster does not serve {kind}', { kind: entry.kind }),
 				kept: false,
+				old: null,
+				changed: [],
 				local: entry.local,
 				chosen: false,
 				conflict: null,
@@ -213,10 +238,10 @@
 			row.key = `${row.target ? objectKey(row.target) : `${row.entry.kind}/${row.entry.name}`}:${row.remote ?? row.entry.remote}`;
 			if (seen.has(row.key)) continue;
 			seen.add(row.key);
-			row.kept = !!row.target && kept.some((f) => sameObject(f.target, row.target!) && f.remotePort === row.remote);
-			row.keep = !row.problem && !row.kept;
+			compare(row, kept);
 			out.push(row);
 		}
+		removals = sync ? removed(kept, out) : [];
 		if (!sameContext()) {
 			busy = null;
 			error = t('The context changed. Close this dialog and review the targets again.');
@@ -230,24 +255,69 @@
 		box?.querySelector<HTMLElement>('.plan input')?.focus();
 	}
 
+	/** Marks a row whose target and port is a favorite already, and from a file what the file changes in it. */
+	function compare(row: Row, kept: FavoriteForward[]) {
+		const file = fileOf(row);
+		const old = file ? kept.find((f) => sameObject(f.target, file.target) && f.remotePort === file.remotePort) : undefined;
+		const change = old && file && sync && !row.problem ? synced(old, file) : null;
+		if (old && change?.changed.length) {
+			row.old = old;
+			row.changed = change.changed;
+			row.local = change.favorite.localPort;
+		}
+		row.kept = !!old && !row.old;
+		row.keep = !row.problem && !row.kept;
+	}
+
+	/** What the file, or the commands, say of a row; null until the cluster has its target and port. */
+	function fileOf(row: Row): FileFavorite | null {
+		const { entry, target, remote } = row;
+		if (!target || remote === null) return null;
+		return {
+			target,
+			remotePort: remote,
+			name: entry.label,
+			localPort: entry.local,
+			address: entry.address,
+			startOnConnect: entry.startOnConnect,
+			group: entry.group,
+			env: entry.env
+		};
+	}
+
+	/**
+	 * The favorites the file no longer has, to remove: checked when the file has their stack. One
+	 * whose target the file names with a port the cluster does not know stays out of it.
+	 */
+	function removed(kept: FavoriteForward[], planned: Row[]) {
+		const files = planned.flatMap((r) => fileOf(r) ?? []);
+		const unsure = planned.flatMap((r) => (r.target && r.remote === null ? [r.target] : []));
+		return missingFrom(kept, files)
+			.filter((f) => !unsure.some((target) => sameObject(target, f.target)))
+			.map((favorite) => ({ favorite, remove: removedByDefault(favorite, files) }));
+	}
+
 	function sameObject(a: ObjectRef, b: ObjectRef) {
 		return sameResource(a.resource, b.resource) && (a.namespace ?? null) === (b.namespace ?? null) && a.name === b.name;
 	}
 
-	/** Rows that get a port: those that can be kept. */
-	const open = (r: Row) => !r.problem && !r.kept;
+	/** Rows that can be kept. */
+	const open = usableRow;
 
 	/**
-	 * Gives every row a local port: the one given or typed, else a free one. Ports something
-	 * listens on are asked for until the chosen ones are all free.
+	 * Gives every checked row a local port: the one given or typed, else a free one. Ports
+	 * something listens on are asked for until the chosen ones are all free.
 	 */
 	async function settlePorts() {
-		const favorites = (app.prefs.contextSettingsOf(context ?? '').forwards ?? []).map((f) => f.localPort);
-		const planned = rows.filter(open);
+		const kept = app.prefs.contextSettingsOf(context ?? '').forwards ?? [];
+		const removed = removals.filter((r) => r.remove).map((r) => r.favorite);
+		const { planned, taken: favorites } = portPlan(rows, kept, removed);
+		// An unchecked row is in nobody's way.
+		for (const r of rows) if (!planned.includes(r)) r.conflict = null;
 		for (let round = 0; round < 6; round++) {
 			const busyPorts = planned.flatMap((r) => [...(inUse.get(r.entry.address) ?? [])]);
 			const ports = assignPorts(
-				planned.map((r) => ({ remote: r.remote!, local: r.chosen ? null : r.local })),
+				planned.map((r) => ({ remote: r.remote!, local: r.chosen ? null : r.local, key: r.key })),
 				favorites,
 				busyPorts
 			);
@@ -308,6 +378,7 @@
 	}
 
 	const keeping = $derived(rows.filter((r) => r.keep && open(r)));
+	const removing = $derived(removals.filter((r) => r.remove).map((r) => r.favorite));
 	/** Two favorites on one port cannot run at once: that is fixed first. */
 	const blocking = $derived(keeping.filter((r) => r.conflict === 'twice' || r.conflict === 'favorite' || r.local === null));
 	const all = $derived(rows.filter(open));
@@ -326,28 +397,70 @@
 	async function keepAll() {
 		// A port typed and then Keep clicked is checked first.
 		await settling;
-		if (busy || !keeping.length || blocking.length) return;
+		if (busy || !(keeping.length || removing.length) || blocking.length) return;
 		if (!sameContext()) {
 			error = t('The context changed. Close this dialog and review the targets again.');
 			return;
 		}
 		busy = t('Saving…');
 		saving = true;
-		const favorites: FavoriteForward[] = keeping.map((r) => ({
-			target: r.target!,
-			name: r.entry.label,
-			remotePort: r.remote!,
-			localPort: r.local!,
-			address: r.entry.address,
-			startOnConnect: r.entry.startOnConnect ?? startOnConnect
-		}));
-		const saved = await app.favorites.add(favorites);
+		const favorites = keeping.flatMap((r) => (r.old ? [] : favoriteOf(r)));
+		const changes = keeping.flatMap(changeOf);
+		const kept = app.prefs.contextSettingsOf(context ?? '').forwards;
+		const saved = sync
+			? await app.favorites.replace(appliedSync(kept, { changed: changes, removed: removing, added: favorites }))
+			: await app.favorites.add(favorites);
 		busy = null;
 		saving = false;
 		if (!saved) return;
 		app.dialog = null;
-		app.toast(plural(favorites.length, 'Kept {n} port-forward favorite', 'Kept {n} port-forward favorites'));
-		if (startNow) await app.favorites.switchAll(favorites, true);
+		app.toast(
+			sync
+				? plural(favorites.length + changes.length + removing.length, 'Applied {n} change to the favorites', 'Applied {n} changes to the favorites')
+				: plural(favorites.length, 'Kept {n} port-forward favorite', 'Kept {n} port-forward favorites')
+		);
+		if (startNow && favorites.length) await app.favorites.switchAll(favorites, true);
+	}
+
+	/** The favorite a new row keeps, once it has its target, port and local port. */
+	function favoriteOf(r: Row): FavoriteForward[] {
+		const file = fileOf(r);
+		if (!file || r.local === null) return [];
+		const { group, env } = r.entry;
+		const startsOnConnect = r.entry.startOnConnect ?? startOnConnect;
+		return [{ ...file, localPort: r.local, startOnConnect: startsOnConnect, group: group || undefined, env: env || undefined }];
+	}
+
+	/** A favorite kept already and what it becomes, for a row of a file that changes it. */
+	function changeOf(r: Row): [FavoriteForward, FavoriteForward][] {
+		const file = fileOf(r);
+		if (!r.old || !file || r.local === null) return [];
+		return [[r.old, { ...synced(r.old, file).favorite, localPort: r.local }]];
+	}
+
+	/** What a file changes in a favorite kept already, one field at a time. */
+	function changeText(row: Row, field: SyncField): string {
+		const old = row.old;
+		const file = fileOf(row);
+		if (!old || !file) return '';
+		const now = synced(old, file).favorite;
+		const shown = (value: string | number | boolean | undefined) =>
+			typeof value === 'boolean' ? (value ? t('on') : t('off')) : value === undefined || value === '' ? t('none') : String(value);
+		const values = { old: shown(old[field]), new: shown(field === 'localPort' ? (row.local ?? now.localPort) : now[field]) };
+		switch (field) {
+			case 'name':
+				return t('Name: {old} → {new}', values);
+			case 'localPort':
+				return t('Local port: {old} → {new}', values);
+			case 'address':
+				return t('Address: {old} → {new}', values);
+			case 'startOnConnect':
+				return t('Start on connect: {old} → {new}', values);
+			case 'group':
+				return t('Stack: {old} → {new}', values);
+			case 'env':
+				return t('Variable name: {old} → {new}', values);
+		}
 	}
 
 	function label(r: Row) {
@@ -425,6 +538,16 @@
 			</label>
 			<button type="button" class="btn" onclick={fromNamespace} disabled={!!busy || !namespace}>{t('Take its Services')}</button>
 		</div>
+		<div class="namespace-options">
+			<label class="field">
+				{t('Only ports named (optional)')}
+				<input bind:value={portNames} placeholder="http, grpc" spellcheck="false" class="mono" />
+			</label>
+			<label class="check" title={t('Ports named like metrics, prometheus, pprof, debug, health or admin are left out unless this is on')}>
+				<input type="checkbox" bind:checked={noise} />
+				{t('Include metrics, debug and health ports')}
+			</label>
+		</div>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="buttons">
 			<button type="button" class="secondary" onclick={close}>{t('Cancel')}</button>
@@ -433,10 +556,13 @@
 	{:else}
 		<p class="lead">
 			<Phrase
-				text={t('For {context}. Kubri chose the local ports that are not given: the same as the target where it is free, else the target plus 10000, else the first free one from 20000. Change any of them here.')}
+				text={t('For {context}. Kubri chose the local ports that are not given: the same as the target where it is free, else the target plus 10000, else one from 20000 up that is always the same for this target, so teammates get the same ports. Change any of them here.')}
 				strong={{ context: context ? app.prefs.contextName(context) : '' }}
 			/>
 		</p>
+		{#if sync}
+			<p class="lead">{t('The file is read as the list your team keeps: it shows what it adds, changes and no longer has. Favorites of a stack the file has are removed when it no longer has them; check others to remove them too.')}</p>
+		{/if}
 		{#if skipped.length}
 			<p class="note">{plural(skipped.length, '{n} line was left out', '{n} lines were left out')}</p>
 		{/if}
@@ -450,6 +576,7 @@
 					onchange={(e) => {
 						const on = e.currentTarget.checked;
 						for (const r of all) r.keep = on;
+						settling = settlePorts();
 					}}
 				/>
 				<span>{t('Target')}</span>
@@ -459,7 +586,13 @@
 			{#each rows as row (row.key)}
 				{@const usable = open(row)}
 				<div class="row" class:off={!usable || !row.keep}>
-					<input type="checkbox" bind:checked={row.keep} disabled={!usable} aria-label={t('Keep {name}', { name: label(row) })} />
+					<input
+						type="checkbox"
+						bind:checked={row.keep}
+						onchange={() => (settling = settlePorts())}
+						disabled={!usable}
+						aria-label={row.old ? t('Change {name}', { name: label(row) }) : t('Keep {name}', { name: label(row) })}
+					/>
 					<div class="what">
 						{#if row.entry.label}<strong>{row.entry.label}</strong>{/if}
 						<span class="mono">{label(row)}</span>
@@ -472,7 +605,10 @@
 							<small class="problem">{row.problem}</small>
 						{:else if row.kept}
 							<small>{t('A favorite already')}</small>
-						{:else if row.conflict}
+						{:else if row.old}
+							{#each row.changed as field (field)}<small class="change">{changeText(row, field)}</small>{/each}
+						{/if}
+						{#if !row.problem && !row.kept && row.conflict}
 							<small class={row.conflict === 'inUse' ? 'warn' : 'problem'}>{conflictText(row.conflict)}</small>
 						{/if}
 					</div>
@@ -496,7 +632,21 @@
 				</div>
 			{/each}
 		</div>
-		{#if !all.length}
+		{#if removals.length}
+			<div class="plan removals" role="group" aria-label={t('No longer in the file')}>
+				<div class="row head"><span></span><span>{t('No longer in the file')}</span></div>
+				{#each removals as r (favoriteKey(r.favorite))}
+					<label class="row" class:off={!r.remove}>
+						<input type="checkbox" bind:checked={r.remove} onchange={() => (settling = settlePorts())} aria-label={t('Remove {name}', { name: favoriteLabel(r.favorite) })} />
+						<span class="what">
+							<span>{favoriteLabel(r.favorite)}</span>
+							<small>{r.favorite.group ? t('Stack {name}', { name: r.favorite.group }) : (r.favorite.target.namespace ?? '')} · {t('Remove')}</small>
+						</span>
+					</label>
+				{/each}
+			</div>
+		{/if}
+		{#if !all.length && !removals.length}
 			<p class="note">{t('Nothing new to keep: each is a favorite already or cannot be forwarded to.')}</p>
 		{/if}
 		<div class="options">
@@ -511,7 +661,7 @@
 		</div>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="buttons">
-			{#if !dialog.targets?.length && !dialog.namespace}
+			{#if !dialog.targets?.length && !dialog.namespace && !dialog.entries?.length}
 				<button type="button" class="secondary back" onclick={() => (step = 'source')} disabled={!!busy}>{t('Back')}</button>
 			{/if}
 			<button type="button" class="secondary" onclick={close}>{t('Cancel')}</button>
@@ -519,10 +669,13 @@
 				type="button"
 				class="primary"
 				onclick={keepAll}
-				disabled={!!busy || !keeping.length || blocking.length > 0}
+				disabled={!!busy || !(keeping.length || removing.length) || blocking.length > 0}
 				title={blocking.length ? t('Give each a port of its own first') : ''}
 			>
-				{busy ?? plural(keeping.length, 'Keep {n} favorite', 'Keep {n} favorites')}
+				{busy ??
+					(sync
+						? plural(keeping.length + removing.length, 'Apply {n} change', 'Apply {n} changes')
+						: plural(keeping.length, 'Keep {n} favorite', 'Keep {n} favorites'))}
 			</button>
 		</div>
 	{/if}
@@ -631,6 +784,25 @@
 		.namespace {
 			grid-template-columns: 1fr;
 		}
+	}
+	.namespace-options {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: 10px 18px;
+		margin-top: 10px;
+	}
+	.namespace-options .field {
+		flex: 1 1 200px;
+	}
+	.removals {
+		margin-top: 10px;
+	}
+	.removals .row {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.change {
+		color: var(--accent-strong);
 	}
 	.field {
 		display: grid;
