@@ -98,9 +98,10 @@ export type Dialog =
 	| { kind: 'newForward'; favorite?: FavoriteForward }
 	/**
 	 * Port-forward favorites in bulk: for chosen objects, every Service of a namespace or the
-	 * forwards the cluster suggests (`entries`), or else from pasted commands or a file.
+	 * forwards the cluster suggests (`entries`), a file chosen to import (`file`), or else from
+	 * pasted commands or a file.
 	 */
-	| { kind: 'addFavorites'; targets?: ObjectRef[]; namespace?: string; entries?: ForwardEntry[] }
+	| { kind: 'addFavorites'; targets?: ObjectRef[]; namespace?: string; entries?: ForwardEntry[]; file?: File }
 	/**
 	 * Copies favorites of the connected context, a stack or all of them, to another context.
 	 * `label` names the stack or namespace copied; null for all favorites.
