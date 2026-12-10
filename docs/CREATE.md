@@ -121,22 +121,22 @@ forwards:
     localPort: 8081         # chosen by Kubri when left out
     address: 127.0.0.1      # localhost or an IP; Kubri refuses anything else
     startOnConnect: false
-    group: Checkout flow    # the stack it is in
+    group: Checkout flow    # the group it is in
     env: ORDERS             # its environment variables: ORDERS_URL, ORDERS_HOST, ORDERS_PORT
 ```
 
 **Import favorites…** keeps the favorites in step with a file, so a team can keep the file in git and import it again when it changes. Nothing changes until you apply. The dialog says how many favorites the file adds, changes, leaves as they are and no longer has, and lists them under **New**, **Changed** (with each change, such as a new local port or group), **Unchanged** (folded) and **No longer in the file**, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a group the file has; check others to remove them too. **Add favorites…** takes a favorites file the same way, dropped or pasted.
 
-### Stacks
+### Groups
 
-A stack is a named group of favorites, such as "Checkout flow", for the services you start together. **Stack…** next to a favorite puts it in a stack, or in none, and names its environment variables. Favorites in no stack are grouped by namespace.
+A group is a name for favorites you start together, such as "Checkout flow". **Group…** next to a favorite puts it in a group, or in none, and names its environment variables. Favorites in no group are listed by namespace.
 
-- Each stack, and each namespace, has **Start all**, **Stop all** and **Start on connect** for all its favorites. Click its name to fold it.
-- **⋯** next to a stack has **Rename stack**, **Copy to another context…** and the ways to copy its addresses. The one next to **Favorites in …** does the same for all favorites.
-- **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and stacks. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port. Favorites that start on connect do so in the other context too, except in a production context, where the copies do not start on connect until you turn it on.
+- Each group, and each namespace, has **Start all**, **Stop all** and **Start on connect** for all its favorites. Click its name to fold it.
+- **⋯** next to a group has **Rename group**, **Copy to another context…** and the ways to copy its addresses. The one next to **Favorites in …** does the same for all favorites.
+- **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and groups. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port. Favorites that start on connect do so in the other context too, except in a production context, where the copies do not start on connect until you turn it on.
 - **Copy as .env**, **Copy as JSON** and **Copy as shell exports** copy the addresses as environment variables, such as `ORDERS_URL=http://127.0.0.1:20001` with `ORDERS_HOST` and `ORDERS_PORT`. The name comes from the favorite's variable name, or else from its target. **Copy as…** at the top of the page does the same for the port-forwards that run now.
 - When two favorites share a local port, only one of them can run at a time; the page says which.
-- The filter at the top of the page (<kbd>/</kbd>) narrows the running port-forwards and the favorites by name, stack, target, namespace or port.
+- The filter at the top of the page (<kbd>/</kbd>) narrows the running port-forwards and the favorites by name, group, target, namespace or port.
 
-With more than five favorites, the sidebar groups them by stack, and the others by namespace. Click a group to open or close it; the button next to it starts or stops all of them. With more than ten, a filter above them finds one by name.
+With more than five favorites, the sidebar lists them by group, and the others by namespace. Click a group or namespace to open or close it; the button next to it starts or stops all of them. With more than ten, a filter above them finds one by name.
 

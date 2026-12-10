@@ -490,7 +490,7 @@
 			case 'startOnConnect':
 				return t('Start on connect: {old} → {new}', values);
 			case 'group':
-				return t('Stack: {old} → {new}', values);
+				return t('Group: {old} → {new}', values);
 			case 'env':
 				return t('Variable name: {old} → {new}', values);
 		}
@@ -694,7 +694,7 @@
 						<input type="checkbox" bind:checked={r.remove} onchange={() => (settling = settlePorts())} aria-label={t('Remove {name}', { name: favoriteLabel(r.favorite) })} />
 						<span class="what">
 							<span>{favoriteLabel(r.favorite)}</span>
-							<small>{r.favorite.group ? t('Stack {name}', { name: r.favorite.group }) : (r.favorite.target.namespace ?? '')} · {t('Remove')}</small>
+							<small>{r.favorite.group ? t('Group {name}', { name: r.favorite.group }) : (r.favorite.target.namespace ?? '')} · {t('Remove')}</small>
 						</span>
 					</label>
 				{/each}

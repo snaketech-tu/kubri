@@ -193,7 +193,7 @@
 		const label = group ? (group.stack ?? group.namespace) : null;
 		const actions: MenuAction[] = [
 			...(group?.stack
-				? [{ label: t('Rename stack'), keys: [], group: 'Change', primary: 1, run: () => (renamingStack = group.stack) }]
+				? [{ label: t('Rename group'), keys: [], group: 'Change', primary: 1, run: () => (renamingStack = group.stack) }]
 				: []),
 			{
 				label: t('Copy to another context…'),
@@ -457,8 +457,8 @@
 										class="rename"
 										value={group.stack}
 										maxlength="60"
-										aria-label={t('Name of this stack')}
-										title={t('Enter saves, Esc cancels. Leave it empty to take its favorites out of the stack.')}
+										aria-label={t('Name of this group')}
+										title={t('Enter saves, Esc cancels. Leave it empty to take its favorites out of the group.')}
 										{@attach selectAll}
 										onkeydown={(e) => {
 											if (e.key === 'Enter' || e.key === 'Escape') {
@@ -556,8 +556,8 @@
 				data-stack={favoriteKey(f)}
 				onclick={() => (editing = favoriteKey(f))}
 				disabled={editing === favoriteKey(f)}
-				title={t('Put it in a stack to start and share with others, and name its environment variables')}
-			>{t('Stack…')}</button>
+				title={t('Put it in a group to start and share with others, and name its environment variables')}
+			>{t('Group…')}</button>
 			<button class="btn" onclick={() => app.favorites.remove(f)} title={t('Forget this favorite')}>{t('Remove')}</button>
 		</span>
 		{#if editing === favoriteKey(f)}
@@ -569,7 +569,7 @@
 				}}
 			>
 				<label class="field">
-					{t('Stack')}
+					{t('Group')}
 					<input name="group" value={f.group ?? ''} list="kubri-stacks" maxlength="60" placeholder={t('None')} onkeydown={(e) => cancelEdit(e, f)} {@attach selectAll} />
 				</label>
 				<label class="field">
