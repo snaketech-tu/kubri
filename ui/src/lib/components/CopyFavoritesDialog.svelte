@@ -21,8 +21,8 @@
 
 	function leadText(n: number, label: string | null): string {
 		return label === null
-			? plural(n, 'Copies {n} favorite with the same local port, name and stack. Favorites the other context has already stay as they are.', 'Copies {n} favorites with the same local ports, names and stacks. Favorites the other context has already stay as they are.')
-			: plural(n, 'Copies {n} favorite of {label} with the same local port, name and stack. Favorites the other context has already stay as they are.', 'Copies {n} favorites of {label} with the same local ports, names and stacks. Favorites the other context has already stay as they are.');
+			? plural(n, 'Copies {n} favorite with the same local port, name and group. Favorites the other context has already stay as they are.', 'Copies {n} favorites with the same local ports, names and groups. Favorites the other context has already stay as they are.')
+			: plural(n, 'Copies {n} favorite of {label} with the same local port, name and group. Favorites the other context has already stay as they are.', 'Copies {n} favorites of {label} with the same local ports, names and groups. Favorites the other context has already stay as they are.');
 	}
 
 	$effect(() => {
