@@ -457,7 +457,7 @@
 			case 'startOnConnect':
 				return t('Start on connect: {old} → {new}', values);
 			case 'group':
-				return t('Stack: {old} → {new}', values);
+				return t('Group: {old} → {new}', values);
 			case 'env':
 				return t('Variable name: {old} → {new}', values);
 		}
@@ -561,7 +561,7 @@
 			/>
 		</p>
 		{#if sync}
-			<p class="lead">{t('The file is read as the list your team keeps: it shows what it adds, changes and no longer has. Favorites of a stack the file has are removed when it no longer has them; check others to remove them too.')}</p>
+			<p class="lead">{t('The file is read as the list your team keeps: it shows what it adds, changes and no longer has. Favorites of a group the file has are removed when it no longer has them; check others to remove them too.')}</p>
 		{/if}
 		{#if skipped.length}
 			<p class="note">{plural(skipped.length, '{n} line was left out', '{n} lines were left out')}</p>
@@ -640,7 +640,7 @@
 						<input type="checkbox" bind:checked={r.remove} onchange={() => (settling = settlePorts())} aria-label={t('Remove {name}', { name: favoriteLabel(r.favorite) })} />
 						<span class="what">
 							<span>{favoriteLabel(r.favorite)}</span>
-							<small>{r.favorite.group ? t('Stack {name}', { name: r.favorite.group }) : (r.favorite.target.namespace ?? '')} · {t('Remove')}</small>
+							<small>{r.favorite.group ? t('Group {name}', { name: r.favorite.group }) : (r.favorite.target.namespace ?? '')} · {t('Remove')}</small>
 						</span>
 					</label>
 				{/each}
