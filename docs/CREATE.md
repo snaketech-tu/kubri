@@ -110,7 +110,7 @@ For many services, there is no need to add each favorite by hand. Each way below
 
 The list shows each target, its port and the local port. Kubri checks that the target and its port exist, and chooses the local ports that are not given: the same port as the target if it is free and needs no admin rights, else the target's port plus 10000 (80 becomes 10080), else a port from 20000 to 29999 made from the namespace, target and port. That port is the same on every computer, whatever order the favorites come in, so a team gets the same ports; if it is taken, Kubri takes the next free one. It leaves out ports that other favorites or other programs use now. Change any local port in the list before you keep them. Two favorites on one port cannot be kept; one that something else listens on now is marked, but can be kept. With **Start them now**, they start right away.
 
-**Export favorites** on the port-forwards page saves the favorites of the context as a file. Put it in your team's repository, and others can import it with **Add favorites…**. The file looks like this; only `target` and `port` are needed:
+**Export favorites** on the port-forwards page saves the favorites of the context as a file. Put it in your team's repository, and others can import it with **Import favorites…**. The file looks like this; only `target` and `port` are needed:
 
 ```yaml
 forwards:
@@ -125,7 +125,7 @@ forwards:
     env: ORDERS             # its environment variables: ORDERS_URL, ORDERS_HOST, ORDERS_PORT
 ```
 
-Importing a favorites file again keeps the favorites in step with it, so a team can keep the file in git. Before anything changes, the list shows what the file adds, what it changes (such as a new local port or group) and which favorites it no longer has, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a group the file has; check others to remove them too.
+**Import favorites…** keeps the favorites in step with a file, so a team can keep the file in git and import it again when it changes. Nothing changes until you apply. The dialog says how many favorites the file adds, changes, leaves as they are and no longer has, and lists them under **New**, **Changed** (with each change, such as a new local port or group), **Unchanged** (folded) and **No longer in the file**, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a group the file has; check others to remove them too. **Add favorites…** takes a favorites file the same way, dropped or pasted.
 
 ### Groups
 

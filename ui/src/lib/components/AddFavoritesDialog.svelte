@@ -21,6 +21,7 @@
 	import { coreText } from '../i18n/errors';
 	import { plainOptions } from '../select';
 	import { ALL_NAMESPACES, app, favoriteKey, favoriteLabel, sameResource, type Dialog } from '../state.svelte';
+	import Icon from './Icon.svelte';
 	import Phrase from './Phrase.svelte';
 	import Select from './Select.svelte';
 
@@ -85,12 +86,13 @@
 		return () => previous?.focus();
 	});
 
-	// Opened on chosen objects or a namespace: straight to the plan.
+	// Opened on chosen objects, a namespace or a file: straight to the plan.
 	$effect(() => {
 		untrack(() => {
 			if (dialog.targets?.length) void fromObjects(dialog.targets);
 			else if (dialog.entries?.length) void plan(dialog.entries);
 			else if (dialog.namespace) void fromNamespace();
+			else if (dialog.file) void fromFile(dialog.file);
 		});
 	});
 
@@ -196,6 +198,12 @@
 		}
 		text = await file.text();
 		source = file.name;
+	}
+
+	/** A file chosen with Import favorites: read and checked at once. */
+	async function fromFile(file: File) {
+		await read(file);
+		if (!error && text.trim()) await fromText();
 	}
 
 	/** Checks the entries against the cluster, leaves out ones listed twice, and gives each a local port. */
@@ -383,6 +391,31 @@
 	const blocking = $derived(keeping.filter((r) => r.conflict === 'twice' || r.conflict === 'favorite' || r.local === null));
 	const all = $derived(rows.filter(open));
 
+	/** A file read again, in parts: what it adds, changes and has as it is. */
+	const added = $derived(rows.filter((r) => !r.old && !r.kept));
+	const updated = $derived(rows.filter((r) => r.old));
+	const unchanged = $derived(rows.filter((r) => r.kept));
+	let showUnchanged = $state(false);
+	const sections = $derived([
+		{ title: t('New'), rows: added },
+		{ title: t('Changed'), rows: updated }
+	]);
+
+	const title = $derived.by(() => {
+		if (sync && step === 'plan') return source ? t('Update favorites from {file}', { file: source }) : t('Update favorites');
+		return dialog.file ? t('Import favorites') : t('Add port-forward favorites');
+	});
+
+	/** How much a file read again adds, changes, leaves and no longer has. */
+	const summary = $derived(
+		[
+			plural(added.length, '{n} new', '{n} new'),
+			plural(updated.length, '{n} changed', '{n} changed'),
+			plural(unchanged.length, '{n} unchanged', '{n} unchanged'),
+			plural(removals.length, '{n} no longer in the file', '{n} no longer in the file')
+		].join(' · ')
+	);
+
 	function conflictText(c: PortConflict): string {
 		switch (c) {
 			case 'twice':
@@ -468,11 +501,60 @@
 	}
 </script>
 
+{#snippet planRow(row: Row)}
+	{@const usable = open(row)}
+	<div class="row" class:off={!usable || !row.keep}>
+		<input
+			type="checkbox"
+			bind:checked={row.keep}
+			onchange={() => (settling = settlePorts())}
+			disabled={!usable}
+			aria-label={row.old ? t('Change {name}', { name: label(row) }) : t('Keep {name}', { name: label(row) })}
+		/>
+		<div class="what">
+			{#if row.entry.label}<strong>{row.entry.label}</strong>{/if}
+			<span class="mono">{label(row)}</span>
+			<small>
+				{row.target?.namespace ?? row.entry.namespace ?? defaultNamespace}{row.entry.context && row.entry.context !== context
+					? ` · ${t('from context {name}', { name: row.entry.context })}`
+					: ''}
+			</small>
+			{#if row.problem}
+				<small class="problem">{row.problem}</small>
+			{:else if row.kept}
+				<small>{t('A favorite already')}</small>
+			{:else if row.old}
+				{#each row.changed as field (field)}<small class="change">{changeText(row, field)}</small>{/each}
+			{/if}
+			{#if !row.problem && !row.kept && row.conflict}
+				<small class={row.conflict === 'inUse' ? 'warn' : 'problem'}>{conflictText(row.conflict)}</small>
+			{/if}
+		</div>
+		<span class="port mono">{row.remote ?? row.entry.remote}</span>
+		<span class="local">
+			{#if usable}
+				<input
+					type="number"
+					min="1"
+					max="65535"
+					class="mono"
+					class:chosen={row.chosen}
+					value={row.local ?? ''}
+					aria-label={t('Local port for {name}', { name: label(row) })}
+					title={row.chosen ? t('Chosen by Kubri') : ''}
+					oninput={(e) => typed(row, e.currentTarget.value)}
+					onchange={() => changed(row)}
+				/>
+			{/if}
+		</span>
+	</div>
+{/snippet}
+
 <dialog
 	{@attach lightDismiss}
 	class="dialog"
 	class:wide={step === 'plan'}
-	aria-label={t('Add port-forward favorites')}
+	aria-label={title}
 	aria-busy={!!busy}
 	bind:this={box}
 	oncancel={(e) => {
@@ -480,7 +562,7 @@
 		close();
 	}}
 >
-	<h2>{t('Add port-forward favorites')}</h2>
+	<h2>{title}</h2>
 	{#if step === 'source'}
 		<p class="lead">
 			{t('Paste kubectl port-forward commands, a script with them, or a favorites file. Kubri checks each target and gives it a free local port before it keeps them.')}
@@ -561,7 +643,8 @@
 			/>
 		</p>
 		{#if sync}
-			<p class="lead">{t('The file is read as the list your team keeps: it shows what it adds, changes and no longer has. Favorites of a group the file has are removed when it no longer has them; check others to remove them too.')}</p>
+			<p class="lead">{t('The file is read as the list your team keeps. Nothing changes until you apply. Favorites in a group the file has are removed when the file no longer has them; check others to remove them too.')}</p>
+			<p class="summary">{summary}</p>
 		{/if}
 		{#if skipped.length}
 			<p class="note">{plural(skipped.length, '{n} line was left out', '{n} lines were left out')}</p>
@@ -583,58 +666,29 @@
 				<span class="port">{t('Port')}</span>
 				<span class="local">{t('Local port')}</span>
 			</label>
-			{#each rows as row (row.key)}
-				{@const usable = open(row)}
-				<div class="row" class:off={!usable || !row.keep}>
-					<input
-						type="checkbox"
-						bind:checked={row.keep}
-						onchange={() => (settling = settlePorts())}
-						disabled={!usable}
-						aria-label={row.old ? t('Change {name}', { name: label(row) }) : t('Keep {name}', { name: label(row) })}
-					/>
-					<div class="what">
-						{#if row.entry.label}<strong>{row.entry.label}</strong>{/if}
-						<span class="mono">{label(row)}</span>
-						<small>
-							{row.target?.namespace ?? row.entry.namespace ?? defaultNamespace}{row.entry.context && row.entry.context !== context
-								? ` · ${t('from context {name}', { name: row.entry.context })}`
-								: ''}
-						</small>
-						{#if row.problem}
-							<small class="problem">{row.problem}</small>
-						{:else if row.kept}
-							<small>{t('A favorite already')}</small>
-						{:else if row.old}
-							{#each row.changed as field (field)}<small class="change">{changeText(row, field)}</small>{/each}
-						{/if}
-						{#if !row.problem && !row.kept && row.conflict}
-							<small class={row.conflict === 'inUse' ? 'warn' : 'problem'}>{conflictText(row.conflict)}</small>
-						{/if}
-					</div>
-					<span class="port mono">{row.remote ?? row.entry.remote}</span>
-					<span class="local">
-						{#if usable}
-							<input
-								type="number"
-								min="1"
-								max="65535"
-								class="mono"
-								class:chosen={row.chosen}
-								value={row.local ?? ''}
-								aria-label={t('Local port for {name}', { name: label(row) })}
-								title={row.chosen ? t('Chosen by Kubri') : ''}
-								oninput={(e) => typed(row, e.currentTarget.value)}
-								onchange={() => changed(row)}
-							/>
-						{/if}
-					</span>
-				</div>
-			{/each}
+			{#if sync}
+				{#each sections as section (section.title)}
+					{#if section.rows.length}
+						<div class="section">{section.title} <span class="count">{section.rows.length}</span></div>
+						{#each section.rows as row (row.key)}{@render planRow(row)}{/each}
+					{/if}
+				{/each}
+				{#if unchanged.length}
+					<button type="button" class="section fold" aria-expanded={showUnchanged} onclick={() => (showUnchanged = !showUnchanged)}>
+						<span class="chevron" class:opened={showUnchanged} aria-hidden="true"><Icon name="chevron" size={14} /></span>
+						{t('Unchanged')} <span class="count">{unchanged.length}</span>
+					</button>
+					{#if showUnchanged}
+						{#each unchanged as row (row.key)}{@render planRow(row)}{/each}
+					{/if}
+				{/if}
+			{:else}
+				{#each rows as row (row.key)}{@render planRow(row)}{/each}
+			{/if}
 		</div>
 		{#if removals.length}
 			<div class="plan removals" role="group" aria-label={t('No longer in the file')}>
-				<div class="row head"><span></span><span>{t('No longer in the file')}</span></div>
+				<div class="section">{t('No longer in the file')} <span class="count">{removals.length}</span></div>
 				{#each removals as r (favoriteKey(r.favorite))}
 					<label class="row" class:off={!r.remove}>
 						<input type="checkbox" bind:checked={r.remove} onchange={() => (settling = settlePorts())} aria-label={t('Remove {name}', { name: favoriteLabel(r.favorite) })} />
@@ -800,6 +854,47 @@
 	}
 	.removals .row {
 		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.summary {
+		margin: 0 0 10px;
+		font-size: 13px;
+		font-weight: 600;
+	}
+	.section {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 10px;
+		border: none;
+		border-top: 1px solid var(--border);
+		background: var(--surface-2, var(--surface-1));
+		color: var(--text);
+		font: inherit;
+		font-size: 12px;
+		font-weight: 600;
+		text-align: left;
+	}
+	.removals .section {
+		border-top: none;
+	}
+	.section .count {
+		color: var(--text-muted);
+		font-weight: 400;
+	}
+	.fold {
+		cursor: pointer;
+	}
+	.fold:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	.chevron {
+		display: inline-flex;
+		transform: rotate(-90deg);
+		transition: transform 0.12s;
+	}
+	.chevron.opened {
+		transform: none;
 	}
 	.change {
 		color: var(--accent-strong);

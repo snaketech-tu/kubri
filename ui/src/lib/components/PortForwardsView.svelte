@@ -211,6 +211,14 @@
 		if (canStart) app.dialog = { kind: 'addFavorites' };
 	}
 
+	let importPicker = $state<HTMLInputElement>();
+	/** A favorites file chosen to import: the dialog shows what it adds, changes and removes. */
+	function importFavorites(input: HTMLInputElement) {
+		const file = input.files?.[0];
+		input.value = '';
+		if (file && canStart) app.dialog = { kind: 'addFavorites', file };
+	}
+
 	function exportFavorites() {
 		const context = app.cluster?.context;
 		if (!context) return;
@@ -321,7 +329,11 @@
 				</button>
 			{/if}
 			{#if canStart && app.favorites.here.length}<button class="btn" onclick={exportFavorites} title={t('Save the favorites of this context as a file to share')}>{t('Export favorites')}</button>{/if}
-			{#if canStart}<button class="btn" onclick={addFavorites} title={t('From kubectl commands, a file or every Service of a namespace')}>{t('Add favorites…')}</button>{/if}
+			{#if canStart}
+				<button class="btn" onclick={() => importPicker?.click()} title={t('Add or update the favorites of this context from a file you or your team exported')}>{t('Import favorites…')}</button>
+				<input bind:this={importPicker} type="file" accept=".yaml,.yml,.json" hidden onchange={(e) => importFavorites(e.currentTarget)} />
+				<button class="btn" onclick={addFavorites} title={t('From kubectl commands, a file or every Service of a namespace')}>{t('Add favorites…')}</button>
+			{/if}
 			{#if canStart && forwards.length}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
 			{#if forwards.length > 1}<button class="btn danger" onclick={() => stopPortForwards(forwards.map((f) => f.id))} title={t('Stop every running port-forward, of every context')}>{t('Stop all')}</button>{/if}
 		{/snippet}
