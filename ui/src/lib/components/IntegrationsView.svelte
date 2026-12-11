@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import { t } from '../i18n';
 	import { coreText } from '../i18n/errors';
 	import type { Endpoint, Integration } from '../api';
@@ -55,6 +56,17 @@
 		void context;
 		editing = null;
 		void check();
+	});
+
+	// Asked for one tool, as by the Grafana dialog: its settings open, scrolled into view.
+	$effect(() => {
+		const tool = app.integrationsTool;
+		if (!tool || !configurable.some((i) => i.id === tool)) return;
+		untrack(() => {
+			editing = tool;
+			app.integrationsTool = undefined;
+		});
+		void tick().then(() => document.getElementById(`integration-${tool}`)?.scrollIntoView({ block: 'start' }));
 	});
 
 	function saved() {

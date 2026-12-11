@@ -506,7 +506,6 @@ const de: Record<string, string> = {
 	'Describe': 'Beschreiben',
 	'YAML': 'YAML',
 	'Metrics': 'Metriken',
-	'Logs in Grafana': 'Logs in Grafana',
 	'Grafana…': 'Grafana…',
 	'Logs': 'Logs',
 	'Logs in workspace': 'Logs im Arbeitsbereich',

@@ -79,7 +79,7 @@ Give Grafana's address under **Settings… > At a URL** on the Grafana card of t
 
 ### Logs in Grafana
 
-**Logs in Grafana** in the menu of a namespace, pod, workload or Service opens its logs of the last hour in Grafana's Explore, with the Loki query already set:
+**Grafana…** in the menu of a namespace, pod, workload or Service lists first its logs of the last hour in Grafana's Explore, with the Loki query already set:
 
 | Picked | Query |
 | --- | --- |
