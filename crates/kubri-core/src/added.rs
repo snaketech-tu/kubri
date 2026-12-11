@@ -3,10 +3,12 @@
 //!
 //! Each added context is one file in `kubeconfigs` in Kubri's config folder, with its cluster
 //! and user renamed after the context so they cannot clash with entries of the same name in
-//! other files. They are merged after the files in `KUBECONFIG`, and handed to helm and k9s
-//! plugins the same way.
+//! other files. A context can be added under another name than the one in its file, such as
+//! when every file a company hands out names its context `default`; its cluster and user are
+//! then named after the new name. They are merged after the files in `KUBECONFIG`, and handed
+//! to helm and k9s plugins the same way.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kube::config::{Kubeconfig, NamedAuthInfo, NamedCluster, NamedContext};
@@ -25,8 +27,41 @@ pub struct NewContext {
     pub namespace: Option<String>,
     /// The command it runs to sign in, like `aws` or `gke-gcloud-auth-plugin`.
     pub exec: Option<String>,
-    /// Why it cannot be added; `None` when it can.
+    /// A context with this name is already there, so it can be added only under another name.
+    pub taken: bool,
+    /// Why it cannot be added under any name; `None` when it can.
     pub problem: Option<String>,
+}
+
+/// The names in the kubeconfig Kubri reads. An added context must not take the name of one of
+/// its contexts, nor give its cluster or user the name of one there, as the earlier one would
+/// win the merge and the context would use it.
+#[derive(Debug, Default)]
+pub(crate) struct Taken {
+    contexts: HashSet<String>,
+    /// The names of its clusters and users.
+    entries: HashSet<String>,
+}
+
+impl Taken {
+    pub(crate) fn of(kubeconfig: &Kubeconfig) -> Self {
+        let clusters = kubeconfig.clusters.iter().map(|c| c.name.clone());
+        let users = kubeconfig.auth_infos.iter().map(|a| a.name.clone());
+        Taken {
+            contexts: kubeconfig.contexts.iter().map(|c| c.name.clone()).collect(),
+            entries: clusters.chain(users).collect(),
+        }
+    }
+
+    /// Whether a context added as `name` would clash with what is there.
+    fn has(&self, name: &str) -> bool {
+        self.contexts.contains(name) || self.entries.contains(&entry_name(name))
+    }
+}
+
+/// The name of the cluster and user of the context added as `context`.
+fn entry_name(context: &str) -> String {
+    format!("kubri-{context}")
 }
 
 /// The folder of added contexts.
@@ -52,15 +87,6 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The names of the contexts added in Kubri.
-pub(crate) fn names() -> HashSet<String> {
-    files()
-        .iter()
-        .filter_map(|f| Kubeconfig::read_from(f).ok())
-        .flat_map(|k| k.contexts.into_iter().map(|c| c.name))
-        .collect()
-}
-
 /// Reads pasted or dropped kubeconfig text; several documents are merged.
 pub(crate) fn parse(text: &str) -> Result<Kubeconfig> {
     Kubeconfig::from_yaml(text).map_err(|e| Error::InvalidKubeconfig(e.to_string()))
@@ -77,13 +103,13 @@ fn named(path: &Option<String>) -> Option<&str> {
     path.as_deref().filter(|p| !p.is_empty())
 }
 
-/// The contexts of `new`, and why any of them cannot be added next to `existing`.
+/// The contexts of `new`, whether their names are taken, and why any of them cannot be added.
 ///
 /// `local` says whether a context may run commands and read files on the machine Kubri runs
 /// on. On a web server that machine is the server, and everyone who signs in could use a
 /// context they add to run commands there, or to send a file from there to a server of their
 /// choice as a token. So the server allows it only where it allows local terminals.
-pub(crate) fn inspect(new: &Kubeconfig, existing: &HashSet<String>, local: bool) -> Vec<NewContext> {
+pub(crate) fn inspect(new: &Kubeconfig, taken: &Taken, local: bool) -> Vec<NewContext> {
     new.contexts
         .iter()
         .map(|named_context| {
@@ -111,9 +137,7 @@ pub(crate) fn inspect(new: &Kubeconfig, existing: &HashSet<String>, local: bool)
                 user.and_then(|u| u.auth_provider.as_ref())
                     .and_then(|p| p.config.get("cmd-path").cloned())
             });
-            let problem = if existing.contains(&named_context.name) {
-                Some("A context with this name is already there".to_owned())
-            } else if cluster.is_none() {
+            let problem = if cluster.is_none() {
                 Some(format!("Its cluster `{cluster_name}` is not in the file"))
             } else if user_name.is_some() && user.is_none() {
                 Some(format!("Its user `{}` is not in the file", user_name.clone().unwrap_or_default()))
@@ -141,6 +165,7 @@ pub(crate) fn inspect(new: &Kubeconfig, existing: &HashSet<String>, local: bool)
                 user: user_name,
                 namespace: context.and_then(|c| c.namespace.clone()),
                 exec: command,
+                taken: taken.has(&named_context.name),
                 problem,
             }
         })
@@ -162,15 +187,15 @@ fn file_stem(name: &str) -> String {
     stem.trim_start_matches('.').chars().take(80).collect()
 }
 
-/// The kubeconfig with only `context`, its cluster and user renamed after it.
-fn single(new: &Kubeconfig, context: &str) -> Result<Kubeconfig> {
+/// The kubeconfig with only `context`, named `name`, its cluster and user renamed after `name`.
+fn single(new: &Kubeconfig, context: &str, name: &str) -> Result<Kubeconfig> {
     let named = new
         .contexts
         .iter()
         .find(|c| c.name == context)
         .ok_or_else(|| Error::UnknownContext(context.to_owned()))?;
     let mut entry = named.context.clone().unwrap_or_default();
-    let own = format!("kubri-{context}");
+    let own = entry_name(name);
     let cluster = new
         .clusters
         .iter()
@@ -197,7 +222,7 @@ fn single(new: &Kubeconfig, context: &str) -> Result<Kubeconfig> {
         clusters: cluster.into_iter().collect(),
         auth_infos: user.into_iter().collect(),
         contexts: vec![NamedContext {
-            name: context.to_owned(),
+            name: name.to_owned(),
             context: Some(entry),
             ..named.clone()
         }],
@@ -205,17 +230,18 @@ fn single(new: &Kubeconfig, context: &str) -> Result<Kubeconfig> {
     })
 }
 
-/// Writes one file per context in `names`, readable only by the user since it holds
-/// credentials. Every context must be one [`inspect`] found no problem with, for the same
-/// `local`.
-pub(crate) fn add(
-    dir: &Path,
+/// Each context of `names` with the name it is added under: its own, or the one in `rename`.
+/// Every context must be one [`inspect`] found no problem with, for the same `local`, and every
+/// name must be free.
+fn plan<'a>(
     new: &Kubeconfig,
-    names: &[String],
-    existing: &HashSet<String>,
+    names: &'a [String],
+    rename: &'a BTreeMap<String, String>,
+    taken: &Taken,
     local: bool,
-) -> Result<()> {
-    let checked = inspect(new, existing, local);
+) -> Result<Vec<(&'a str, &'a str)>> {
+    let checked = inspect(new, taken, local);
+    let mut planned = Vec::new();
     for name in names {
         match checked.iter().find(|c| &c.name == name) {
             None => return Err(Error::UnknownContext(name.clone())),
@@ -224,11 +250,46 @@ pub(crate) fn add(
             }
             Some(_) => {}
         }
+        let to = rename.get(name).unwrap_or(name).trim();
+        if to.is_empty() {
+            return Err(Error::Unsupported(format!("{name}: give the context a name")));
+        }
+        if taken.contexts.contains(to) {
+            return Err(Error::Unsupported(format!(
+                "there is already a context named {to}; add it under another name"
+            )));
+        }
+        if taken.entries.contains(&entry_name(to)) {
+            return Err(Error::Unsupported(format!(
+                "there is already a cluster or user named {}; add the context under another name",
+                entry_name(to)
+            )));
+        }
+        if planned.iter().any(|&(_, other)| other == to) {
+            return Err(Error::Unsupported(format!(
+                "two contexts would be named {to}; give each its own name"
+            )));
+        }
+        planned.push((name.as_str(), to));
     }
+    Ok(planned)
+}
+
+/// Writes one file per context in `names`, each under its name in `rename` if it has one there,
+/// readable only by the user since it holds credentials.
+pub(crate) fn add(
+    dir: &Path,
+    new: &Kubeconfig,
+    names: &[String],
+    rename: &BTreeMap<String, String>,
+    taken: &Taken,
+    local: bool,
+) -> Result<()> {
+    let planned = plan(new, names, rename, taken, local)?;
     std::fs::create_dir_all(dir)?;
-    for name in names {
+    for (context, name) in planned {
         // JSON is YAML too, and kubectl, helm and Kubri read it as a kubeconfig.
-        let text = serde_json::to_string_pretty(&single(new, name)?)?;
+        let text = serde_json::to_string_pretty(&single(new, context, name)?)?;
         let stem = file_stem(name);
         let mut path = dir.join(format!("{stem}.yaml"));
         let mut n = 2;
@@ -253,16 +314,15 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     options.open(path)?.write_all(text.as_bytes())
 }
 
-/// Removes the added context `name`; false when it was not added in Kubri.
-pub(crate) fn remove(dir: &Path, name: &str) -> Result<bool> {
-    for file in files_in(dir) {
-        let holds = Kubeconfig::read_from(&file).is_ok_and(|k| k.contexts.iter().any(|c| c.name == name));
-        if holds {
-            std::fs::remove_file(&file)?;
-            return Ok(true);
-        }
+/// Removes `file`, an added context's file; false when it is not one in `dir`. Which file holds
+/// a context comes from the kubeconfig as Kubri reads it, as Kubri may name an added context
+/// otherwise than its file does.
+pub(crate) fn remove(dir: &Path, file: &Path) -> Result<bool> {
+    if !files_in(dir).iter().any(|f| f == file) {
+        return Ok(false);
     }
-    Ok(false)
+    std::fs::remove_file(file)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -306,11 +366,17 @@ contexts:
     #[test]
     fn says_what_can_be_added() {
         let new = parse(FILE).unwrap();
-        let existing: HashSet<String> = ["prod".to_owned()].into();
-        let found = inspect(&new, &existing, true);
+        let taken = Taken {
+            contexts: ["prod".to_owned()].into(),
+            ..Default::default()
+        };
+        let found = inspect(&new, &taken, true);
         let problem = |name: &str| found.iter().find(|c| c.name == name).unwrap().problem.clone();
         assert_eq!(problem("lab"), None);
-        assert!(problem("prod").unwrap().contains("already there"));
+        // A taken name is no problem: the context can be added under another one.
+        assert_eq!(problem("prod"), None);
+        assert!(found.iter().find(|c| c.name == "prod").unwrap().taken);
+        assert!(!found.iter().find(|c| c.name == "lab").unwrap().taken);
         assert!(problem("relative").unwrap().contains("`ca.crt`"));
         assert!(problem("lost").unwrap().contains("`nowhere`"));
         assert_eq!(problem("files"), None);
@@ -326,7 +392,7 @@ contexts:
     #[test]
     fn a_server_runs_no_commands_and_reads_no_files_for_added_contexts() {
         let new = parse(FILE).unwrap();
-        let found = inspect(&new, &HashSet::new(), false);
+        let found = inspect(&new, &Taken::default(), false);
         let problem = |name: &str| found.iter().find(|c| c.name == name).unwrap().problem.clone();
         assert_eq!(problem("lab"), None);
         let prod = problem("prod").unwrap();
@@ -348,10 +414,10 @@ contexts:
         let dir = std::env::temp_dir().join(format!("kubri-added-server-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for name in ["prod", "gcp", "files"] {
-            assert!(add(&dir, &new, &[name.into()], &HashSet::new(), false).is_err());
+            assert!(add(&dir, &new, &[name.into()], &none(), &Taken::default(), false).is_err());
         }
         assert!(files_in(&dir).is_empty());
-        add(&dir, &new, &["lab".into()], &HashSet::new(), false).unwrap();
+        add(&dir, &new, &["lab".into()], &none(), &Taken::default(), false).unwrap();
         assert_eq!(files_in(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -361,9 +427,9 @@ contexts:
         let dir = std::env::temp_dir().join(format!("kubri-added-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let new = parse(FILE).unwrap();
-        let none = HashSet::new();
-        add(&dir, &new, &["lab".into(), "prod".into()], &none, true).unwrap();
-        assert!(add(&dir, &new, &["relative".into()], &none, true).is_err());
+        let free = Taken::default();
+        add(&dir, &new, &["lab".into(), "prod".into()], &none(), &free, true).unwrap();
+        assert!(add(&dir, &new, &["relative".into()], &none(), &free, true).is_err());
         let files = files_in(&dir);
         assert_eq!(files.len(), 2);
 
@@ -390,10 +456,120 @@ contexts:
             assert_eq!(mode & 0o777, 0o600);
         }
 
-        assert!(remove(&dir, "lab").unwrap());
-        assert!(!remove(&dir, "lab").unwrap());
+        let lab = files_in(&dir)
+            .into_iter()
+            .find(|f| Kubeconfig::read_from(f).unwrap().contexts[0].name == "lab")
+            .unwrap();
+        assert!(remove(&dir, &lab).unwrap());
+        assert!(!remove(&dir, &lab).unwrap());
+        // Only files of added contexts.
+        let elsewhere = std::env::temp_dir().join("kubri-not-added.yaml");
+        assert!(!remove(&dir, &elsewhere).unwrap());
         assert_eq!(files_in(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn none() -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+
+    /// A file as some companies hand them out: every one names its context, cluster and user
+    /// `default`.
+    fn handed_out(server: &str, token: &str) -> Kubeconfig {
+        parse(&format!(
+            r#"
+clusters: [{{name: default, cluster: {{server: "{server}"}}}}]
+users: [{{name: default, user: {{token: {token}}}}}]
+contexts: [{{name: default, context: {{cluster: default, user: default}}}}]
+"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn adds_a_context_under_another_name_with_its_own_cluster_and_user() {
+        let dir = std::env::temp_dir().join(format!("kubri-added-renamed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let names = ["default".to_owned()];
+        let as_name = |to: &str| BTreeMap::from([("default".to_owned(), to.to_owned())]);
+        let merged = || {
+            let files = files_in(&dir);
+            let mut merged = Kubeconfig::read_from(&files[0]).unwrap();
+            for file in &files[1..] {
+                merged = merged.merge(Kubeconfig::read_from(file).unwrap()).unwrap();
+            }
+            merged
+        };
+
+        let office = handed_out("https://office:6443", "office-token");
+        add(&dir, &office, &names, &as_name("office"), &Taken::default(), true).unwrap();
+        let lab = handed_out("https://lab:6443", "lab-token");
+        let taken = Taken::of(&merged());
+        // `default` is still free, as the first one was renamed; `office` is not.
+        assert!(!inspect(&lab, &taken, true)[0].taken);
+        let err = add(&dir, &lab, &names, &as_name("office"), &taken, true).unwrap_err();
+        assert!(
+            err.to_string().contains("already a context named office"),
+            "{err}"
+        );
+        assert!(add(&dir, &lab, &names, &as_name(" "), &taken, true).is_err());
+        add(&dir, &lab, &names, &as_name("lab"), &taken, true).unwrap();
+
+        // Each context reaches its own server with its own token after the merge.
+        let merged = merged();
+        use secrecy::ExposeSecret;
+        for (context, server, token) in [
+            ("office", "https://office:6443", "office-token"),
+            ("lab", "https://lab:6443", "lab-token"),
+        ] {
+            let entry = merged.contexts.iter().find(|c| c.name == context).unwrap();
+            let entry = entry.context.as_ref().unwrap();
+            let cluster = merged.clusters.iter().find(|c| c.name == entry.cluster).unwrap();
+            assert_eq!(cluster.cluster.as_ref().unwrap().server.as_deref(), Some(server));
+            let user = entry.user.as_ref().unwrap();
+            let user = merged.auth_infos.iter().find(|a| &a.name == user).unwrap();
+            let secret = user.auth_info.as_ref().unwrap().token.as_ref().unwrap();
+            assert_eq!(secret.expose_secret(), token);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_name_cannot_clash() {
+        let new = parse(FILE).unwrap();
+        let names = ["lab".to_owned(), "gcp".to_owned()];
+        let both = BTreeMap::from([
+            ("lab".to_owned(), "same".to_owned()),
+            ("gcp".to_owned(), "same".to_owned()),
+        ]);
+        let err = plan(&new, &names, &both, &Taken::default(), true).unwrap_err();
+        assert!(
+            err.to_string().contains("two contexts would be named same"),
+            "{err}"
+        );
+        // A cluster or user of the name an added context would give its own also blocks it.
+        let taken = Taken {
+            entries: ["kubri-mine".to_owned()].into(),
+            ..Default::default()
+        };
+        let mine = BTreeMap::from([("lab".to_owned(), "mine".to_owned())]);
+        let err = plan(&new, &names[..1], &mine, &taken, true).unwrap_err();
+        assert!(
+            err.to_string().contains("a cluster or user named kubri-mine"),
+            "{err}"
+        );
+        let planned = plan(&new, &names, &mine, &Taken::default(), true).unwrap();
+        assert_eq!(planned, [("lab", "mine"), ("gcp", "gcp")]);
+        // Spaces around a name are left out, before it is checked.
+        let spaced = BTreeMap::from([("lab".to_owned(), " office ".to_owned())]);
+        let taken = Taken {
+            contexts: ["office".to_owned()].into(),
+            ..Default::default()
+        };
+        let err = plan(&new, &names[..1], &spaced, &taken, true).unwrap_err();
+        assert!(err.to_string().contains("context named office;"), "{err}");
+        let planned = plan(&new, &names[..1], &spaced, &Taken::default(), true).unwrap();
+        assert_eq!(planned, [("lab", "office")]);
     }
 
     #[test]

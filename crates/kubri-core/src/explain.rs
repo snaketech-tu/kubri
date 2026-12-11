@@ -95,6 +95,21 @@ pub struct ExplainSettings {
     pub base_url: String,
     /// Empty for the default model, where the provider has one.
     pub model: String,
+    /// The model and address of the providers not picked now, so that picking one again, or
+    /// turning Explain on again, brings them back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ProviderChoice>>", optional)]
+    pub others: Vec<ProviderChoice>,
+}
+
+/// The model and address kept for a provider while another one is picked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct ProviderChoice {
+    pub provider: Provider,
+    pub base_url: String,
+    pub model: String,
 }
 
 impl ExplainSettings {
@@ -279,6 +294,32 @@ fn kind_of(value: &Value) -> String {
         .to_owned()
 }
 
+/// Keeps the model and address of the provider picked before, and gives `value` those kept for
+/// its provider when it names none, as when only the provider was picked. Returns the address
+/// kept for the new provider, which its stored key belongs to.
+fn switch_provider(old: &ExplainSettings, value: &mut ExplainSettings) -> String {
+    let mut others = old.others.clone();
+    others.retain(|o| o.provider != old.provider);
+    if old.provider != Provider::None && (!old.model.is_empty() || !old.base_url.is_empty()) {
+        others.push(ProviderChoice {
+            provider: old.provider,
+            base_url: old.base_url.clone(),
+            model: old.model.clone(),
+        });
+    }
+    let kept = others
+        .iter()
+        .position(|o| o.provider == value.provider)
+        .map(|i| others.remove(i))
+        .unwrap_or_default();
+    if value.model.is_empty() && value.base_url.is_empty() {
+        value.model = kept.model;
+        value.base_url.clone_from(&kept.base_url);
+    }
+    value.others = others;
+    kept.base_url
+}
+
 impl Kubri {
     pub fn set_explain_settings(&self, value: ExplainSettings) -> Result<crate::Settings> {
         let mut value = value.normalized()?;
@@ -289,11 +330,12 @@ impl Kubri {
             value.base_url.clear();
         }
         let old = self.settings().explain;
-        // The address the provider had before; another provider had its own address.
+        // The address the provider had before: its own while picked, else the one kept for it.
         let old_url = if old.provider == value.provider {
-            old.base_url.as_str()
+            value.others = old.others.clone();
+            old.base_url.clone()
         } else {
-            ""
+            switch_provider(&old, &mut value)
         };
         let moved = value.base_url != old_url;
         // On a Kubri shared by a team, a member's own address would get everyone's questions,
@@ -811,6 +853,7 @@ mod tests {
                 provider: Provider::Anthropic,
                 base_url: base_url.into(),
                 model: String::new(),
+                ..Default::default()
             })
         };
         set(&kubri, "").unwrap();
@@ -836,6 +879,56 @@ mod tests {
     }
 
     #[test]
+    fn picking_a_provider_again_brings_back_its_model_address_and_key() {
+        let dir = std::env::temp_dir().join(format!("kubri-explain-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kubri = Kubri::from_kubeconfig(Default::default());
+        kubri.settings_file().path = Some(dir.join("settings.json"));
+        let pick = |provider: Provider| {
+            kubri
+                .set_explain_settings(ExplainSettings {
+                    provider,
+                    ..Default::default()
+                })
+                .unwrap()
+                .explain
+        };
+        kubri
+            .set_explain_settings(ExplainSettings {
+                provider: Provider::OpenAi,
+                base_url: "http://localhost:11434/v1".into(),
+                model: "llama3.2".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let key = key_path_in(&dir, Provider::OpenAi).unwrap();
+        write_key(&key, Some("sk-local")).unwrap();
+        // Off, then another provider, then back: the model, address and key are still there.
+        assert_eq!(pick(Provider::None).others.len(), 1);
+        assert_eq!(pick(Provider::Anthropic).model, "");
+        let back = pick(Provider::OpenAi);
+        assert_eq!(
+            (back.base_url.as_str(), back.model.as_str()),
+            ("http://localhost:11434/v1", "llama3.2")
+        );
+        assert!(back.others.is_empty());
+        assert_eq!(read_key(&key).as_deref(), Some("sk-local"));
+        // Naming a model of its own when picking it takes that one instead.
+        pick(Provider::Anthropic);
+        let own = kubri
+            .set_explain_settings(ExplainSettings {
+                provider: Provider::OpenAi,
+                model: "qwen3".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .explain;
+        assert_eq!((own.base_url.as_str(), own.model.as_str()), ("", "qwen3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn settings_pick_defaults() {
         let off = ExplainSettings::default();
         assert_eq!(off.endpoint(), None);
@@ -852,6 +945,7 @@ mod tests {
             provider: Provider::OpenAi,
             base_url: " http://localhost:11434/v1/ ".into(),
             model: "llama3.2".into(),
+            ..Default::default()
         }
         .normalized()
         .unwrap();
@@ -980,6 +1074,7 @@ mod tests {
             provider: Provider::Anthropic,
             base_url: url,
             model: String::new(),
+            ..Default::default()
         };
         let answer = ask(&settings, Some("sk-test"), "Why? token=abc").await.unwrap();
         assert_eq!(answer.text, "Fix the image tag.");
@@ -1003,6 +1098,7 @@ mod tests {
             provider: Provider::OpenAi,
             base_url: format!("{url}/v1"),
             model: "llama3.2".into(),
+            ..Default::default()
         };
         let answer = ask(&settings, None, "Why?").await.unwrap();
         assert_eq!(answer.text, "OOMKilled.");
@@ -1021,6 +1117,7 @@ mod tests {
             provider: Provider::OpenRouter,
             base_url: format!("{url}/api/v1"),
             model: String::new(),
+            ..Default::default()
         };
         let answer = ask(&settings, Some("sk-or-v1-abc"), "Why?").await.unwrap();
         assert_eq!(answer.text, "Raise the limit.");

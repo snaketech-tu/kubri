@@ -9,6 +9,10 @@ export type NewContext = { name: string, server: string | null, user: string | n
  */
 exec: string | null, 
 /**
- * Why it cannot be added; `None` when it can.
+ * A context with this name is already there, so it can be added only under another name.
+ */
+taken: boolean, 
+/**
+ * Why it cannot be added under any name; `None` when it can.
  */
 problem: string | null, };

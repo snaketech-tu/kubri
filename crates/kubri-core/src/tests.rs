@@ -613,7 +613,10 @@ contexts: [{name: eks, context: {cluster: c, user: u}}]
 "#;
     let found = kubri.inspect_kubeconfig(text).await.unwrap();
     assert!(found[0].problem.as_deref().unwrap().contains("running `aws`"));
-    let err = kubri.add_contexts(text, &["eks".into()]).await.unwrap_err();
+    let err = kubri
+        .add_contexts(text, &["eks".into()], &Default::default())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("KUBRI_LOCAL_TERMINAL=true"), "{err}");
     kubri.local_terminal.store(true, Ordering::Relaxed);
     let found = kubri.inspect_kubeconfig(text).await.unwrap();

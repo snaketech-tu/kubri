@@ -66,7 +66,7 @@
 	<form onsubmit={save}>
 		<h2>{t('Label templates')}</h2>
 		<p class="muted">
-			{t('Some log collectors give logs other label names, such as exported_namespace. A template names them once; each context picks one on its integrations page. Leave a field empty for the usual name.')}
+			{t('Some log collectors and dashboards use other label names, such as exported_namespace. A template names them once; each context picks one on its integrations page, and its logs and Grafana dashboards use those names. Leave a field empty for the usual name.')}
 		</p>
 		{#each templates as template, i (i)}
 			<fieldset>
