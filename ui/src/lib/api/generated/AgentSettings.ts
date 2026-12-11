@@ -5,7 +5,8 @@
  */
 export type AgentSettings = { 
 /**
- * Serve MCP over HTTP on localhost, from the running app. Over stdio it is always there.
+ * Serve MCP over HTTP on localhost, from the running app; on unless turned off. Over stdio
+ * it is always there.
  */
 http: boolean, 
 /**

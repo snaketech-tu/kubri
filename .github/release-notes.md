@@ -10,6 +10,7 @@ This update keeps port-forwards running through rollouts, shows what fails right
 - Contexts with the same name in different kubeconfig files all show, each named after its file.
 - Grafana dashboards can be pasted, with fixed values per context.
 - Explain can use Antigravity.
+- AI agents can connect without turning anything on first.
 - The settings are on five pages.
 - The desktop app can offer betas of the next release, under **Updates** in the settings.
 

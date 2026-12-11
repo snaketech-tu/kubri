@@ -28,7 +28,7 @@ export const NO_CONTEXT_SETTINGS: ContextSettings = {
 const DEFAULT_SETTINGS: Settings = {
 	contexts: {},
 	diff: { scale: false, restart: false, image: true, labels: true },
-	agents: { http: false, port: 7879, secrets: false },
+	agents: { http: true, port: 7879, secrets: false },
 	explain: { provider: 'none', baseUrl: '', model: '' },
 	debug: { image: 'busybox' },
 	columns: {},
