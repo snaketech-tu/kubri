@@ -7,11 +7,12 @@ Kubri finds the tools most clusters run and uses them without setup. Open **Inte
 | Prometheus | A Service like kube-prometheus-stack's `…-prometheus`, `prometheus-server` or `prometheus-operated` | Charts for pods, workloads, nodes and namespaces, and an hour of history in the overview. |
 | Grafana | A Service like `…-grafana` or `grafana` | The logs of the object you pick in Grafana's Explore, and links to the dashboards that show it, opened already filtered. |
 | Loki | A Service like `loki`, `loki-gateway` or `loki-read` | Log history beyond a pod's lifetime, in the log workspace. |
+| Alertmanager | A Service like kube-prometheus-stack's `…-alertmanager` or `alertmanager-operated` | A button in the Overview that opens it, with the alerts that fire and their silences. |
 | Flux | The `kustomize.toolkit.fluxcd.io` or `helm.toolkit.fluxcd.io` API group | State, revision and managed objects of Kustomizations, HelmReleases and sources; reconcile, suspend and resume. |
-| Argo CD | The `argoproj.io` Applications | Sync state, health and managed objects of Applications; sync, refresh and auto-sync. |
+| Argo CD | The `argoproj.io` Applications, and the Service `argocd-server` for its web UI | Sync state, health and managed objects of Applications; sync, refresh and auto-sync. A button in the Overview opens Argo CD. |
 | cert-manager | The `cert-manager.io` API group | Expiry and readiness of Certificates in their list, the Overview and Checks; renew now. |
 
-Kubri reaches Prometheus, Grafana and Loki through the API server's service proxy, with your kubeconfig's credentials, so nothing has to be exposed or port-forwarded. Your user needs `get` on `services/proxy` in their namespace, which cluster admins have. Only opening Grafana in the browser needs a port-forward, which Kubri starts the first time and keeps under Port-forwards.
+Kubri reaches Prometheus, Grafana, Loki, Alertmanager and Argo CD through the API server's service proxy, with your kubeconfig's credentials, so nothing has to be exposed or port-forwarded. Your user needs `get` on `services/proxy` in their namespace, which cluster admins have. Only opening a tool in the browser needs a port-forward, which Kubri starts the first time and keeps under Port-forwards.
 
 ## Pointing elsewhere
 
@@ -51,7 +52,7 @@ A node's charts come from node-exporter when it runs, and from cAdvisor otherwis
 
 With Prometheus, the **Usage trend** in the overview starts with the last hour of measured use instead of only what Kubri saw since it opened.
 
-The header of the Overview (`:pulses`) has a button for each of Grafana and Prometheus that Kubri can open, with its logo, which opens the tool in your browser. A tool on a Service is reached through a port-forward Kubri starts the first time. **Loki** shows when Grafana is there too, as Loki has no page of its own: it opens the logs of the namespace the Overview shows, or of every namespace, in Grafana's Explore.
+The header of the Overview (`:pulses`) has a button for each of Grafana, Prometheus, Alertmanager and Argo CD that Kubri can open, with its logo, which opens the tool in your browser. Argo CD needs its Service `argocd-server`, which Kubri asks over HTTPS when it offers it; the browser may warn about Argo CD's own certificate. A tool on a Service is reached through a port-forward Kubri starts the first time. **Loki** shows when Grafana is there too, as Loki has no page of its own: it opens the logs of the namespace the Overview shows, or of every namespace, in Grafana's Explore.
 
 ## Right-sizing
 

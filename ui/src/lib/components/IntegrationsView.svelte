@@ -15,6 +15,7 @@
 		prometheus: { install: 'https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack', text: t('Charts of CPU, memory, restarts, network and requests for pods, workloads and nodes (m), and an hour of history in the overview.') },
 		grafana: { install: 'https://grafana.com/docs/grafana/latest/setup-grafana/installation/kubernetes/', text: t('The logs of the namespace, pod, workload or Service you pick in Grafana’s Explore, and the dashboards that show it.') },
 		loki: { install: 'https://grafana.com/docs/loki/latest/setup/install/helm/', text: t('Log history beyond a pod’s lifetime, in the log workspace.') },
+		alertmanager: { install: 'https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack', text: t('The alerts that fire and their silences, opened from the overview.') },
 		flux: {
 			install: 'https://fluxcd.io/flux/installation/',
 			text: t('Kustomizations, HelmReleases and their sources.'),
@@ -26,7 +27,7 @@
 		},
 		argocd: {
 			install: 'https://argo-cd.readthedocs.io/en/stable/getting_started/',
-			text: t('Applications, their sync state and health.'),
+			text: t('Applications, their sync state and health, and Argo CD itself from the overview.'),
 			kinds: [{ group: 'argoproj.io', plural: 'applications', label: 'Applications' }]
 		},
 		certManager: {

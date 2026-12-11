@@ -10,8 +10,12 @@ function tool(id: Integration['id'], more: Partial<Integration> = {}): Integrati
 
 describe('the tools the Overview opens', () => {
 	it('are the ones found that answer, in a fixed order', () => {
-		const items = [tool('loki'), tool('prometheus'), tool('grafana'), tool('flux', { endpoint: null })];
-		expect(browserTools({ items })).toEqual(['grafana', 'prometheus', 'loki']);
+		const items = [tool('argocd'), tool('loki'), tool('alertmanager'), tool('prometheus'), tool('grafana'), tool('flux', { endpoint: null })];
+		expect(browserTools({ items })).toEqual(['grafana', 'prometheus', 'alertmanager', 'loki', 'argocd']);
+	});
+
+	it('leave out Argo CD when Kubri knows it only by its resources', () => {
+		expect(browserTools({ items: [tool('argocd', { endpoint: null })] })).toEqual([]);
 	});
 
 	it('leave out tools that are off, missing or do not answer', () => {
