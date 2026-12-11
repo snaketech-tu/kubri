@@ -2099,6 +2099,8 @@ const de: Record<string, string> = {
 	'Kubri keeps the contexts you add in its own folder, readable only by you, and leaves your kubeconfig files as they are. helm and k9s plugins see them too.': 'Kubri bewahrt hinzugefügte Kontexte in einem eigenen Ordner auf, den nur du lesen kannst, und lässt deine kubeconfig-Dateien, wie sie sind. helm und k9s-Plugins sehen sie auch.',
 	'Drop a kubeconfig file here': 'kubeconfig-Datei hier ablegen',
 	'Drop a kubeconfig file here, or': 'kubeconfig-Datei hier ablegen oder',
+	'Drop kubeconfig files here': 'kubeconfig-Dateien hier ablegen',
+	'Drop kubeconfig files here, or': 'kubeconfig-Dateien hier ablegen oder',
 	'Choose file…': 'Datei wählen…',
 	'Or paste it (from {source})': 'Oder einfügen (aus {source})',
 	'Or paste it': 'Oder einfügen',
@@ -2127,8 +2129,9 @@ const de: Record<string, string> = {
 	'{names} is the same as in an earlier file, so it is listed once.': '{names} steht genauso in einer früheren Datei und wird deshalb einmal aufgeführt.',
 	'{names} are the same as in an earlier file, so they are listed once.': '{names} stehen genauso in einer früheren Datei und werden deshalb einmal aufgeführt.',
 	'Same name in several files': 'Gleicher Name in mehreren Dateien',
-	'Kubri tells these contexts apart by the names in the first column. Give each a display name to show it by in Kubri; kubectl and plugins keep using the names.':
-		'Kubri unterscheidet diese Kontexte an den Namen in der ersten Spalte. Gib jedem einen Anzeigenamen, unter dem Kubri ihn zeigt; kubectl und Plugins nutzen weiter die Namen.',
+	'Kubri tells these contexts apart by the names in the first column. Give each a display name to show it by in Kubri; kubectl and plugins keep using the names. A display name is saved when you press Enter or leave the field.':
+		'Kubri unterscheidet diese Kontexte an den Namen in der ersten Spalte. Gib jedem einen Anzeigenamen, unter dem Kubri ihn zeigt; kubectl und Plugins nutzen weiter die Namen. Ein Anzeigename wird gespeichert, wenn du Enter drückst oder das Feld verlässt.',
+	'Saved': 'Gespeichert',
 	'Display name of {name}': 'Anzeigename von {name}',
 	'{from} is called {to} in Kubri, as an earlier file has another {from}.':
 		'{from} heißt in Kubri {to}, weil eine frühere Datei einen anderen Kontext {from} hat.',

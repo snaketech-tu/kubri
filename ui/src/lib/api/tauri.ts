@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { writeQueue } from './queue';
 import { caller } from './rpc';
 import type { Backend, LogEvent, TableEvent, TerminalEvent, TerminalSession, UpdateProgress } from './types';
@@ -63,6 +64,12 @@ export const tauriBackend: Backend = {
 	chooseKubeconfigFiles: () => invoke('choose_kubeconfig_files'),
 	addKubeconfigFiles: (paths) => invoke('add_kubeconfig_files', { paths }),
 	removeKubeconfigFile: (path) => invoke('remove_kubeconfig_file', { path }),
+	// The window takes dropped files itself, so the page gets their paths only through Tauri.
+	onFileDrop: (on) =>
+		getCurrentWebview().onDragDropEvent(({ payload }) => {
+			if (payload.type === 'drop') on({ type: 'drop', paths: payload.paths });
+			else on({ type: payload.type === 'leave' ? 'leave' : 'over' });
+		}),
 	takeSnapshot: (namespace) => invoke('take_snapshot', { namespace }),
 	openSnapshot: async (file) =>
 		invoke('open_snapshot', new Uint8Array(await file.arrayBuffer()), { headers: { 'x-name': encodeURIComponent(file.name) } }),

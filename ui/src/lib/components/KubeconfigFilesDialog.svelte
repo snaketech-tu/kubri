@@ -20,12 +20,35 @@
 	// Read once: the start page in the browser opens straight to copying contexts.
 	const direct = untrack(() => app.kubeconfigFilesOpen === 'copy');
 	let copying = $state(direct);
+	/** Files are dragged over the window. */
+	let dragging = $state(false);
 
 	$effect(() => {
 		const previous = document.activeElement as HTMLElement | null;
 		box?.showModal();
 		void refresh();
 		return () => previous?.focus();
+	});
+
+	// In the desktop app, files dropped anywhere on the window while this is open are loaded.
+	$effect(() => {
+		if (direct || !backend.onFileDrop) return;
+		let stop: (() => void) | undefined;
+		let gone = false;
+		void backend
+			.onFileDrop((event) => {
+				if (copying) return;
+				dragging = event.type === 'over';
+				if (event.type === 'drop' && !busy) void load(event.paths);
+			})
+			.then((unlisten) => {
+				if (gone) unlisten();
+				else stop = unlisten;
+			});
+		return () => {
+			gone = true;
+			stop?.();
+		};
 	});
 
 	function close() {
@@ -175,6 +198,10 @@
 		{/if}
 
 		{#if desktop}
+			<div class="drop" class:dragging role="region" aria-label={t('Drop kubeconfig files here')}>
+				<span>{t('Drop kubeconfig files here, or')}</span>
+				<button type="button" class="primary" onclick={choose} disabled={busy}>{t('Choose files…')}</button>
+			</div>
 			<form
 				class="load"
 				onsubmit={(e) => {
@@ -184,7 +211,6 @@
 			>
 				<input bind:value={path} placeholder={t('~/.kube/lab.yaml')} aria-label={t('Path of a kubeconfig file')} spellcheck="false" disabled={busy} />
 				<button type="submit" class="secondary" disabled={busy || !path.trim()}>{t('Load')}</button>
-				<button type="button" class="primary" onclick={choose} disabled={busy}>{t('Choose files…')}</button>
 			</form>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -301,6 +327,28 @@
 	}
 	.renamed :global(code) {
 		font-family: var(--mono);
+	}
+	.drop {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
+		margin: 0 0 10px;
+		padding: 18px;
+		border: 1.5px dashed var(--border);
+		border-radius: 10px;
+		color: var(--text-muted);
+		font-size: 13px;
+	}
+	.drop.dragging {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 6%, var(--surface-1));
+	}
+	.drop button {
+		padding: 8px 14px;
+		border-radius: 8px;
+		white-space: nowrap;
 	}
 	.load {
 		display: flex;
