@@ -533,6 +533,12 @@ async fn grafana_shows_the_logs_of_the_object_picked() {
         .unwrap();
     assert_eq!(logs.title, "Logs of namespace shop");
     assert_eq!(query(&logs), r#"{namespace="shop"}"#);
+    let logs = kubri.grafana_namespace_logs(Some("shop")).await.unwrap();
+    assert_eq!(logs.title, "Logs of namespace shop");
+    assert_eq!(query(&logs), r#"{namespace="shop"}"#);
+    let logs = kubri.grafana_namespace_logs(None).await.unwrap();
+    assert_eq!(logs.title, "Logs of every namespace");
+    assert_eq!(query(&logs), r#"{namespace=~".+"}"#);
     let logs = kubri
         .grafana_logs(&object("", "configmaps", Some("shop"), "settings"))
         .await

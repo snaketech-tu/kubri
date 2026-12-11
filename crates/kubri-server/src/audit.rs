@@ -429,6 +429,7 @@ const UNRECORDED: &[&str] = &[
     "usageHistory",
     "dashboards",
     "grafanaLogs",
+    "grafanaNamespaceLogs",
     "integrationUrl",
     "lokiLogs",
     "portForwards",

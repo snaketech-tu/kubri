@@ -51,6 +51,8 @@ A node's charts come from node-exporter when it runs, and from cAdvisor otherwis
 
 With Prometheus, the **Usage trend** in the overview starts with the last hour of measured use instead of only what Kubri saw since it opened.
 
+The header of the Overview (`:pulses`) has a button for each of Grafana and Prometheus that Kubri can open, with its logo, which opens the tool in your browser. A tool on a Service is reached through a port-forward Kubri starts the first time. **Loki** shows when Grafana is there too, as Loki has no page of its own: it opens the logs of the namespace the Overview shows, or of every namespace, in Grafana's Explore.
+
 ## Right-sizing
 
 **Right-sizing** (`:rightsizing`, in the sidebar) compares what each container of the namespace's Deployments, StatefulSets and DaemonSets requests with what it uses:

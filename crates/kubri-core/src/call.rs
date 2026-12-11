@@ -315,6 +315,9 @@ calls! {
     Dashboards { target: ObjectRef } -> Dashboards => |kubri| kubri.dashboards(&target).await?;
     /// An object's logs in Grafana.
     GrafanaLogs { target: ObjectRef } -> DashboardLink => |kubri| kubri.grafana_logs(&target).await?;
+    /// The logs of a namespace, or of every namespace, in Grafana.
+    GrafanaNamespaceLogs { namespace: Option<String> } -> DashboardLink =>
+        |kubri| kubri.grafana_namespace_logs(self::namespace(&namespace)).await?;
     /// The address that opens an integration.
     IntegrationUrl { id: String } -> String => |kubri| kubri.integration_url(&id).await?;
     /// Log lines from Loki.
