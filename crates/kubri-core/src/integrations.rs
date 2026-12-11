@@ -1422,10 +1422,7 @@ impl crate::Kubri {
     pub async fn grafana_logs(&self, target: &ObjectRef) -> Result<grafana::DashboardLink> {
         let session = self.object_session(target).await?;
         let kind = session.info_for(&target.resource)?.kind.clone();
-        let integrations = self.integrations(false).await?;
-        let endpoint = integrations.endpoint("grafana").cloned().ok_or_else(|| {
-            Error::Unsupported("no Grafana found; give its URL on the integrations page".into())
-        })?;
+        let endpoint = self.grafana_endpoint().await?;
         let own = (target.resource.group.is_empty() && matches!(kind.as_str(), "Pod" | "Service"))
             || matches!(
                 (target.resource.group.as_str(), kind.as_str()),
@@ -1459,6 +1456,41 @@ impl crate::Kubri {
             path: grafana::explore_path(source.as_deref(), &query),
             filled: Vec::new(),
         })
+    }
+
+    /// The logs of a namespace, or of every namespace for `None`, in Grafana's Explore.
+    pub async fn grafana_namespace_logs(&self, namespace: Option<&str>) -> Result<grafana::DashboardLink> {
+        let session = self.session().await?;
+        let endpoint = self.grafana_endpoint().await?;
+        let labels = self.loki_labels(&session.info.context);
+        let (title, query) = match namespace {
+            Some(namespace) => (
+                format!("Logs of namespace {namespace}"),
+                loki::namespace_query(namespace, &labels),
+            ),
+            None => (
+                "Logs of every namespace".to_owned(),
+                loki::all_namespaces_query(&labels),
+            ),
+        };
+        let source = self.grafana_loki_source(&session, &endpoint).await;
+        Ok(grafana::DashboardLink {
+            title,
+            folder: "Explore".into(),
+            path: grafana::explore_path(source.as_deref(), &query),
+            filled: Vec::new(),
+        })
+    }
+
+    /// Where Grafana is, or why there is none to open.
+    async fn grafana_endpoint(&self) -> Result<Endpoint> {
+        self.integrations(false)
+            .await?
+            .endpoint("grafana")
+            .cloned()
+            .ok_or_else(|| {
+                Error::Unsupported("no Grafana found; give its URL on the integrations page".into())
+            })
     }
 
     /// The Loki data source to show logs from: the one in the settings, else the one Grafana

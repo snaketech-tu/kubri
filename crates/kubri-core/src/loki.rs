@@ -94,6 +94,11 @@ pub(crate) fn namespace_query(namespace: &str, labels: &Labels) -> String {
     format!("{{{}={}}}", labels.namespace, quoted(namespace))
 }
 
+/// The stream selector for all lines of every namespace: Loki wants a matcher that is not empty.
+pub(crate) fn all_namespaces_query(labels: &Labels) -> String {
+    format!("{{{}=~\".+\"}}", labels.namespace)
+}
+
 /// The stream selector for an object's pods, by their names: a pod's own, those a workload's
 /// controller gives, or for a Service those of the pods it selects now, as log collectors label
 /// lines with the pod but rarely with its labels.
@@ -243,6 +248,7 @@ mod tests {
             "{exported_namespace=\"shop\", pod=\"web-1\", k8s_container_name=\"app\"}"
         );
         assert_eq!(namespace_query("shop", &labels), "{exported_namespace=\"shop\"}");
+        assert_eq!(all_namespaces_query(&labels), "{exported_namespace=~\".+\"}");
         let answer = serde_json::json!({ "status": "success", "data": { "result": [
             { "stream": { "exported_namespace": "shop", "pod": "web-1", "k8s_container_name": "app" },
               "values": [["1700000000000000000", "hello"]] }

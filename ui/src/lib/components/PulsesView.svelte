@@ -22,6 +22,7 @@
 	import OtherContexts from './OtherContexts.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import Sparkline from './Sparkline.svelte';
+	import ToolLinks from './ToolLinks.svelte';
 
 	const REFRESH_MS = 30_000;
 	/** Recent warnings the overview lists; the events list has them all. */
@@ -349,6 +350,7 @@
 				</p>
 			</div>
 			<div class="state">
+				<ToolLinks {namespace} />
 				<!-- One line: the cards below count pods and workloads, so it says what needs a look. -->
 				{#if attention.length}
 					<span class="tag warn" role="status"><Icon name="warning" size={14} />{plural(attention.length, '{n} needs attention', '{n} need attention')}</span>

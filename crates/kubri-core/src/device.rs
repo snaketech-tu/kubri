@@ -106,9 +106,9 @@ impl Call {
             | GetObject | GetObjectElsewhere | Preview | Drill | UsedBy | ManagedBy | Events | MemoryFix
             | Scheduling | ServiceCheck | Capacity | RightSizing | Search | FleetCluster | Views
             | RenderView | Metrics | Pulse | Xray | Graph | Sanitize | Rbac | Permissions | Integrations
-            | Charts | UsageHistory | Dashboards | GrafanaLogs | IntegrationUrl | LokiLogs | HelmReleases
-            | HelmRelease | HelmHistory | HelmVersion | LatestRelease | K9sConfig | K9sSkin
-            | LocalTerminalInfo => Effect::Reads,
+            | Charts | UsageHistory | Dashboards | GrafanaLogs | GrafanaNamespaceLogs | IntegrationUrl
+            | LokiLogs | HelmReleases | HelmRelease | HelmHistory | HelmVersion | LatestRelease
+            | K9sConfig | K9sSkin | LocalTerminalInfo => Effect::Reads,
         }
     }
 }
