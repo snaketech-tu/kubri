@@ -15,4 +15,14 @@ grafanaLogs: string,
 /**
  * The label template whose names the logs use, by name; empty for the usual names.
  */
-labels: string, };
+labels: string, 
+/**
+ * Grafana dashboards given by their address, for a Grafana whose list Kubri cannot read,
+ * such as one behind a client certificate.
+ */
+dashboards?: Array<string>, 
+/**
+ * Values every dashboard gets for the variables it has, such as `cluster` in a Grafana
+ * shared by several clusters.
+ */
+grafanaVariables?: { [key in string]: string }, };

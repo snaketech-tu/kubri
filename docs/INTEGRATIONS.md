@@ -109,6 +109,12 @@ Some log collectors give logs other label names, such as `exported_namespace` in
 
 A dashboard fits when it has a variable Kubri can fill, like `pod`, `workload`, `deployment` or `node`, with the namespace too (by the names of the context's [label template](#other-label-names), where it picks one), and opens with those variables set. Dashboards come from Grafana's own list and from the ConfigMaps labeled `grafana_dashboard` that kube-prometheus-stack and most charts ship, so they show even when Grafana needs a login. For a Grafana given by URL that needs a login, a service account token with the Viewer role under **Token** lets Kubri read its list and its data sources. Kubri reads them again after five minutes.
 
+#### Dashboards Kubri cannot find
+
+A Grafana behind a client certificate, or one outside the cluster that holds dashboards for several clusters, has dashboards Kubri cannot list. Under **Dashboards Kubri cannot find** in the **Grafana…** dialog, paste the address of such a dashboard from your browser, with its variables set, like `https://grafana.example.com/d/abc/pods?var-cluster=prod&var-namespace=shop&var-pod=web-1`. Kubri takes the variables in the address as the dashboard's own, so it lists the dashboard for every object whose variables it can fill in, and keeps the rest of the address as it is. When you gave Grafana's URL, the address must be on that Grafana.
+
+**Fixed values**, such as `cluster=prod-eu`, are values every dashboard of the context gets for the variables it has. Set them for each context when one Grafana shows several clusters, so a dashboard opens on the right one. Both are kept in the context's settings.
+
 ## Loki
 
 In the log workspace (<kbd>l</kbd>), **Loki history** in the source menu shows what Loki kept over the last 15 minutes to 7 days, including pods that no longer exist. The LogQL field starts with the object's own query (by pod name for pods and workloads, by the names of the pods it selects for a Service, and the container when one is picked) and runs any other with **Run**. The lines take the same search, levels, fields, table and export as live logs. A query returns at most 5000 lines, the newest; a note at the top says when there were more.
