@@ -751,10 +751,13 @@ impl Kubri {
             // new address needs it typed again, so it cannot be sent somewhere else.
             let same = value.integrations.grafana.trim().trim_end_matches('/') == old.integrations.grafana;
             *token = if same {
-                old.integrations.grafana_token
+                old.integrations.grafana_token.clone()
             } else {
                 String::new()
             };
+        }
+        if self.act_as().is_some() && *token != old.integrations.grafana_token {
+            return Err(Error::Unsupported(crate::integrations::NO_TEAM_TOKEN.into()));
         }
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
@@ -1007,6 +1010,35 @@ mod tests {
         for prometheus in ["http://prometheus.monitoring.svc:9090", "off", ""] {
             member.set_context_settings("prod", with(prometheus, "")).unwrap();
         }
+    }
+
+    #[test]
+    fn team_members_keep_the_grafana_token_of_the_server() {
+        let kubri = crate::Kubri::from_kubeconfig(Default::default());
+        let member = kubri.for_person(crate::ActAs::Impersonate(crate::Person {
+            name: "mallory".into(),
+            groups: vec![],
+        }));
+        let with = |token: &str| ContextSettings {
+            integrations: crate::IntegrationSettings {
+                grafana: "https://grafana.example.com".into(),
+                grafana_token: token.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        kubri.set_context_settings("prod", with("glsa_server")).unwrap();
+        // Sent back as the UI got it, it stays.
+        member.set_context_settings("prod", with(KEPT_TOKEN)).unwrap();
+        // One of their own, or none, would change it for everyone.
+        for token in ["glsa_mallory", ""] {
+            let err = member.set_context_settings("prod", with(token)).unwrap_err();
+            assert_eq!(err.to_string(), crate::integrations::NO_TEAM_TOKEN);
+        }
+        assert_eq!(
+            kubri.settings().context("prod").integrations.grafana_token,
+            "glsa_server"
+        );
     }
 
     #[test]

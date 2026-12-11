@@ -491,7 +491,7 @@ impl Listed {
     fn kinds(self) -> Vec<KindPulse> {
         vec![
             summarize(self.nodes, health::node),
-            summarize(self.pods, health::pod),
+            summarize(self.pods, counted_pod),
             summarize(self.deployments, health::deployment),
             summarize(self.stateful_sets, health::stateful_set),
             summarize(self.daemon_sets, health::daemon_set),
@@ -708,6 +708,23 @@ pub(crate) fn reserved(pods: &[Pod], resource: &str) -> f64 {
 pub(crate) fn finished(pod: &Pod) -> bool {
     let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
     matches!(phase, Some("Succeeded" | "Failed"))
+}
+
+/// A pod's health as the counts take it. A finished pod of a controller fails no more: its
+/// workload replaced it, or its Job counts the failure, as Needs attention judges it too.
+pub(crate) fn counted_pod(pod: &Pod) -> Status {
+    let status = health::pod(pod);
+    let owned = pod
+        .metadata
+        .owner_references
+        .iter()
+        .flatten()
+        .any(|o| o.controller == Some(true));
+    if owned && finished(pod) {
+        Status::new(Health::Ok, status.detail)
+    } else {
+        status
+    }
 }
 
 /// One pod's request, in cores or bytes.
@@ -1000,6 +1017,13 @@ mod tests {
         assert_eq!(pulse.kind, "Pod");
         assert_eq!(pulse.resource.plural, "pods");
         assert_eq!((pulse.total, pulse.ok, pulse.warning, pulse.failed), (3, 1, 1, 1));
+
+        // A pod a ReplicaSet or a Job left behind when it failed is no failure of its own.
+        let owned = json!([{ "apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web", "uid": "rs", "controller": true }]);
+        let evicted: Pod = from(json!({ "metadata": { "name": "d", "ownerReferences": owned },
+            "status": { "phase": "Failed", "reason": "Evicted" } }));
+        let pulse = summarize(Ok(vec![evicted]), counted_pod);
+        assert_eq!((pulse.total, pulse.ok, pulse.failed), (1, 1, 0));
 
         let denied = summarize::<Node>(Err("forbidden".into()), health::node);
         assert_eq!(denied.error.as_deref(), Some("forbidden"));

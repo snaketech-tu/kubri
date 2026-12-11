@@ -29,6 +29,7 @@ http-body-util.workspace = true
 http-body = "1"
 tower = { version = "0.5", features = ["util"] }
 dirs.workspace = true
+toml.workspace = true
 portable-pty.workspace = true
 serde-saphyr.workspace = true
 secrecy.workspace = true

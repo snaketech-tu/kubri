@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::health;
-use crate::pulse::{KindPulse, allocatable, reserved, summarize};
+use crate::pulse::{KindPulse, allocatable, counted_pod, reserved, summarize};
 use crate::{Error, Kubri, Result, client_config, limited_namespaces};
 
 /// How long one context may take before the page calls it unreachable.
@@ -182,7 +182,7 @@ async fn gather(client: Client, namespaces: Option<&[String]>, cluster: &mut Fle
     cluster.forbidden = pods_denied && namespaces.is_none();
     cluster.kinds = vec![
         summarize(nodes, health::node),
-        summarize(pods, health::pod),
+        summarize(pods, counted_pod),
         summarize(deployments, health::deployment),
         summarize(stateful_sets, health::stateful_set),
         summarize(daemon_sets, health::daemon_set),

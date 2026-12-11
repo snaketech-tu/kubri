@@ -975,6 +975,9 @@ async fn grafana_settings(client: &Client, endpoint: &Endpoint, token: Option<&s
 /// Why a member of a team cannot give a tool's URL.
 pub(crate) const NO_TEAM_URL: &str = "On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.";
 
+/// Why a member of a team cannot set or remove the Grafana token.
+pub(crate) const NO_TEAM_TOKEN: &str = "On a Kubri shared by a team, the server signs in to Grafana with its token for everyone, so only the server's settings can set or remove it.";
+
 /// Why a member of a team cannot ask Loki their own query.
 pub(crate) const NO_TEAM_LOGQL: &str = "On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.";
 

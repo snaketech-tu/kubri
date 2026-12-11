@@ -117,6 +117,7 @@ pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
         .map_or_else(|| uid.clone(), |slug| slug.replace('-', " "));
     let query: Vec<(String, String)> = url
         .query_pairs()
+        .filter(|(k, v)| kept_in_links(k, v))
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
     let mut variables: Vec<String> = Vec::new();
@@ -134,6 +135,17 @@ pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
         variables,
         query,
     })
+}
+
+/// Whether links keep this part of a pasted address: not a fixed time range, nor an open panel
+/// editor or inspector, which fit only the moment it was copied. A time relative to now, such
+/// as `from=now-6h`, stays.
+fn kept_in_links(key: &str, value: &str) -> bool {
+    match key {
+        "from" | "to" => value.starts_with("now"),
+        "editPanel" | "inspect" => false,
+        _ => true,
+    }
 }
 
 /// Gives each dashboard the `fixed` values of the variables it has, such as the cluster of a
@@ -389,6 +401,23 @@ mod tests {
             variables: vars.iter().map(|v| v.to_string()).collect(),
             query: Vec::new(),
         }
+    }
+
+    #[test]
+    fn pasted_dashboards_leave_out_the_moment_they_were_copied() {
+        let fixed = "https://g.example/d/abc/pods?from=1765400000000&to=2026-12-10T20:00:00.000Z&editPanel=2&inspect=2&viewPanel=4&refresh=30s";
+        let query = pasted(fixed).unwrap().query;
+        assert_eq!(
+            query,
+            [
+                ("viewPanel".to_owned(), "4".to_owned()),
+                ("refresh".to_owned(), "30s".to_owned())
+            ]
+        );
+        let relative = pasted("https://g.example/d/abc/pods?from=now-6h&to=now")
+            .unwrap()
+            .query;
+        assert_eq!(relative.len(), 2);
     }
 
     #[test]

@@ -19,6 +19,9 @@ use crate::typed::resource_ref;
 /// Objects younger than this that are only on their way, such as a pod pulling its image, are
 /// left out: most get there on their own.
 const GRACE: SignedDuration = SignedDuration::from_mins(3);
+/// How long a Job, or a pod of no controller, stays listed after it failed: after that it is
+/// history, not what fails now. A CronJob's newest run counts however old it is.
+const FAILED_FOR: SignedDuration = SignedDuration::from_hours(24);
 /// Entries the overview lists, at most.
 const ENTRIES: usize = 20;
 /// Objects named per entry, at most.
@@ -103,7 +106,7 @@ pub(crate) fn gather(
         rollouts::daemon_set_rolls,
         now,
     );
-    found.jobs(objects.jobs, owners);
+    found.jobs(objects.jobs, owners, now);
     found.nodes(objects.nodes);
     found.claims(objects.claims, objects.pods, now);
     for warning in warnings {
@@ -227,8 +230,8 @@ impl Found {
     }
 
     /// Failed Jobs. A CronJob keeps its older runs for their history; only its newest says how
-    /// it does now. Jobs of other controllers each count.
-    fn jobs(&mut self, jobs: &[Job], owners: &Owners) {
+    /// it does now. Jobs of other controllers each count, until a day after they failed.
+    fn jobs(&mut self, jobs: &[Job], owners: &Owners, now: Timestamp) {
         let mut newest: HashMap<&str, &Job> = HashMap::new();
         let mut alone = Vec::new();
         for job in jobs {
@@ -239,6 +242,7 @@ impl Found {
                         *kept = job;
                     }
                 }
+                None if long_ago(job_failed_at(job), now) => {}
                 None => alone.push(job),
             }
         }
@@ -363,6 +367,7 @@ fn pod_needs_look(pod: &Pod, status: &Status, now: Timestamp) -> bool {
     match status.health {
         Health::Ok => false,
         _ if finished(pod) && controller(&pod.metadata).is_some() => false,
+        _ if finished(pod) && long_ago(pod_ended_at(pod), now) => false,
         Health::Failed => true,
         Health::Warning => status.detail != "Terminating" && !young(&pod.metadata, now),
     }
@@ -381,6 +386,37 @@ fn crashing(pod: &Pod) -> Option<(&str, Option<&str>)> {
             let last = c.last_state.as_ref().and_then(|s| s.terminated.as_ref());
             (c.name.as_str(), last.and_then(|t| t.reason.as_deref()))
         })
+}
+
+/// Whether `at` is more than [`FAILED_FOR`] ago; false when it is not known.
+fn long_ago(at: Option<Timestamp>, now: Timestamp) -> bool {
+    at.is_some_and(|at| at < now - FAILED_FOR)
+}
+
+/// When a Job failed, from its `Failed` condition.
+fn job_failed_at(job: &Job) -> Option<Timestamp> {
+    let conditions = job.status.as_ref()?.conditions.iter().flatten();
+    let failed = conditions
+        .into_iter()
+        .find(|c| c.type_ == "Failed" && c.status == "True")?;
+    failed.last_transition_time.as_ref().map(|t| t.0)
+}
+
+/// When a finished pod ended: when its last container ended, else when it stopped being ready.
+fn pod_ended_at(pod: &Pod) -> Option<Timestamp> {
+    let status = pod.status.as_ref()?;
+    let containers = status.init_container_statuses.iter().flatten();
+    let ended = containers
+        .chain(status.container_statuses.iter().flatten())
+        .filter_map(|c| c.state.as_ref()?.terminated.as_ref()?.finished_at.as_ref())
+        .map(|t| t.0)
+        .max();
+    let ready = || {
+        let conditions = status.conditions.iter().flatten();
+        let ready = conditions.into_iter().find(|c| c.type_ == "Ready")?;
+        ready.last_transition_time.as_ref().map(|t| t.0)
+    };
+    ended.or_else(ready)
 }
 
 fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
@@ -720,6 +756,38 @@ mod tests {
         };
         let found = gather(&objects, &Owners::default(), &[], now());
         assert_eq!(names(&found), [("Job", "step-a"), ("Job", "step-b")]);
+    }
+
+    #[test]
+    fn forgets_failures_of_a_day_ago() {
+        let job = |name: &str, failed: &str| -> Job {
+            from(
+                json!({ "metadata": meta(name, name, None, "2026-10-26T07:00:00Z"),
+                "status": { "conditions": [{ "type": "Failed", "status": "True", "lastTransitionTime": failed }] } }),
+            )
+        };
+        let jobs = [
+            job("migrate-12", "2026-10-26T07:05:00Z"),
+            job("migrate-13", "2026-10-28T07:05:00Z"),
+        ];
+        let ended = |name: &str, at: &str| -> Pod {
+            from(
+                json!({ "metadata": meta(name, name, None, "2026-10-26T07:00:00Z"),
+                "status": { "phase": "Failed", "containerStatuses": [{ "name": "app", "image": "i", "imageID": "",
+                    "ready": false, "restartCount": 0, "state": { "terminated": { "exitCode": 1, "finishedAt": at } } }] } }),
+            )
+        };
+        let pods = [
+            ended("debug-old", "2026-10-26T08:00:00Z"),
+            ended("debug-new", "2026-10-28T07:30:00Z"),
+        ];
+        let objects = Objects {
+            pods: &pods,
+            jobs: &jobs,
+            ..Default::default()
+        };
+        let found = gather(&objects, &Owners::default(), &[], now());
+        assert_eq!(names(&found), [("Pod", "debug-new"), ("Job", "migrate-13")]);
     }
 
     #[test]

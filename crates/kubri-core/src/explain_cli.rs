@@ -315,6 +315,66 @@ fn args(provider: Provider, model: &str, scratch: &Path) -> Vec<String> {
     args
 }
 
+/// Codex's config folder: `$CODEX_HOME`, or `.codex` in the home folder.
+fn codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(dirs::home_dir()?.join(".codex")))
+}
+
+/// Options that turn off what Codex's own `config` would add to Explain's run: the MCP servers
+/// it names, whose tools run outside Codex's sandbox and may reach anything, such as Kubri's
+/// own with Secret values, and its apps and plugins. Codex merges options into its config and
+/// cannot drop a server, so each is turned off by name. A config Kubri cannot read keeps
+/// Explain away, as it may name servers.
+fn codex_overrides(config: Option<&Path>) -> Result<Vec<String>> {
+    let mut overrides: Vec<String> = ["features.apps=false", "features.plugins=false"]
+        .into_iter()
+        .flat_map(|o| ["-c".to_owned(), o.to_owned()])
+        .collect();
+    let unreadable = |path: &Path, e: &dyn std::fmt::Display| {
+        Error::Unsupported(format!(
+            "Explain does not use Codex while Kubri cannot read {}: {e}",
+            path.display()
+        ))
+    };
+    let Some(config) = config else {
+        return Ok(overrides);
+    };
+    let text = match std::fs::read_to_string(config) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(overrides),
+        Err(e) => return Err(unreadable(config, &e)),
+    };
+    let table: toml::Table = text.parse().map_err(|e| unreadable(config, &e))?;
+    let servers = match table.get("mcp_servers") {
+        None => return Ok(overrides),
+        Some(toml::Value::Table(servers)) => servers,
+        Some(_) => return Err(unreadable(config, &"mcp_servers is not a table")),
+    };
+    if !servers.is_empty() {
+        // A name of other characters is quoted, as TOML reads JSON's quoting of a string as its
+        // own; plain names stay bare, so no quote has to pass a Windows `.cmd` launcher.
+        let key = |name: &String| {
+            let bare = name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+            if bare && !name.is_empty() {
+                name.clone()
+            } else {
+                Value::String(name.clone()).to_string()
+            }
+        };
+        let off: Vec<String> = servers
+            .keys()
+            .map(|name| format!("{}={{enabled=false}}", key(name)))
+            .collect();
+        overrides.extend(["-c".to_owned(), format!("mcp_servers={{{}}}", off.join(","))]);
+    }
+    Ok(overrides)
+}
+
 /// What goes to stdin: Codex has no option for instructions, so they come first.
 fn stdin(provider: Provider, text: &str) -> String {
     match provider {
@@ -352,8 +412,13 @@ pub(crate) async fn ask(
     use tokio::io::AsyncWriteExt;
     let name = command(provider).unwrap_or("the tool");
     let scratch = Scratch::new()?;
+    let mut args = args(provider, model, &scratch.0);
+    if provider == Provider::Codex {
+        let config = codex_home().map(|home| home.join("config.toml"));
+        args.splice(1..1, codex_overrides(config.as_deref())?);
+    }
     let mut child = quiet(program)
-        .args(args(provider, model, &scratch.0))
+        .args(args)
         .current_dir(&scratch.0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -499,6 +564,46 @@ mod tests {
         assert!(args.contains(&"--model=gpt-6".to_owned()));
         assert!(stdin(Provider::Codex, "Why?").starts_with(SYSTEM_PROMPT));
         assert!(stdin(Provider::Codex, "Why?").ends_with("\n\nWhy?"));
+    }
+
+    #[test]
+    fn codex_runs_without_the_mcp_servers_of_its_config() {
+        let dir = std::env::temp_dir().join(format!("kubri-codex-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        let off = ["-c", "features.apps=false", "-c", "features.plugins=false"];
+        assert_eq!(codex_overrides(None).unwrap(), off);
+        assert_eq!(codex_overrides(Some(&config)).unwrap(), off);
+        std::fs::write(
+            &config,
+            "model = \"gpt-6\"\n[mcp_servers.kubri]\ncommand = \"kubri\"\nargs = [\"--mcp\"]\n\
+             [mcp_servers.\"odd \\\"name\\\"\"]\nurl = \"https://mcp.example\"\n",
+        )
+        .unwrap();
+        let overrides = codex_overrides(Some(&config)).unwrap();
+        assert_eq!(overrides[..4], off);
+        assert_eq!(overrides[4], "-c");
+        // The value Codex reads as TOML turns both off.
+        let value: toml::Table = format!("x={}", overrides[5].strip_prefix("mcp_servers=").unwrap())
+            .parse()
+            .unwrap();
+        assert!(
+            overrides[5].starts_with("mcp_servers={kubri={enabled=false},"),
+            "{}",
+            overrides[5]
+        );
+        let servers = value["x"].as_table().unwrap();
+        assert_eq!(servers.len(), 2);
+        assert!(servers.values().all(|s| s["enabled"].as_bool() == Some(false)));
+        assert!(servers.contains_key("odd \"name\""));
+        // A config it cannot read may name servers, so Codex does not run.
+        std::fs::write(&config, "[mcp_servers").unwrap();
+        let err = codex_overrides(Some(&config)).unwrap_err().to_string();
+        assert!(
+            err.starts_with("Explain does not use Codex while Kubri cannot read"),
+            "{err}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

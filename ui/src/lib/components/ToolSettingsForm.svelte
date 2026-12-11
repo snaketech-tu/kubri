@@ -3,6 +3,7 @@
 	import type { Integration, IntegrationSettings } from '../api';
 	import { t } from '../i18n';
 	import { modeOf, takesToken, valueFor, type ConfigurableTool, type ToolMode } from '../integration-settings';
+	import { session } from '../session.svelte';
 	import { app } from '../state.svelte';
 	import Phrase from './Phrase.svelte';
 
@@ -28,7 +29,8 @@
 
 	/** The core never sends a stored token back, only that there is one. */
 	const tokenStored = $derived(saved.grafanaToken !== '');
-	const asksToken = $derived(tool === 'grafana' && mode === 'url' && takesToken(url));
+	// On a Kubri shared by a team, the server's token signs everyone in: only its own settings set it.
+	const asksToken = $derived(tool === 'grafana' && mode === 'url' && takesToken(url) && !session.person);
 	const MODES = $derived<[ToolMode, string][]>([
 		['auto', t('Find in the cluster')],
 		['url', t('At a URL')],

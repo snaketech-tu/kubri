@@ -76,7 +76,8 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'{0} did not answer with JSON: {1}',
 		'`{0}` is not the address of a Grafana dashboard; copy it from the dashboard in Grafana',
 		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.",
-		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service."
+		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.",
+		"On a Kubri shared by a team, the server signs in to Grafana with its token for everyone, so only the server's settings can set or remove it."
 	],
 	'local_terminal.rs': [
 		'The local terminal is off here: it would be a shell on the server. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.',
@@ -92,11 +93,13 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'A Kubri shared by a team cannot use Claude Code, Codex or Antigravity: they would run on the server, with its own sign-in.',
 		'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.',
 		'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.',
-		'Kubri finds no `agy` command. Install the Antigravity CLI, sign in by running `agy` once, then try again.'
+		'Kubri finds no `agy` command. Install the Antigravity CLI, sign in by running `agy` once, then try again.',
+		'Explain does not use Codex while Kubri cannot read {0}: {1}'
 	],
 	'explain_acp.rs': [
 		'Antigravity is not signed in. Sign in by running `agy` once, then try again.',
-		'Explain does not use Antigravity while its config in ~/.gemini/config sets up hooks or MCP servers: they would start with the session, before Kubri could stop them.',
+		'Explain does not use Antigravity while its config in ~/.gemini sets up hooks or MCP servers: they would start with the session, before Kubri could stop them.',
+		'Explain does not use Antigravity while it offers no mode that asks before it uses a tool.',
 		'Antigravity {0} is too old for Explain; update it with `agy update`'
 	],
 	'explain.rs': [
