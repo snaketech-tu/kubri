@@ -7,11 +7,30 @@ export type KubeconfigFile = { path: string,
 /**
  * Chosen in Kubri, so it can be removed there; otherwise from `KUBECONFIG` or the default.
  */
-chosen: boolean, contexts: Array<string>, 
+chosen: boolean, 
 /**
- * Contexts an earlier file already has, so this file's are not used.
+ * The file of a context added in Kubri, listed only when Kubri names its context otherwise
+ * or gives it a cluster or user of its own. The context is removed on its card.
+ */
+added: boolean, 
+/**
+ * The contexts as Kubri names them.
+ */
+contexts: Array<string>, 
+/**
+ * Contexts an earlier file has exactly the same, so this file's are not used.
  */
 shadowed: Array<string>, 
+/**
+ * Contexts whose name an earlier file has for another context, so Kubri names them after
+ * this file: the name in the file, then the one in Kubri.
+ */
+renamed: { [key in string]: string }, 
+/**
+ * Contexts whose cluster or user an earlier file has otherwise under the same name; they
+ * keep this file's, where kubectl would use the earlier one.
+ */
+separated: Array<string>, 
 /**
  * It does not exist, so it is skipped, as kubectl skips it.
  */

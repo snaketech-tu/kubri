@@ -7,6 +7,8 @@
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
 	import AddContextsDialog from './AddContextsDialog.svelte';
+	import ClashingNames from './ClashingNames.svelte';
+	import Phrase from './Phrase.svelte';
 
 	const desktop = isTauri();
 
@@ -128,7 +130,7 @@
 					<li class:off={!!file.problem || file.missing}>
 						<div class="row">
 							<span class="path mono" title={file.path}>{file.path}</span>
-							<span class="badge">{file.chosen ? t('Loaded in Kubri') : t('Your kubeconfig')}</span>
+							<span class="badge">{file.added ? t('Added in Kubri') : file.chosen ? t('Loaded in Kubri') : t('Your kubeconfig')}</span>
 							{#if file.chosen && desktop}
 								<button type="button" class="remove" onclick={() => remove(file)} disabled={busy} aria-label={t('Stop reading {path}', { path: file.path })}>
 									{t('Remove')}
@@ -142,10 +144,25 @@
 						{:else}
 							<small>{contextsText(file)}</small>
 							{#if file.shadowed.length}
-								<small class="warn">
-									{plural(file.shadowed.length, '{names} is also in an earlier file, which wins.', '{names} are also in an earlier file, which wins.', {
+								<small>
+									{plural(file.shadowed.length, '{names} is the same as in an earlier file, so it is listed once.', '{names} are the same as in an earlier file, so they are listed once.', {
 										names: file.shadowed.join(', ')
 									})}
+								</small>
+							{/if}
+							{#each Object.entries(file.renamed) as [from, to] (from)}
+								<small class="renamed">
+									<Phrase text={t('{from} is called {to} in Kubri, as an earlier file has another {from}.')} code={{ from, to }} />
+								</small>
+							{/each}
+							{#if file.separated.length}
+								<small>
+									{plural(
+										file.separated.length,
+										'{names} keeps the cluster and user of this file, though an earlier file has others of the same name.',
+										'{names} keep the clusters and users of this file, though an earlier file has others of the same name.',
+										{ names: file.separated.join(', ') }
+									)}
 								</small>
 							{/if}
 						{/if}
@@ -154,6 +171,7 @@
 					<li class="muted">{t('No kubeconfig files yet.')}</li>
 				{/each}
 			</ul>
+			<ClashingNames {files} />
 		{/if}
 
 		{#if desktop}
@@ -281,8 +299,8 @@
 	.problem {
 		color: var(--bad);
 	}
-	.warn {
-		color: var(--warn);
+	.renamed :global(code) {
+		font-family: var(--mono);
 	}
 	.load {
 		display: flex;

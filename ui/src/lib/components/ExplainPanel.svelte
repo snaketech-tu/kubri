@@ -8,6 +8,7 @@
 	import { explainBlocker, providerName, runsCommand } from '../explain';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
+	import ExplainQuickStart from './ExplainQuickStart.svelte';
 	import Phrase from './Phrase.svelte';
 
 	let { subject }: { subject: ExplainSubject } = $props();
@@ -106,6 +107,9 @@
 		{#if blocker}
 			<div class="notice">
 				<p>{blocker}</p>
+				{#if prompt?.provider === 'none'}
+					<ExplainQuickStart onpicked={gather} />
+				{/if}
 				<button class="secondary" onclick={settings}>{t('Open Explain settings')}</button>
 			</div>
 		{/if}

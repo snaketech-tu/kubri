@@ -1340,7 +1340,7 @@ impl crate::Kubri {
                 .collect();
             dashboards.extend(listed);
             grafana::fix(&mut dashboards, &settings.grafana_variables);
-            let found = grafana::links(&dashboards, &subject);
+            let found = grafana::links(&dashboards, &subject, &self.loki_labels(&session.info.context));
             // Why Grafana's list could not be read matters only when nothing matched.
             note = why.filter(|_| found.is_empty());
             links.extend(found);

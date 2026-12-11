@@ -38,7 +38,8 @@ connections: ConnectionSettings,
  */
 terminal: TerminalSettings, 
 /**
- * Label names for logs, kept once and picked per context on the integrations page.
+ * Label names for logs and Grafana dashboards, kept once and picked per context on the
+ * integrations page.
  */
 labelTemplates: Array<LabelTemplate>, 
 /**

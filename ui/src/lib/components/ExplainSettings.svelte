@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { t } from '../i18n';
 	import { backend, type ExplainClis, type ExplainProvider, type ExplainSettings } from '../api';
-	import { ANTHROPIC_MODELS, CLAUDE_CODE_MODELS, OPENROUTER_AUTO, providerName, runsCommand } from '../explain';
+	import { ANTHROPIC_MODELS, CLAUDE_CODE_MODELS, CLI_PROVIDERS, OPENROUTER_AUTO, TEST_QUESTION, cliState, providerName, runsCommand } from '../explain';
 	import { errorMessage } from '../format';
 	import { coreText } from '../i18n/errors';
 	import { app } from '../state.svelte';
@@ -23,19 +23,16 @@
 		codex: 'https://developers.openai.com/codex/cli'
 	};
 
-	const PROVIDERS = $derived.by(() => {
-		const list: [ExplainProvider, string][] = [
-			['none', t('Off')],
-			['anthropic', 'Anthropic'],
-			['openai', t('OpenAI-compatible')],
-			['openrouter', 'OpenRouter']
-		];
-		// Only where they can run, or while one is picked, so that the reason shows.
-		for (const provider of ['claude', 'codex'] as const) {
-			if ((clis && !clis.reason) || explain.provider === provider) list.push([provider, providerName(provider)]);
-		}
-		return list;
-	});
+	/** The providers that take an API key or an address, each with what it is for. */
+	const REMOTE = $derived<[ExplainProvider, string, string][]>([
+		['anthropic', 'Anthropic', t('Claude models, with your Anthropic API key')],
+		['openai', t('OpenAI-compatible'), t('OpenAI, or a local model in Ollama or LM Studio')],
+		['openrouter', 'OpenRouter', t('One key for the models of many providers')]
+	]);
+
+	/** What the last test answered, or why it failed. */
+	let tested = $state<{ ok: boolean; text: string } | null>(null);
+	let testing = $state(false);
 
 	const cli = $derived(clis?.clis.find((c) => c.provider === explain.provider) ?? null);
 
@@ -100,7 +97,26 @@
 	}
 
 	function update(change: Partial<ExplainSettings>) {
+		tested = null;
 		void app.prefs.setExplainSettings({ ...explain, ...change });
+	}
+
+	/** Picks a provider; the core brings back the model and address it had last time. */
+	function pick(provider: ExplainProvider) {
+		update({ provider, model: '', baseUrl: '' });
+	}
+
+	async function test() {
+		testing = true;
+		tested = null;
+		try {
+			const reply = await backend.explain(TEST_QUESTION);
+			tested = { ok: true, text: t('It works: {model} answered.', { model: reply.model }) };
+		} catch (err) {
+			tested = { ok: false, text: errorMessage(err) };
+		} finally {
+			testing = false;
+		}
 	}
 
 	async function saveKey(value: string | null) {
@@ -128,19 +144,34 @@
 		{t('Explain asks a model of your choice about a pod, an event, log lines, a finding or a failed action, with your own API key or through Claude Code or Codex if you use them. You always see what will be sent first, with secret values hidden. While it is off, nothing is sent anywhere.')}
 	</p>
 
+	{#snippet choice(value: ExplainProvider, label: string, note: string, state: string, disabled: boolean)}
+		<label class="choice {state}" class:active={explain.provider === value} class:disabled>
+			<input type="radio" name="explain-provider" {value} {disabled} checked={explain.provider === value} onchange={() => pick(value)} />
+			<strong>{label}</strong>
+			{#if note}<span class="note">{note}</span>{/if}
+		</label>
+	{/snippet}
+
 	<div class="providers" role="radiogroup" aria-label={t('Provider')}>
-		{#each PROVIDERS as [value, label] (value)}
-			<label class:active={explain.provider === value}>
-				<input
-					type="radio"
-					name="explain-provider"
-					{value}
-					checked={explain.provider === value}
-					onchange={() => update({ provider: value, model: '', baseUrl: '' })}
-				/>
-				{label}
-			</label>
-		{/each}
+		<div class="choices">
+			{@render choice('none', t('Off'), t('Nothing is sent anywhere'), '', false)}
+		</div>
+		<p class="group" id="explain-local">{t('On this computer, without an API key')}</p>
+		<div class="choices" role="group" aria-labelledby="explain-local">
+			{#each CLI_PROVIDERS as provider (provider)}
+				{@const status = cliState(clis, provider, checking)}
+				{@render choice(provider, providerName(provider), status.text, status.state, status.state === 'unavailable' && explain.provider !== provider)}
+			{/each}
+		</div>
+		{#if clis?.reason && !runsCommand(explain.provider)}
+			<p class="muted small">{coreText(clis.reason)}</p>
+		{/if}
+		<p class="group" id="explain-remote">{t('With an API key or a local model')}</p>
+		<div class="choices" role="group" aria-labelledby="explain-remote">
+			{#each REMOTE as [value, label, note] (value)}
+				{@render choice(value, label, note, '', false)}
+			{/each}
+		</div>
 	</div>
 
 	{#if runsCommand(explain.provider)}
@@ -164,7 +195,7 @@
 			<label>
 				<span>{t('Model')}</span>
 				<input
-					list="explain-cli-models"
+					list={command === 'claude' ? 'explain-cli-models' : undefined}
 					value={explain.model}
 					placeholder={t('{name}’s own default', { name: providerName(command) })}
 					onchange={(e) => update({ model: e.currentTarget.value })}
@@ -189,7 +220,7 @@
 			<label>
 				<span>{t('Model')}</span>
 				<input
-					list="explain-models"
+					list={explain.provider === 'anthropic' ? 'explain-models' : undefined}
 					value={explain.model}
 					placeholder={MODEL[explain.provider] ?? t('such as gpt-5 or llama3.2')}
 					onchange={(e) => update({ model: e.currentTarget.value })}
@@ -247,6 +278,17 @@
 			</p>
 		</div>
 	{/if}
+
+	{#if explain.provider !== 'none'}
+		<div class="test">
+			<button type="button" class="small" disabled={testing} onclick={test}>{testing ? t('Testing…') : t('Test')}</button>
+			{#if tested}
+				<span role="status" class:bad={!tested.ok} class:ok={tested.ok}>{tested.text}</span>
+			{:else}
+				<span class="muted small">{t('Sends a short test question, with nothing from your clusters.')}</span>
+			{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -273,34 +315,70 @@
 	/* Holds the hidden radio buttons, which would otherwise stretch the window. */
 	.providers {
 		position: relative;
-		display: inline-flex;
-		flex-wrap: wrap;
-		max-width: 100%;
+		max-width: 620px;
 		margin-bottom: 14px;
+	}
+	.group {
+		margin: 12px 0 6px;
+		color: var(--text-muted);
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.choices {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+		gap: 8px;
+	}
+	.choice {
+		display: grid;
+		gap: 2px;
+		padding: 8px 12px;
 		border: 1px solid var(--border);
 		border-radius: 8px;
-		overflow: hidden;
-	}
-	.providers label {
-		padding: 6px 12px;
 		font-size: 13px;
 		cursor: pointer;
 	}
-	.providers label + label {
-		border-left: 1px solid var(--border);
+	.choice .note {
+		color: var(--text-muted);
+		font-size: 12px;
 	}
-	.providers label.active {
-		background: var(--accent);
-		color: var(--on-accent);
+	.choice.found .note {
+		color: var(--ok);
 	}
-	.providers label:focus-within {
+	.choice.found .note::before {
+		content: '● ';
+	}
+	.choice.active {
+		border-color: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent);
+		background: var(--surface-2);
+	}
+	.choice.disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.choice:focus-within {
 		outline: 2px solid var(--accent);
-		outline-offset: -2px;
+		outline-offset: 1px;
 	}
 	.providers input {
 		position: absolute;
 		opacity: 0;
 		pointer-events: none;
+	}
+	.test {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+		margin-top: 12px;
+		font-size: 13px;
+	}
+	.test .ok {
+		color: var(--ok);
+	}
+	.test .bad {
+		color: var(--bad);
 	}
 	.fields {
 		display: grid;

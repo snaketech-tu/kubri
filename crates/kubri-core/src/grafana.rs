@@ -1,6 +1,7 @@
 //! Grafana for an object: its logs in Grafana's Explore, and the dashboards whose variables
 //! Kubri can fill with its namespace, pod, workload or node, as links that open them already
-//! filtered.
+//! filtered. A dashboard may name the namespace and pod variables as the context's label
+//! template names its labels, like `exposed_namespace`, or by the usual names.
 //!
 //! Dashboards come from Grafana's search API and from ConfigMaps labeled `grafana_dashboard`,
 //! which is how kube-prometheus-stack and most charts ship them; the ConfigMaps need no
@@ -15,6 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::integrations::Endpoint;
+use crate::loki::Labels;
 use crate::percent::encode;
 
 /// Dashboards whose variables are fetched one by one from the API, at most.
@@ -228,9 +230,21 @@ pub(crate) enum Subject {
     },
 }
 
+/// The names a dashboard's variable for a label may have: the template's, then the usual one.
+fn names<'a>(given: &'a str, usual: &'a str) -> Vec<&'a str> {
+    if given == usual {
+        vec![usual]
+    } else {
+        vec![given, usual]
+    }
+}
+
 /// The dashboards that show `subject`, best first: those that take its own variable, with
-/// the variables it can fill in the link.
-pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<DashboardLink> {
+/// the variables it can fill in the link. `labels` names the namespace and pod variables, as
+/// the context's label template does for its logs.
+pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels) -> Vec<DashboardLink> {
+    let namespaces = names(&labels.namespace, "namespace");
+    let pods = names(&labels.pod, "pod");
     let mut seen = std::collections::HashSet::new();
     let mut out: Vec<(usize, DashboardLink)> = Vec::new();
     for d in dashboards {
@@ -239,11 +253,16 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
         }
         let has = |name: &str| d.variables.iter().any(|v| v == name);
         let mut values: BTreeMap<String, String> = BTreeMap::new();
+        let mut put = |names: &[&str], value: &str| {
+            for name in names {
+                values.insert((*name).to_owned(), value.to_owned());
+            }
+        };
         let fits = match subject {
             Subject::Pod { namespace, name } => {
-                values.insert("namespace".into(), namespace.clone());
-                values.insert("pod".into(), name.clone());
-                has("pod")
+                put(&namespaces, namespace);
+                put(&pods, name);
+                pods.iter().any(|v| has(v))
             }
             Subject::Workload {
                 kind,
@@ -251,29 +270,29 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
                 name,
             } => {
                 let kind = kind.to_ascii_lowercase();
-                values.insert("namespace".into(), namespace.clone());
+                put(&namespaces, namespace);
                 if has("workload") {
-                    values.insert("workload".into(), name.clone());
-                    values.insert("type".into(), kind.clone());
-                    values.insert("workload_type".into(), kind);
+                    put(&["workload"], name);
+                    put(&["type", "workload_type"], &kind);
                     true
                 } else if has(&kind) {
-                    values.insert(kind, name.clone());
+                    put(&[kind.as_str()], name);
                     true
                 } else {
                     false
                 }
             }
             Subject::Node { name } => {
-                values.insert("node".into(), name.clone());
+                put(&["node"], name);
                 has("node")
             }
             // A namespace's own dashboards: none that also need a pod, workload or node.
             Subject::Namespace { name } => {
-                values.insert("namespace".into(), name.clone());
-                has("namespace")
-                    && !["pod", "workload", "node", "deployment", "statefulset"]
+                put(&namespaces, name);
+                namespaces.iter().any(|v| has(v))
+                    && !pods
                         .iter()
+                        .chain(&["workload", "node", "deployment", "statefulset"])
                         .any(|v| has(v))
             }
         };
@@ -373,7 +392,7 @@ mod tests {
             namespace: "shop".into(),
             name: "web-1".into(),
         };
-        let links = links(&[given], &pod);
+        let links = links(&[given], &pod, &Labels::default());
         assert_eq!(
             links[0].path,
             "/d/abc?var-namespace=shop&var-pod=web-1&orgId=1&var-cluster=eu%20west"
@@ -435,12 +454,14 @@ mod tests {
             dashboard("node", "Node (Pods)", &["cluster", "node"]),
             dashboard("pod", "Compute Resources / Pod", &["cluster", "namespace", "pod"]),
         ];
+        let usual = Labels::default();
         let pod = links(
             &dashboards,
             &Subject::Pod {
                 namespace: "shop".into(),
                 name: "web-1".into(),
             },
+            &usual,
         );
         assert_eq!(pod.len(), 1);
         assert_eq!(pod[0].path, "/d/pod?var-namespace=shop&var-pod=web-1");
@@ -451,20 +472,69 @@ mod tests {
                 namespace: "shop".into(),
                 name: "web".into(),
             },
+            &usual,
         );
         assert_eq!(
             workload[0].path,
             "/d/wl?var-namespace=shop&var-type=deployment&var-workload=web"
         );
-        let namespace = links(&dashboards, &Subject::Namespace { name: "shop".into() });
+        let namespace = links(&dashboards, &Subject::Namespace { name: "shop".into() }, &usual);
         assert_eq!(
             namespace.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
             ["Compute Resources / Namespace (Pods)"]
         );
         assert_eq!(
-            links(&dashboards, &Subject::Node { name: "n 1".into() })[0].path,
+            links(&dashboards, &Subject::Node { name: "n 1".into() }, &usual)[0].path,
             "/d/node?var-node=n%201"
         );
+    }
+
+    #[test]
+    fn links_fill_the_variables_the_label_template_names() {
+        let labels = Labels {
+            namespace: "exposed_namespace".into(),
+            pod: "exposed_pod".into(),
+            container: "container".into(),
+        };
+        let dashboards = [
+            dashboard("own", "Team / Pod", &["exposed_namespace", "exposed_pod"]),
+            dashboard("usual", "Compute Resources / Pod", &["namespace", "pod"]),
+            dashboard("ns", "Team / Namespace", &["cluster", "exposed_namespace"]),
+            dashboard("wl", "Workload", &["exposed_namespace", "workload"]),
+        ];
+        let pod = Subject::Pod {
+            namespace: "shop".into(),
+            name: "web-1".into(),
+        };
+        let paths = |subject: &Subject| -> Vec<String> {
+            links(&dashboards, subject, &labels)
+                .into_iter()
+                .map(|l| l.path)
+                .collect()
+        };
+        // Both the dashboards that use the template's names and those with the usual ones.
+        assert_eq!(
+            paths(&pod),
+            [
+                "/d/usual?var-namespace=shop&var-pod=web-1",
+                "/d/own?var-exposed_namespace=shop&var-exposed_pod=web-1",
+            ]
+        );
+        assert_eq!(
+            paths(&Subject::Namespace { name: "shop".into() }),
+            ["/d/ns?var-exposed_namespace=shop"]
+        );
+        let workload = Subject::Workload {
+            kind: "Deployment".into(),
+            namespace: "shop".into(),
+            name: "web".into(),
+        };
+        assert_eq!(
+            paths(&workload),
+            ["/d/wl?var-exposed_namespace=shop&var-workload=web"]
+        );
+        // Without a template only the usual names count.
+        assert!(links(&dashboards[..1], &pod, &Labels::default()).is_empty());
     }
 
     #[test]
