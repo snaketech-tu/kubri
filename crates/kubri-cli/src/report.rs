@@ -140,7 +140,7 @@ pub fn sarif(report: &SanitizerReport, context: &str) -> Value {
                 "driver": {
                     "name": "Kubri",
                     "informationUri": "https://github.com/snaketech-tu/kubri",
-                    "version": env!("CARGO_PKG_VERSION"),
+                    "version": kubri_core::VERSION,
                     "rules": rules
                 }
             },

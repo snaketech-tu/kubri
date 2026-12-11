@@ -23,6 +23,7 @@ import type { Capacity } from './generated/Capacity';
 import type { Cell } from './generated/Cell';
 import type { CertificateAlert } from './generated/CertificateAlert';
 import type { Change } from './generated/Change';
+import type { Channel } from './generated/Channel';
 import type { ChangeKind } from './generated/ChangeKind';
 import type { Chart } from './generated/Chart';
 import type { ChartRange } from './generated/ChartRange';
@@ -193,6 +194,7 @@ export type {
 	Cell,
 	CertificateAlert,
 	Change,
+	Channel,
 	ChangeKind,
 	Chart,
 	ChartRange,
@@ -428,8 +430,8 @@ export interface Backend {
 	streamLogs(target: ObjectRef, options: LogOptions, onEvent: (event: LogEvent) => void): () => void;
 	/** Opens a shell or attaches to a container. */
 	openTerminal(target: ObjectRef, options: TerminalOptions, onEvent: (event: TerminalEvent) => void): TerminalSession;
-	/** The latest release, and in the desktop app whether it can install it. */
-	checkUpdate(): Promise<UpdateCheck>;
+	/** The latest release on `channel`, and in the desktop app whether it can install it. */
+	checkUpdate(channel: Channel): Promise<UpdateCheck>;
 	/** Installs the update `checkUpdate` found and starts Kubri again. Only in the desktop app. */
 	installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
 	/** Runs a plugin in a terminal. */

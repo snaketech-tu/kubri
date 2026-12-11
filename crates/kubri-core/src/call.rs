@@ -367,8 +367,12 @@ calls! {
         |kubri| kubri.helm_chart_values(&chart).await?;
     /// Charts on Artifact Hub.
     HelmSearch { query: String } -> Vec<HubChart> => |kubri| kubri.helm_search(&query).await?;
-    /// The newest release of Kubri.
-    LatestRelease {} -> LatestRelease => |_kubri| latest_release().await?;
+    /// The newest release of Kubri, or with `channel` beta, the newest beta or release.
+    LatestRelease {
+        #[serde(default)]
+        #[ts(as = "Option<Channel>", optional)]
+        channel: Channel,
+    } -> LatestRelease => |_kubri| latest_release(channel).await?;
 
     // k9s, plugins and local tools.
 

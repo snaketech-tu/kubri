@@ -104,6 +104,8 @@ When it starts, Kubri asks GitHub for its latest release (`api.github.com/repos/
 
 The desktop app can also update itself. When the new release is newer, it asks right after starting: The dialog lists what changed since your version. **Update and restart** downloads the package for this install from the release, checks its signature against the key built into Kubri, installs it and starts the new version. **Later** asks again at the next start (the notice at the bottom opens the same dialog until then), and **Skip this version** waits for the next release. Port-forwards, shells and log streams close when Kubri restarts.
 
+**Channel** under **Updates** in the desktop app picks which versions it offers. **Stable**, the default, offers releases. **Beta** also offers the betas that come before a release, to try it early: Kubri then asks GitHub for its newest releases (`api.github.com/repos/snaketech-tu/kubri/releases`), betas included, and offers the newest one. A beta has a version like `1.16.0-beta.2` and comes before `1.16.0`. Going back to **Stable** keeps the beta you have until its release is out, which then comes as a normal update.
+
 | Installed from | Updated by |
 | --- | --- |
 | `.AppImage` | Kubri, which replaces the AppImage file |

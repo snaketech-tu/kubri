@@ -3,7 +3,7 @@ import type { ReleaseChanges } from "./ReleaseChanges";
 
 export type LatestRelease = { 
 /**
- * Like `1.0.0`.
+ * Like `1.0.0`, or `1.1.0-beta.1` for a beta.
  */
 version: string, 
 /**

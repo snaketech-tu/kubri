@@ -2,7 +2,8 @@ name: Docker
 
 # Builds the web-mode image on every pull request, and publishes it to the GitHub Container
 # Registry: `edge` from main, and the version tags plus `latest` for releases, pushed as a tag
-# or made by hand through the Release workflow.
+# or made by hand through the Release workflow. A beta gets its version, like 1.16.0-beta.2, and
+# `beta`, but neither `latest` nor the minor version.
 
 on:
   push:
@@ -50,6 +51,7 @@ jobs:
             type=edge,branch=main
             type=semver,pattern={{version}},value=${{ inputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
+            type=raw,value=beta,enable=${{ contains(inputs.version, '-beta.') }}
             type=ref,event=pr
       - id: build
         uses: docker/build-push-action@v7
@@ -59,6 +61,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # A beta's version for Kubri to compare with the releases (kubri_core::VERSION).
+          build-args: KUBRI_VERSION=${{ inputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # A list of what is in the image, stored with it in the registry.

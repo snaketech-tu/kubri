@@ -30,7 +30,7 @@ use team::{Credentials, Team};
 #[expect(clippy::struct_excessive_bools, reason = "one field per command-line switch")]
 #[derive(Parser)]
 #[command(
-    version,
+    version = kubri_core::VERSION,
     about,
     after_help = "Commands without the web UI:\n  kubri-server lint      Check a namespace or the cluster for problems, for CI\n  kubri-server snapshot  Save a namespace or the cluster to a snapshot file\nRun them with --help for their options."
 )]

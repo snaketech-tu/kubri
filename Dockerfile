@@ -22,6 +22,8 @@ RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM rust:1-trixie AS server
 ARG TARGETARCH
+# The version Kubri reports, when it is not the one in Cargo.toml: a beta's, like 1.16.0-beta.2.
+ARG KUBRI_VERSION
 RUN set -eu; \
     case "$TARGETARCH" in \
       amd64) target=x86_64-unknown-linux-gnu; gcc=gcc-x86-64-linux-gnu ;; \

@@ -4,6 +4,7 @@ import type { AgentSettings } from "./AgentSettings";
 import type { Cell } from "./Cell";
 import type { Change } from "./Change";
 import type { ChangeKind } from "./ChangeKind";
+import type { Channel } from "./Channel";
 import type { ChartRange } from "./ChartRange";
 import type { ColumnSettings } from "./ColumnSettings";
 import type { ConnectionSettings } from "./ConnectionSettings";
@@ -178,7 +179,7 @@ repo?: string | null,
 /**
  * The chart version; the latest when empty.
  */
-version?: string | null, } | { "call": "helmSearch", query: string, } | { "call": "latestRelease", } | { "call": "k9sConfig", } | { "call": "k9sSkin", name: string, } | { "call": "runPlugin", plugin: string, target?: ObjectRef | null, 
+version?: string | null, } | { "call": "helmSearch", query: string, } | { "call": "latestRelease", channel?: Channel, } | { "call": "k9sConfig", } | { "call": "k9sSkin", name: string, } | { "call": "runPlugin", plugin: string, target?: ObjectRef | null, 
 /**
  * The view's resource, for a plugin run with nothing selected.
  */

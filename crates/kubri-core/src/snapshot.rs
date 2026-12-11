@@ -230,7 +230,7 @@ pub(crate) async fn take(
             kubernetes: cluster.version.clone(),
             namespace: namespace.map(str::to_owned),
             taken,
-            kubri: env!("CARGO_PKG_VERSION").into(),
+            kubri: crate::VERSION.into(),
             objects: stored.values().map(|l| l.items.len()).sum(),
             logs: logs.len(),
             left_out,
