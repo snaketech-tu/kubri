@@ -5,7 +5,8 @@
  */
 export type IntegrationSettings = { prometheus: string, grafana: string, 
 /**
- * A Grafana service account token, sent to a Grafana given by URL.
+ * A Grafana service account token, sent to a Grafana given by URL. Kept in its own file,
+ * never in `settings.json`.
  */
 grafanaToken: string, loki: string, 
 /**

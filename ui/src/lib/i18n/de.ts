@@ -2042,7 +2042,7 @@ const de: Record<string, string> = {
 	'Grafana': 'Grafana',
 	'Found in Grafana, else its default': 'In Grafana gefunden, sonst die Standardquelle',
 	'A service account token with the Viewer role': 'Ein Service-Account-Token mit der Rolle Viewer',
-	'Kept in Kubri’s settings file and never shown again. Another Grafana URL needs the token again.': 'Gespeichert in der Einstellungsdatei von Kubri und nie wieder angezeigt. Eine andere Grafana-URL braucht das Token erneut.',
+	'Kept apart from the settings in a file only you can read, and never shown again. Another Grafana URL needs the token again.': 'Getrennt von den Einstellungen in einer Datei gespeichert, die nur du lesen kannst, und nie wieder angezeigt. Eine andere Grafana-URL braucht das Token erneut.',
 
 	// Kubeconfig, local cluster, updates, sign-in
 	'This kubeconfig has no contexts.': 'Diese kubeconfig hat keine Kontexte.',

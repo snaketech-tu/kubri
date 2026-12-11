@@ -546,23 +546,95 @@ pub fn dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Reads the settings; a missing file gives the defaults, a broken one an error to show.
+/// Reads the settings, with the Grafana tokens kept next to them; a missing file gives the
+/// defaults, a broken one an error to show. A token an older version kept in the settings
+/// file moves to the tokens file.
 pub(crate) fn read(path: &Path) -> Result<Settings, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(err) => Err(format!("{}: {err}", path.display())),
+    let mut settings: Settings = match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(err) => return Err(format!("{}: {err}", path.display())),
+    };
+    let inline = !tokens_of(&settings).is_empty();
+    let tokens_path = tokens_path(path);
+    let tokens: BTreeMap<String, String> = match std::fs::read_to_string(&tokens_path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", tokens_path.display()))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+        Err(err) => return Err(format!("{}: {err}", tokens_path.display())),
+    };
+    for (context, token) in tokens {
+        settings
+            .contexts
+            .entry(context)
+            .or_default()
+            .integrations
+            .grafana_token = token;
     }
+    if inline && let Err(err) = write(path, &settings) {
+        tracing::warn!("cannot move the Grafana tokens out of the settings file: {err}");
+    }
+    Ok(settings)
 }
 
-/// Writes the settings through a temporary file, so a crash never leaves half a file.
+/// Where the Grafana tokens are kept, next to the settings file and readable only by their
+/// owner, so the settings file holds no secret and can be shared or backed up as it is.
+fn tokens_path(settings: &Path) -> PathBuf {
+    settings.with_file_name("grafana-tokens.json")
+}
+
+fn tokens_of(settings: &Settings) -> BTreeMap<String, String> {
+    settings
+        .contexts
+        .iter()
+        .filter(|(_, c)| !c.integrations.grafana_token.is_empty())
+        .map(|(name, c)| (name.clone(), c.integrations.grafana_token.clone()))
+        .collect()
+}
+
+/// Writes the settings through a temporary file, so a crash never leaves half a file. The
+/// Grafana tokens go to their own file first.
 pub(crate) fn write(path: &Path, settings: &Settings) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = serde_json::to_string_pretty(settings)?;
+    let tokens = tokens_of(settings);
+    let tokens_path = tokens_path(path);
+    if tokens.is_empty() {
+        match std::fs::remove_file(&tokens_path) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
+            _ => {}
+        }
+    } else {
+        replace(&tokens_path, &serde_json::to_string_pretty(&tokens)?)?;
+    }
+    let mut without = settings.clone();
+    for context in without.contexts.values_mut() {
+        context.integrations.grafana_token.clear();
+    }
+    replace(path, &serde_json::to_string_pretty(&without)?)
+}
+
+/// Replaces `path` with `text` through a temporary file only its owner can read.
+fn replace(path: &Path, text: &str) -> Result<()> {
+    use std::io::Write;
     let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, text + "\n")?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp)?;
+    #[cfg(unix)]
+    {
+        // A temporary file left from before keeps its mode on open.
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.write_all(b"\n")?;
+    drop(file);
     std::fs::rename(&temp, path)?;
     Ok(())
 }
@@ -960,6 +1032,48 @@ mod tests {
             kubri.shown_settings().context("prod").integrations.grafana_token,
             ""
         );
+    }
+
+    #[test]
+    fn grafana_tokens_stay_out_of_the_settings_file() {
+        let dir = std::env::temp_dir().join(format!("kubri-tokens-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let tokens = dir.join("grafana-tokens.json");
+        let mut settings = Settings::default();
+        let prod = ContextSettings {
+            integrations: crate::IntegrationSettings {
+                grafana: "https://grafana.example.com".into(),
+                grafana_token: "glsa_secret".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        settings.set_context("prod", prod).unwrap();
+        write(&path, &settings).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("glsa_secret"));
+        assert!(std::fs::read_to_string(&tokens).unwrap().contains("glsa_secret"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&tokens).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(read(&path).unwrap(), settings);
+        // A token an older version kept in the settings file moves out when it is read.
+        std::fs::remove_file(&tokens).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"contexts":{"old":{"integrations":{"grafanaToken":"glsa_old"}}}}"#,
+        )
+        .unwrap();
+        let read_back = read(&path).unwrap();
+        assert_eq!(read_back.context("old").integrations.grafana_token, "glsa_old");
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("glsa_old"));
+        assert_eq!(read(&path).unwrap(), read_back);
+        // Without tokens, the tokens file goes.
+        write(&path, &Settings::default()).unwrap();
+        assert!(!tokens.exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
