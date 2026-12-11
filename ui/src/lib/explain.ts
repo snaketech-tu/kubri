@@ -10,12 +10,12 @@ export const OPENROUTER_AUTO = 'openrouter/auto';
 export const CLAUDE_CODE_MODELS = ['opus', 'sonnet', 'haiku'];
 
 /** The tools Kubri can run on this computer, signed in on their own, in the order shown. */
-export const CLI_PROVIDERS = ['claude', 'codex'] as const;
+export const CLI_PROVIDERS = ['claude', 'codex', 'antigravity'] as const;
 
 /** The question Test sends: nothing from any cluster, and a short answer. */
 export const TEST_QUESTION = 'This is a test from Kubri. Reply with the single word OK.';
 
-/** How Claude Code or Codex stands on this computer, for its choice in the settings. */
+/** How Claude Code, Codex or Antigravity stands on this computer, for its choice in the settings. */
 export type CliState = { state: 'checking' | 'found' | 'missing' | 'unavailable' | 'unknown'; text: string };
 
 /** Whether Kubri found `provider` on this computer, from what `explainClis` said, null while it asks. */
@@ -35,7 +35,12 @@ export function foundClis(clis: ExplainClis | null): ExplainProvider[] {
 
 /** Whether the provider is a tool Kubri runs on this computer, signed in on its own. */
 export function runsCommand(provider: ExplainProvider): boolean {
-	return provider === 'claude' || provider === 'codex';
+	return provider === 'claude' || provider === 'codex' || provider === 'antigravity';
+}
+
+/** The command Kubri runs for a provider that runs one. */
+export function cliCommand(provider: ExplainProvider): string {
+	return provider === 'antigravity' ? 'agy' : provider;
 }
 
 export function providerName(provider: ExplainProvider): string {
@@ -50,6 +55,8 @@ export function providerName(provider: ExplainProvider): string {
 			return 'Claude Code';
 		case 'codex':
 			return 'Codex';
+		case 'antigravity':
+			return 'Antigravity';
 		default:
 			return t('nobody');
 	}
@@ -61,7 +68,7 @@ export function explainBlocker(prompt: Pick<ExplainPrompt, 'provider' | 'model' 
 		return t('Explain is off. Pick a provider in the settings: until then nothing is sent anywhere.');
 	}
 	if (prompt.blocked) return coreText(prompt.blocked);
-	// Claude Code and Codex use their own sign-in and, without a model, their own default.
+	// Claude Code, Codex and Antigravity use their own sign-in and, without a model, their own default.
 	if (runsCommand(prompt.provider)) return null;
 	if (prompt.provider === 'anthropic' && !prompt.hasKey)
 		return t('Add your Anthropic API key in the settings to send this.');

@@ -87,10 +87,16 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		"kubectl {0} is more than one minor version away from the cluster's {1}; some commands may not work"
 	],
 	'explain_cli.rs': [
-		'Claude Code and Codex would run on the server here. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.',
-		'A Kubri shared by a team cannot use Claude Code or Codex: they would run on the server, with its own sign-in.',
+		'Claude Code, Codex and Antigravity would run on the server here. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.',
+		'A Kubri shared by a team cannot use Claude Code, Codex or Antigravity: they would run on the server, with its own sign-in.',
 		'Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.',
-		'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.'
+		'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.',
+		'Kubri finds no `agy` command. Install the Antigravity CLI, sign in by running `agy` once, then try again.'
+	],
+	'explain_acp.rs': [
+		'Antigravity is not signed in. Sign in by running `agy` once, then try again.',
+		'Explain does not use Antigravity while its config in ~/.gemini/config sets up hooks or MCP servers: they would start with the session, before Kubri could stop them.',
+		'Antigravity {0} is too old for Explain; update it with `agy update`'
 	],
 	'explain.rs': [
 		"On a Kubri shared by a team, Explain only uses the provider's own address, or the one in the server's settings file: another address would get everyone's questions."
@@ -106,7 +112,7 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'this Secret holds values that are hidden on this device; show them first, then change it',
 		'from a remote device, a release can only be upgraded with the chart it already runs',
 		'A remote device has no local terminal: it would be a shell on the computer Kubri runs on.',
-		'A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.'
+		'A remote device cannot use Claude Code, Codex or Antigravity: they would run on the computer Kubri runs on.'
 	],
 	// What the server for remote devices answers them, and the desktop app at the computer.
 	'crates/kubri-server/src/remote/routes.rs': [

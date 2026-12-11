@@ -20,6 +20,7 @@ pub mod diagnose;
 mod discovery;
 mod error;
 pub mod explain;
+mod explain_acp;
 mod explain_cli;
 mod favorites;
 mod fixes;

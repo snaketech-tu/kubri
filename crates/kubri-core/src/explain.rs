@@ -1,6 +1,7 @@
 //! Explain: sends what Kubri knows about a pod, an event, log lines, a finding or a failed action
-//! to a model the user chose, with the user's own key or through Claude Code or Codex (see
-//! [`crate::explain_cli`]), and returns the model's explanation.
+//! to a model the user chose, with the user's own key or through Claude Code, Codex (see
+//! [`crate::explain_cli`]) or Antigravity (see [`crate::explain_acp`]), and returns the model's
+//! explanation.
 //!
 //! Nothing is sent until the user has picked a provider and looked at the prompt: the UI first
 //! asks for [`ExplainPrompt`], shows it, and only then sends its text. Secrets, tokens and
@@ -65,12 +66,14 @@ pub enum Provider {
     Claude,
     /// Codex, run as `codex exec` with the account it is signed in to.
     Codex,
+    /// Antigravity, run as `agy acp` with the account it is signed in to.
+    Antigravity,
 }
 
 impl Provider {
     /// Whether it runs a command on this computer instead of calling an address.
     pub fn runs_command(self) -> bool {
-        matches!(self, Provider::Claude | Provider::Codex)
+        matches!(self, Provider::Claude | Provider::Codex | Provider::Antigravity)
     }
 
     /// The name of its key in the keychain and the config folder, for providers that take one.
@@ -80,7 +83,7 @@ impl Provider {
             Provider::Anthropic => Some("anthropic"),
             Provider::OpenAi => Some("openai"),
             Provider::OpenRouter => Some("openrouter"),
-            Provider::None | Provider::Claude | Provider::Codex => None,
+            Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => None,
         }
     }
 }
@@ -129,7 +132,7 @@ impl ExplainSettings {
     }
 
     /// The model asked, or `None` when the settings name none and the provider has no default.
-    /// Claude Code and Codex use their own default then.
+    /// Claude Code, Codex and Antigravity use their own default then.
     pub fn model(&self) -> Option<String> {
         match (self.provider, self.model.as_str()) {
             (_, model) if !model.is_empty() => Some(model.to_owned()),
@@ -149,7 +152,7 @@ impl ExplainSettings {
             }
         };
         match self.provider {
-            Provider::None | Provider::Claude | Provider::Codex => None,
+            Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => None,
             Provider::Anthropic => Some(format!("{}/v1/messages", base(ANTHROPIC_URL))),
             Provider::OpenAi => Some(format!("{}/chat/completions", base(OPENAI_URL))),
             Provider::OpenRouter => Some(format!("{}/chat/completions", base(OPENROUTER_URL))),
@@ -201,10 +204,10 @@ pub struct ExplainPrompt {
     pub provider: Provider,
     /// `None` while Explain is off or no model is named.
     pub model: Option<String>,
-    /// The address, or for Claude Code and Codex the program that runs.
+    /// The address, or for Claude Code, Codex and Antigravity the program that runs.
     pub endpoint: Option<String>,
-    /// Why it cannot be sent, when Kubri already knows: Claude Code or Codex cannot run here
-    /// or is not installed.
+    /// Why it cannot be sent, when Kubri already knows: the program cannot run here or is not
+    /// installed.
     pub blocked: Option<String>,
     /// Whether a key is stored. Local models often need none.
     pub has_key: bool,
@@ -546,18 +549,16 @@ impl Kubri {
     }
 
     /// Sends `text`, as the user saw it, to the model in the settings, with `key` if any, or
-    /// runs Claude Code or Codex with it.
+    /// runs Claude Code, Codex or Antigravity with it.
     pub async fn explain(&self, text: &str, key: Option<&str>) -> Result<ExplainAnswer> {
         let settings = self.settings().explain;
         if settings.provider.runs_command() {
             let program = self.explain_cli(settings.provider).await?;
-            return crate::explain_cli::ask(
-                settings.provider,
-                &program,
-                &settings.model,
-                &redact::text(text),
-            )
-            .await;
+            let text = redact::text(text);
+            if settings.provider == Provider::Antigravity {
+                return crate::explain_acp::ask(&program, &settings.model, &text).await;
+            }
+            return crate::explain_cli::ask(settings.provider, &program, &settings.model, &text).await;
         }
         ask(&settings, key, text).await
     }
@@ -647,7 +648,7 @@ pub async fn ask(settings: &ExplainSettings, key: Option<&str>, text: &str) -> R
             }
             request
         }
-        Provider::None | Provider::Claude | Provider::Codex => {
+        Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => {
             unreachable!("no endpoint while Explain is off or runs a command")
         }
     };

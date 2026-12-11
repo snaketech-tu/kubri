@@ -2,7 +2,7 @@
 import type { ExplainCli } from "./ExplainCli";
 
 /**
- * Whether Explain can use Claude Code and Codex here, and where they are.
+ * Whether Explain can use Claude Code, Codex and Antigravity here, and where they are.
  */
 export type ExplainClis = { 
 /**
