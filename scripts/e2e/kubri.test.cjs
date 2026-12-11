@@ -350,7 +350,15 @@ describe('favorite port-forwards', () => {
 		await dialog.waitFor({ state: 'hidden' });
 		await h.until(answers, { message: `an answer on port ${port}` });
 
-		const favorite = page.getByRole('navigation', { name: 'Cluster navigation' }).getByRole('button', { name: new RegExp(`:${port}$`) });
+		// Favorites sit in a group of their namespace, closed until opened.
+		const nav = page.getByRole('navigation', { name: 'Cluster navigation' });
+		const favorites = nav.getByRole('button', { name: /^Favorites\s*\d+\/\d+$/ });
+		await favorites.waitFor();
+		if ((await favorites.getAttribute('aria-expanded')) === 'false') await favorites.click();
+		const group = nav.getByRole('button', { name: /^e2e\s*\d+\/\d+$/ });
+		await group.waitFor();
+		if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+		const favorite = nav.getByRole('button', { name: new RegExp(`:${port}$`) });
 		await favorite.waitFor();
 		await h.until(async () => (await favorite.getAttribute('aria-pressed')) === 'true', { message: 'the favorite shown running' });
 		await favorite.click();
