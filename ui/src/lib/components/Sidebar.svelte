@@ -385,8 +385,8 @@
 		font-family: var(--mono);
 	}
 	.favorite-filter {
-		width: calc(100% - 12px);
-		margin: 2px 6px 4px;
+		width: calc(100% - 28px);
+		margin: 2px 6px 4px 22px;
 		padding: 4px 8px;
 		border: 1px solid var(--border);
 		border-radius: 6px;
@@ -427,12 +427,23 @@
 		color: var(--text-muted);
 		font-weight: 600;
 	}
-	.favorite.nested .dot {
-		margin-left: 18px;
+	/* Each level sits one step (16px) further in, so the list reads as a tree: Favorites, then
+	   the groups, then the favorites of each group. */
+	.pin .favorite-group,
+	.favorite {
+		padding-left: 28px;
 	}
-	/* The count makes room for the start and stop button that shows on hover. */
-	.pin:hover .favorite-group .count,
-	.pin:focus-within .favorite-group .count {
+	.favorite.nested .dot {
+		margin-left: 22px;
+	}
+	/* The count makes room for the start and stop button where that button shows: on hover, or
+	   when it has the keyboard focus. A click on the group leaves the count in place. */
+	@media (hover: hover) {
+		.pin:hover .favorite-group .count {
+			visibility: hidden;
+		}
+	}
+	.pin:has(.side:focus-visible) .favorite-group .count {
 		visibility: hidden;
 	}
 	.pin .all {
@@ -723,8 +734,14 @@
 			justify-content: center;
 			padding: 9px 0;
 		}
-		.saved {
+		.saved,
+		.pin .favorite-group,
+		.favorite {
 			padding-left: 0;
+		}
+		/* No room for a count on each group: its tooltip says it, and Favorites keeps the total. */
+		.pin .favorite-group .count {
+			display: none;
 		}
 		.badge {
 			position: absolute;
