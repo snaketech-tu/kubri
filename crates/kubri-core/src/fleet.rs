@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 
 use crate::health;
 use crate::pulse::{KindPulse, allocatable, reserved, summarize};
-use crate::{Error, Kubri, Result, client_config};
+use crate::{Error, Kubri, Result, client_config, limited_namespaces};
 
 /// How long one context may take before the page calls it unreachable.
 const FLEET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -140,15 +140,15 @@ where
     }
 }
 
-/// The objects of a kind in `namespaces`, or in the whole cluster when there are none. One
-/// namespace that cannot be listed makes the count unknown rather than too low.
-async fn list_in<K>(client: &Client, namespaces: &[String]) -> Listed<K>
+/// The objects of a kind in `namespaces`, or in the whole cluster for `None`. One namespace
+/// that cannot be listed makes the count unknown rather than too low.
+async fn list_in<K>(client: &Client, namespaces: Option<&[String]>) -> Listed<K>
 where
     K: kube::Resource<Scope = NamespaceResourceScope, DynamicType = ()> + Clone + DeserializeOwned + Debug,
 {
-    if namespaces.is_empty() {
+    let Some(namespaces) = namespaces else {
         return fetch(Api::<K>::all(client.clone())).await;
-    }
+    };
     let lists = futures::future::join_all(
         namespaces
             .iter()
@@ -166,7 +166,7 @@ where
 }
 
 /// Nodes, and pods and workloads of the whole cluster or of `namespaces`.
-async fn gather(client: Client, namespaces: &[String], cluster: &mut FleetCluster) {
+async fn gather(client: Client, namespaces: Option<&[String]>, cluster: &mut FleetCluster) {
     let ((nodes, _), (pods, pods_denied), (deployments, _), (stateful_sets, _), (daemon_sets, _)) = futures::join!(
         fetch(Api::<Node>::all(client.clone())),
         list_in::<Pod>(&client, namespaces),
@@ -175,11 +175,11 @@ async fn gather(client: Client, namespaces: &[String], cluster: &mut FleetCluste
         list_in::<DaemonSet>(&client, namespaces),
     );
     // What pods of a few namespaces reserve says little about how full the nodes are.
-    if let (Ok(nodes), Ok(pods), true) = (&nodes, &pods, namespaces.is_empty()) {
+    if let (Ok(nodes), Ok(pods), None) = (&nodes, &pods, namespaces) {
         cluster.cpu = Some((reserved(pods, "cpu") * 1000.0, allocatable(nodes, "cpu") * 1000.0));
         cluster.memory = Some((reserved(pods, "memory"), allocatable(nodes, "memory")));
     }
-    cluster.forbidden = pods_denied && namespaces.is_empty();
+    cluster.forbidden = pods_denied && namespaces.is_none();
     cluster.kinds = vec![
         summarize(nodes, health::node),
         summarize(pods, health::pod),
@@ -187,19 +187,6 @@ async fn gather(client: Client, namespaces: &[String], cluster: &mut FleetCluste
         summarize(stateful_sets, health::stateful_set),
         summarize(daemon_sets, health::daemon_set),
     ];
-}
-
-/// The namespaces the context's settings limit Kubri to, without the empty ones.
-fn limited_to(settings: &crate::ContextSettings) -> Vec<String> {
-    let mut names: Vec<String> = settings
-        .namespaces
-        .iter()
-        .map(|n| n.trim().to_owned())
-        .filter(|n| !n.is_empty())
-        .collect();
-    names.sort();
-    names.dedup();
-    names
 }
 
 impl Kubri {
@@ -214,7 +201,7 @@ impl Kubri {
         if !kubeconfig.contexts.iter().any(|c| c.name == context) {
             return Err(Error::UnknownContext(context.to_owned()));
         }
-        let namespaces = limited_to(&self.settings().context(context));
+        let settings = self.settings().context(context);
         let mut cluster = FleetCluster {
             context: context.to_owned(),
             server: None,
@@ -225,7 +212,7 @@ impl Kubri {
             kinds: Vec::new(),
             cpu: None,
             memory: None,
-            namespaces: namespaces.clone(),
+            namespaces: Vec::new(),
             forbidden: false,
         };
         let reached = tokio::time::timeout(FLEET_TIMEOUT, async {
@@ -234,7 +221,9 @@ impl Kubri {
             let started = Instant::now();
             cluster.version = Some(client.client.apiserver_version().await?.git_version);
             cluster.millis = started.elapsed().as_millis() as u64;
-            gather(client.client, &namespaces, &mut cluster).await;
+            let namespaces = limited_namespaces(&client.client, &settings).await?;
+            cluster.namespaces = namespaces.clone().unwrap_or_default();
+            gather(client.client, namespaces.as_deref(), &mut cluster).await;
             Ok::<_, Error>(())
         })
         .await;
@@ -418,6 +407,37 @@ contexts: [{name: far, context: {cluster: far, user: far}}]
         let asked = log.locked().iter().map(|r| r.uri.clone()).collect::<Vec<_>>();
         assert!(
             !asked.iter().any(|uri| uri.starts_with("/api/v1/pods")),
+            "{asked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn counts_the_namespaces_a_label_selects() {
+        let kubri = kubri();
+        let settings = crate::ContextSettings {
+            namespace_selector: "team=shop".into(),
+            ..Default::default()
+        };
+        kubri.set_context_settings("far", settings).unwrap();
+        let namespaces = serde_json::json!({ "kind": "NamespaceList", "apiVersion": "v1", "metadata": {},
+            "items": [{ "metadata": { "name": "shop" } }] });
+        let log = keep_with(&kubri, move |r| {
+            match r.uri.split('?').next().unwrap_or_default() {
+                "/version" => (200, VERSION.into()),
+                "/api/v1/namespaces" => (200, namespaces.to_string()),
+                "/api/v1/namespaces/shop/pods" => (200, pods(2)),
+                "/api/v1/nodes" => (200, EMPTY.into()),
+                path if path.contains("/namespaces/") => (200, EMPTY.into()),
+                _ => (403, testing::status(403, "forbidden")),
+            }
+        });
+        let far = kubri.fleet_cluster("far").await.unwrap();
+        assert_eq!(far.namespaces, ["shop"]);
+        let pods = far.kinds.iter().find(|k| k.kind == "Pod").unwrap();
+        assert_eq!(pods.total, 2);
+        let asked = log.locked().iter().map(|r| r.uri.clone()).collect::<Vec<_>>();
+        assert!(
+            asked.iter().any(|uri| uri.contains("labelSelector=team%3Dshop")),
             "{asked:?}"
         );
     }

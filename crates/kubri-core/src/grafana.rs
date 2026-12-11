@@ -241,7 +241,9 @@ fn names<'a>(given: &'a str, usual: &'a str) -> Vec<&'a str> {
 
 /// The dashboards that show `subject`, best first: those that take its own variable, with
 /// the variables it can fill in the link. `labels` names the namespace and pod variables, as
-/// the context's label template does for its logs.
+/// the context's label template does for its logs. Of several names for one value, only the
+/// first the dashboard has is filled: one that has both the template's name and the usual one
+/// means another label by the usual one, such as the exporter's namespace.
 pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels) -> Vec<DashboardLink> {
     let namespaces = names(&labels.namespace, "namespace");
     let pods = names(&labels.pod, "pod");
@@ -254,7 +256,7 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels
         let has = |name: &str| d.variables.iter().any(|v| v == name);
         let mut values: BTreeMap<String, String> = BTreeMap::new();
         let mut put = |names: &[&str], value: &str| {
-            for name in names {
+            if let Some(name) = names.iter().find(|n| has(n)) {
                 values.insert((*name).to_owned(), value.to_owned());
             }
         };
@@ -544,6 +546,16 @@ mod tests {
         );
         // Without a template only the usual names count.
         assert!(links(&dashboards[..1], &pod, &Labels::default()).is_empty());
+        // With both names, the usual one is another label, such as the exporter's namespace.
+        let both = [dashboard(
+            "both",
+            "Team / Pod",
+            &["exposed_namespace", "namespace", "exposed_pod"],
+        )];
+        assert_eq!(
+            links(&both, &pod, &labels)[0].path,
+            "/d/both?var-exposed_namespace=shop&var-exposed_pod=web-1"
+        );
     }
 
     #[test]

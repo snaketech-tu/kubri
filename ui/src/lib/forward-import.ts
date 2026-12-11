@@ -4,6 +4,7 @@
  */
 import { parse, stringify } from 'yaml';
 import type { FavoriteForward, KubeObject, ResourceInfo, ResourceRef } from './api';
+import { cleanPath, PLAIN, SCHEMES } from './forward-url';
 import { t } from './i18n';
 import { annotatedForwards, forwardablePorts, PORT_FORWARDS_KEY } from './pods';
 
@@ -80,6 +81,10 @@ export interface ForwardEntry {
 	group: string;
 	/** The start of its environment variables' names; empty for one made from the target. */
 	env: string;
+	/** How it opens, such as `https`; null where nothing says, so a favorite kept already keeps its own. */
+	scheme: string | null;
+	/** The path it opens, such as `/admin`; null where nothing says. */
+	path: string | null;
 }
 
 /** A line or entry that could not be read, and why. */
@@ -111,6 +116,8 @@ function entry(kind: ForwardKind, name: string, remote: number | string, more: P
 		portName: null,
 		group: '',
 		env: '',
+		scheme: null,
+		path: null,
 		...more
 	};
 }
@@ -338,6 +345,11 @@ function readFile(text: string): { entries: ForwardEntry[]; problems: ImportProb
 			problem(t('{address} is not an address to listen on', { address: text('address') }));
 			return;
 		}
+		const scheme = f.scheme === undefined ? null : text('scheme').toLowerCase();
+		if (scheme && scheme !== PLAIN && !(SCHEMES as readonly string[]).includes(scheme)) {
+			problem(t('{scheme} is not a way Kubri opens a port-forward', { scheme }));
+			return;
+		}
 		entries.push(
 			entry(kind, name, remote, {
 				namespace: text('namespace') || null,
@@ -346,7 +358,9 @@ function readFile(text: string): { entries: ForwardEntry[]; problems: ImportProb
 				label: text('name'),
 				startOnConnect: typeof f.startOnConnect === 'boolean' ? f.startOnConnect : null,
 				group: text('group'),
-				env: text('env')
+				env: text('env'),
+				scheme,
+				path: f.path === undefined ? null : cleanPath(text('path'))
 			})
 		);
 	});
@@ -364,6 +378,8 @@ export function exportFavorites(favorites: FavoriteForward[]): string {
 			port: f.remotePort,
 			localPort: f.localPort,
 			...(f.address ? { address: f.address } : {}),
+			...(f.scheme ? { scheme: f.scheme } : {}),
+			...(f.path ? { path: f.path } : {}),
 			startOnConnect: f.startOnConnect,
 			...(f.group ? { group: f.group } : {}),
 			...(f.env ? { env: f.env } : {})

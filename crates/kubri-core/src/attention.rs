@@ -1,7 +1,7 @@
 //! What needs a look on the overview: objects that are not healthy now, grouped by the workload
 //! they belong to, with the warnings of the last hour about them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::batch::v1::Job;
@@ -105,7 +105,7 @@ pub(crate) fn gather(
     );
     found.jobs(objects.jobs, owners);
     found.nodes(objects.nodes);
-    found.claims(objects.claims, now);
+    found.claims(objects.claims, objects.pods, now);
     for warning in warnings {
         found.warning(warning);
     }
@@ -114,26 +114,37 @@ pub(crate) fn gather(
 
 /// The entries by kind, namespace and name.
 #[derive(Default)]
-struct Found(HashMap<String, Attention>);
+struct Found {
+    entries: HashMap<String, Attention>,
+    /// The workloads with pods that are only starting, by the same key: short of ready pods,
+    /// such as after a pod was replaced or while scaling up, they are on their way.
+    starting: HashSet<String>,
+}
+
+/// An object's key among the entries.
+fn key(kind: &str, object: &ObjectRef) -> String {
+    let namespace = object.namespace.as_deref().unwrap_or_default();
+    format!("{kind}/{namespace}/{}", object.name)
+}
 
 impl Found {
     fn entry(&mut self, kind: &str, object: ObjectRef) -> &mut Attention {
-        let namespace = object.namespace.as_deref().unwrap_or_default();
-        let key = format!("{kind}/{namespace}/{}", object.name);
-        self.0.entry(key).or_insert_with(|| Attention {
-            kind: kind.to_owned(),
-            object: ObjectRef {
-                namespace: object.namespace.clone().filter(|n| !n.is_empty()),
-                ..object
-            },
-            health: None,
-            state: String::new(),
-            objects: Vec::new(),
-            unhealthy: 0,
-            event: None,
-            reasons: Vec::new(),
-            warnings: 0,
-        })
+        self.entries
+            .entry(key(kind, &object))
+            .or_insert_with(|| Attention {
+                kind: kind.to_owned(),
+                object: ObjectRef {
+                    namespace: object.namespace.clone().filter(|n| !n.is_empty()),
+                    ..object
+                },
+                health: None,
+                state: String::new(),
+                objects: Vec::new(),
+                unhealthy: 0,
+                event: None,
+                reasons: Vec::new(),
+                warnings: 0,
+            })
     }
 
     /// The workload or object itself is not healthy.
@@ -154,15 +165,21 @@ impl Found {
     fn pods(&mut self, pods: &[Pod], owners: &Owners, now: Timestamp) {
         for pod in pods {
             let status = health::pod(pod);
-            if !pod_needs_look(pod, &status, now) {
-                continue;
-            }
-            let object = object_of(pod);
             let workload = pod
                 .metadata
                 .uid
                 .as_deref()
                 .and_then(|uid| owners.workload(uid, "Pod"));
+            if !pod_needs_look(pod, &status, now) {
+                if let Some(w) = &workload
+                    && status.health == Health::Warning
+                    && young(&pod.metadata, now)
+                {
+                    self.starting.insert(key(&w.kind, &w.object));
+                }
+                continue;
+            }
+            let object = object_of(pod);
             let (kind, about) = match workload {
                 Some(w) => (w.kind, w.object),
                 None => ("Pod".to_owned(), object.clone()),
@@ -184,8 +201,9 @@ impl Found {
     }
 
     /// Deployments, StatefulSets or DaemonSets that are not healthy. One that is not ready while
-    /// it rolls out or was just made is on its way, not in trouble, unless its rollout is stuck.
-    /// Pods that crash or cannot pull their image still show, from [`Self::pods`].
+    /// it rolls out, was just made or has pods that are only starting is on its way, not in
+    /// trouble, unless its rollout is stuck or some of its pods are in trouble already. Pods that
+    /// crash or cannot pull their image still show, from [`Self::pods`].
     fn workloads<K: kube::Resource<DynamicType = ()>>(
         &mut self,
         items: &[K],
@@ -196,11 +214,15 @@ impl Found {
         for item in items {
             let status = check(item);
             let stuck = status.detail.ends_with("rollout stuck");
-            let on_its_way = !stuck && (rolls(item) || young(item.meta(), now));
+            let object = object_of(item);
+            let key = key(&K::kind(&()), &object);
+            let troubled = self.entries.get(&key).is_some_and(|e| e.unhealthy > 0);
+            let starting = self.starting.contains(&key) && !troubled;
+            let on_its_way = !stuck && (rolls(item) || young(item.meta(), now) || starting);
             if status.health == Health::Ok || on_its_way {
                 continue;
             }
-            self.own(&K::kind(&()), object_of(item), status);
+            self.own(&K::kind(&()), object, status);
         }
     }
 
@@ -259,11 +281,29 @@ impl Found {
         }
     }
 
-    /// Claims that lost their volume, or have waited for one for a while.
-    fn claims(&mut self, claims: &[PersistentVolumeClaim], now: Timestamp) {
+    /// Claims that lost their volume, or that a pod has waited on for a while. A claim no pod
+    /// uses yet may wait for its first one on purpose, as with a storage class that binds a
+    /// volume only once a pod needs it.
+    fn claims(&mut self, claims: &[PersistentVolumeClaim], pods: &[Pod], now: Timestamp) {
+        let used: HashSet<(&str, &str)> = pods
+            .iter()
+            .filter(|p| !finished(p))
+            .flat_map(|p| {
+                let namespace = p.metadata.namespace.as_deref().unwrap_or_default();
+                let volumes = p.spec.iter().flat_map(|s| s.volumes.iter().flatten());
+                volumes
+                    .filter_map(|v| v.persistent_volume_claim.as_ref())
+                    .map(move |c| (namespace, c.claim_name.as_str()))
+            })
+            .collect();
         for claim in claims {
             let status = health::claim(claim);
-            let waiting = status.health == Health::Warning && young(&claim.metadata, now);
+            let name = (
+                claim.metadata.namespace.as_deref().unwrap_or_default(),
+                claim.metadata.name.as_deref().unwrap_or_default(),
+            );
+            let waiting =
+                status.health == Health::Warning && (young(&claim.metadata, now) || !used.contains(&name));
             if status.health == Health::Ok || waiting {
                 continue;
             }
@@ -290,7 +330,7 @@ impl Found {
     /// Failing first, then those with the most objects in trouble, then the latest warnings;
     /// by kind, namespace and name after that, so the order stays the same between refreshes.
     fn finish(self) -> Vec<Attention> {
-        let mut all: Vec<Attention> = self.0.into_values().collect();
+        let mut all: Vec<Attention> = self.entries.into_values().collect();
         for entry in &mut all {
             entry.objects.sort_by(|a, b| {
                 b.health
@@ -492,6 +532,36 @@ mod tests {
         assert!(gather(&objects, &owners(&pods, &deployments), &[], now()).is_empty());
     }
 
+    /// A pod that was deleted, evicted or added by scaling up is replaced by a new one of the
+    /// same version, so no rollout runs while the workload waits for it.
+    #[test]
+    fn gives_a_workload_time_while_its_new_pods_start() {
+        let replacement = |created: &str| -> Pod {
+            from(
+                json!({ "metadata": meta("web-new", "u-web-new", Some(("ReplicaSet", "rs")), created),
+                "status": { "phase": "Pending" } }),
+            )
+        };
+        let deployments = [deployment(2)];
+        let pods = [replacement("2026-10-28T07:59:00Z")];
+        let objects = Objects {
+            pods: &pods,
+            deployments: &deployments,
+            ..Default::default()
+        };
+        assert!(gather(&objects, &owners(&pods, &deployments), &[], now()).is_empty());
+        // Still not ready after a few minutes: then it needs a look.
+        let pods = [replacement("2026-10-28T07:50:00Z")];
+        let objects = Objects {
+            pods: &pods,
+            deployments: &deployments,
+            ..Default::default()
+        };
+        let found = gather(&objects, &owners(&pods, &deployments), &[], now());
+        assert_eq!(names(&found), [("Deployment", "web")]);
+        assert_eq!((found[0].state.as_str(), found[0].unhealthy), ("2/3 ready", 1));
+    }
+
     #[test]
     fn judges_a_cron_job_by_its_newest_run() {
         let job = |name: &str, created: &str, failed: bool| -> Job {
@@ -673,8 +743,19 @@ mod tests {
             claim("lost", "2026-10-28T07:00:00Z", "Lost"),
             claim("waiting-long", "2026-10-28T07:00:00Z", "Pending"),
             claim("waiting-new", "2026-10-28T07:59:00Z", "Pending"),
+            // No pod uses it yet: its storage class may bind it only for its first pod.
+            claim("unused", "2026-10-28T07:00:00Z", "Pending"),
         ];
+        let uses = |claim: &str| -> Pod {
+            from(
+                json!({ "metadata": meta(&format!("uses-{claim}"), claim, None, "2026-10-28T07:59:00Z"),
+                "spec": { "containers": [], "volumes": [{ "name": "data", "persistentVolumeClaim": { "claimName": claim } }] },
+                "status": { "phase": "Pending" } }),
+            )
+        };
+        let pods = [uses("waiting-long"), uses("waiting-new")];
         let objects = Objects {
+            pods: &pods,
             nodes: &nodes,
             claims: &claims,
             ..Default::default()

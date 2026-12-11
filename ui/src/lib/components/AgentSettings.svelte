@@ -38,7 +38,7 @@
 		}
 	}
 
-	/** Looks for Claude Code and Codex on this computer, without holding up the page. */
+	/** Looks for Claude Code, Codex and Antigravity on this computer, without holding up the page. */
 	async function findClis() {
 		try {
 			installed = installedClis(await backend.call('explainClis'));
@@ -57,17 +57,18 @@
 		await refresh();
 	}
 
-	/** Whether agents may change `context`, as the core decides: never on production or read-only ones. */
+	/** Whether agents may change `context`, as the core decides: never on production, read-only or locked ones. */
 	function mayChange(context: string) {
 		const s = app.prefs.contextSettingsOf(context);
-		return s.agentWrites && !s.production && !s.readOnly;
+		return s.agentWrites && !s.production && !s.readOnly && !s.locked;
 	}
 
 	/** Why agents may never change `context`, or null when its setting decides. */
 	function neverChanged(context: string) {
 		const s = app.prefs.contextSettingsOf(context);
 		if (s.production) return t('Production');
-		return s.readOnly ? t('Read-only') : null;
+		if (s.readOnly) return t('Read-only');
+		return s.locked ? t('Locked') : null;
 	}
 
 	function allowChanges(context: string, agentWrites: boolean) {
@@ -109,7 +110,7 @@
 		{t('AI agents such as Claude Code, Codex or Cursor can use Kubri through MCP: they read your clusters with your permissions and change them only where you allow it. Secrets stay hidden and every call is logged.')}
 	</p>
 	<p class="muted small">
-		{t('Kubri can also ask Claude Code or Codex to explain a problem. That is set up under Explain.')}
+		{t('Kubri can also ask Claude Code, Codex or Antigravity to explain a problem. That is set up under Explain.')}
 		<button class="link" onclick={openExplain}>{t('Open Explain settings')}</button>
 	</p>
 
@@ -187,7 +188,7 @@
 	{#if way === 'http' && agents.http && app.contexts.length}
 		<h3>{t('Contexts agents may change')}</h3>
 		<p class="muted small">
-			{t('Agents read every context. They change only those checked here, and you allow each change in this window. Production and read-only contexts are never changed.')}
+			{t('Agents read every context. They change only those checked here, and you allow each change in this window. Production, read-only and locked contexts are never changed.')}
 		</p>
 		<ul class="contexts">
 			{#each app.contexts as c (c.name)}

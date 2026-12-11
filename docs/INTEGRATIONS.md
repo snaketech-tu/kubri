@@ -111,7 +111,7 @@ A dashboard fits when it has a variable Kubri can fill, like `pod`, `workload`, 
 
 #### Dashboards Kubri cannot find
 
-A Grafana behind a client certificate, or one outside the cluster that holds dashboards for several clusters, has dashboards Kubri cannot list. Under **Dashboards Kubri cannot find** in the **Grafana…** dialog, paste the address of such a dashboard from your browser, with its variables set, like `https://grafana.example.com/d/abc/pods?var-cluster=prod&var-namespace=shop&var-pod=web-1`. Kubri takes the variables in the address as the dashboard's own, so it lists the dashboard for every object whose variables it can fill in, and keeps the rest of the address as it is. When you gave Grafana's URL, the address must be on that Grafana.
+A Grafana behind a client certificate, or one outside the cluster that holds dashboards for several clusters, has dashboards Kubri cannot list. Under **Dashboards Kubri cannot find** in the **Grafana…** dialog, paste the address of such a dashboard from your browser, with its variables set, like `https://grafana.example.com/d/abc/pods?var-cluster=prod&var-namespace=shop&var-pod=web-1`. Kubri takes the variables in the address as the dashboard's own, so it lists the dashboard for every object whose variables it can fill in, and keeps the rest of the address as it is. The link opens the dashboard on the Grafana Kubri reaches, so an address copied from another host name of it works too.
 
 **Fixed values**, such as `cluster=prod-eu`, are values every dashboard of the context gets for the variables it has. Set them for each context when one Grafana shows several clusters, so a dashboard opens on the right one. Both are kept in the context's settings.
 

@@ -34,6 +34,11 @@ export function favoriteKey(f: FavoriteForward) {
 	return `${f.target.resource.group}/${f.target.resource.plural}/${f.target.namespace ?? ''}/${f.target.name}:${f.remotePort}:${f.localPort}`;
 }
 
+/** Whether a favorite listens elsewhere now than it did: on another local port or address. */
+export function movedTo(before: FavoriteForward, after: FavoriteForward) {
+	return favoriteKey(before) !== favoriteKey(after) || (before.address || '') !== (after.address || '');
+}
+
 /**
  * Why `edited` cannot take the place of `old` among the favorites `kept`: another favorite
  * forwards the same, or listens on the same local port. Null when it can.
@@ -206,8 +211,7 @@ export class FavoriteForwards {
 		const running = this.running(current);
 		const forwards = kept.map((f, i) => (i === at ? edited : f));
 		if (!(await app.prefs.setContextSettings(context, { ...settings, forwards }))) return ''; // The settings said why.
-		const moved = favoriteKey(current) !== favoriteKey(edited) || (current.address || '') !== (edited.address || '');
-		if (!running || !moved) {
+		if (!running || !movedTo(current, edited)) {
 			app.toast(t('Saved {name}', { name: favoriteLabel(edited) }));
 			return null;
 		}
@@ -251,6 +255,28 @@ export class FavoriteForwards {
 	/** Whether favorites of the connected context start whenever Kubri connects, all at once. */
 	async setStartOnConnectAll(favorites: FavoriteForward[], startOnConnect: boolean) {
 		return this.#changeAll((f) => favorites.includes(f), { startOnConnect });
+	}
+
+	/**
+	 * Starts the favorites an import moved to another local port or address again where they are
+	 * now, if they ran: the forward on the old port is no longer theirs. All stop first, so
+	 * favorites that swap ports find theirs free.
+	 */
+	async startMovedAgain(changes: [FavoriteForward, FavoriteForward][]) {
+		await this.#app.refreshForwards();
+		const moved = changes.filter(([old, now]) => movedTo(old, now) && !!this.running(old));
+		for (const [old] of moved) {
+			const running = this.running(old);
+			if (!running) continue;
+			try {
+				await backend.call('stopPortForward', { id: running.id });
+			} catch (err) {
+				this.#app.toast(errorMessage(err), 'bad');
+			}
+		}
+		const here = this.here;
+		const now = moved.map(([, f]) => here.find((h) => favoriteKey(h) === favoriteKey(f)) ?? f);
+		if (now.length) await this.switchAll(now, true);
 	}
 
 	/** Replaces the favorites of the connected context, as an import applied in full does. */

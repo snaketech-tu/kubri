@@ -13,6 +13,7 @@ use std::process::Stdio;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 use crate::explain::{ExplainAnswer, SYSTEM_PROMPT};
 use crate::explain_cli::{Scratch, TIMEOUT, model_error, quiet};
@@ -366,6 +367,24 @@ fn untouched(dir: &Path) -> bool {
     true
 }
 
+/// `agy acp` while it answers. However the asking ends, also when the one who asked goes away
+/// before the answer, it is stopped and its session forgotten.
+struct Running {
+    acp: Acp<BufReader<ChildStdout>, ChildStdin>,
+    child: Child,
+    /// Its data folder.
+    app: PathBuf,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
+        if let Some(id) = &self.acp.session {
+            forget(&self.app, id);
+        }
+    }
+}
+
 /// Runs `program`, `agy`, with `text`, as Explain sends it, and returns the answer.
 pub(crate) async fn ask(program: &Path, model: &str, text: &str) -> Result<ExplainAnswer> {
     let gemini =
@@ -385,17 +404,22 @@ pub(crate) async fn ask(program: &Path, model: &str, text: &str) -> Result<Expla
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(model_error(format!("cannot talk to {}", program.display())));
     };
-    let mut acp = Acp::new(BufReader::new(stdout), stdin);
+    let mut running = Running {
+        acp: Acp::new(BufReader::new(stdout), stdin),
+        child,
+        app: gemini.join(APP_DIR),
+    };
     let answer = tokio::time::timeout(
         TIMEOUT,
-        acp.converse(&scratch.0, &auth_method(&gemini), model, text),
+        running
+            .acp
+            .converse(&scratch.0, &auth_method(&gemini), model, text),
     )
     .await
     .unwrap_or_else(|_| Err(model_error("Antigravity did not answer within 5 minutes")));
-    let _ = child.kill().await;
-    if let Some(id) = &acp.session {
-        forget(&gemini.join(APP_DIR), id);
-    }
+    // Ended before its files are removed, so it cannot write them again.
+    let _ = running.child.kill().await;
+    drop(running);
     let answer = answer?;
     if !untouched(&scratch.0) {
         return Err(model_error(WROTE_FILES));

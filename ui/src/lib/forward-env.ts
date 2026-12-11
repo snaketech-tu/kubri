@@ -2,6 +2,7 @@
  * Port-forwards as environment variables, to paste into a `.env` file, a shell or a config:
  * `ORDERS_URL=http://127.0.0.1:20001`, with `ORDERS_HOST` and `ORDERS_PORT` next to it.
  */
+import { forwardUrl } from './forward-url';
 
 /** What a forward needs to become variables. */
 export interface EnvForward {
@@ -13,6 +14,10 @@ export interface EnvForward {
 	/** Where it listens; empty for 127.0.0.1. */
 	address: string;
 	localPort: number;
+	/** How it is reached, as Open and Copy URL do: such as `https`, or empty for host:port; `http` when left out. */
+	scheme?: string;
+	/** The path a favorite opens, such as `/admin`. */
+	path?: string;
 }
 
 export type EnvFormat = 'dotenv' | 'json' | 'shell';
@@ -51,7 +56,7 @@ export function envVariables(forwards: EnvForward[]): [string, string][] {
 		for (let n = 2; taken.has(name); n++) name = `${bases[i]}_${f.remotePort}_${n}`;
 		taken.add(name);
 		const host = hostOf(f.address);
-		const url = `http://${host.includes(':') ? `[${host}]` : host}:${f.localPort}`;
+		const url = forwardUrl(host.includes(':') ? `[${host}]` : host, f.localPort, f.scheme ?? 'http', f.path);
 		return [
 			[`${name}_URL`, url],
 			[`${name}_HOST`, host],

@@ -246,7 +246,8 @@
 		app.open(resource, 'all', filterText);
 		// Not the row of the context's remembered place, which connecting may have asked for.
 		app.cursorRequest = null;
-		if (attention) app.attentionRequest = true;
+		// Only for the list opened now: an unsaved draft may have kept it from opening.
+		if (attention && app.page === 'resources' && app.selected?.plural === resource.plural) app.attentionRequest = true;
 	}
 
 	async function remove(name: string) {
@@ -273,7 +274,7 @@
 	function checkAfterSaving(name: string, before: ContextSettings) {
 		const after = app.prefs.contextSettingsOf(name);
 		if (after.manualCheck) return;
-		const counted = after.namespaces.join() !== before.namespaces.join();
+		const counted = after.namespaces.join() !== before.namespaces.join() || after.namespaceSelector !== before.namespaceSelector;
 		if (counted || before.manualCheck) void ask(name);
 	}
 

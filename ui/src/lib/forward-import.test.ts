@@ -87,7 +87,9 @@ describe('the favorites file', () => {
 			address: '0.0.0.0',
 			startOnConnect: false,
 			group: 'Checkout flow',
-			env: 'WEB'
+			env: 'WEB',
+			scheme: 'https',
+			path: '/admin'
 		}
 	];
 
@@ -105,6 +107,17 @@ describe('the favorites file', () => {
 		// Only what is set is written, so files of favorites without stacks look as before.
 		expect(text).not.toMatch(/group: ''|env: ''/);
 		expect(text).toContain('group: Checkout flow');
+		// How a favorite opens goes with it; one that says nothing leaves it to the port.
+		expect(entries.map((e) => [e.scheme, e.path])).toEqual([
+			[null, null],
+			['https', '/admin']
+		]);
+	});
+
+	it('refuses a scheme Kubri does not open', () => {
+		const { entries, problems } = parseImport(['forwards:', '  - target: svc/api', '    port: 80', '    scheme: gopher'].join('\n'));
+		expect(entries).toEqual([]);
+		expect(problems.map((p) => p.reason)).toEqual(['gopher is not a way Kubri opens a port-forward']);
 	});
 
 	it('keeps names and leaves out what is not given', () => {

@@ -5,10 +5,12 @@
 //! company hands out names its context, cluster and user `default`.
 //!
 //! Kubri reads each context as it is in its own file instead. A context whose name an earlier
-//! file has for another cluster or user gets a name made from its file's name, and a cluster or
-//! user that would clash gets a name of its own. A context an earlier file has exactly the same
-//! is left out, as kubectl leaves it out. Nothing is stored: the names follow from the files
-//! each time they are read, and helm and k9s plugins get the files as Kubri reads them.
+//! file has for another server gets a name made from its file's name, and a cluster or user that
+//! would clash gets a name of its own. A context of a name an earlier file has for the same
+//! server is left out, as kubectl leaves it out: it is the same cluster, whatever its namespace
+//! or user, and settings kept under its name, such as production or locked, stay with it.
+//! Nothing is stored: the names follow from the files each time they are read, and helm and
+//! k9s plugins get the files as Kubri reads them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ pub(crate) struct Fitted {
     pub renamed: BTreeMap<String, String>,
     /// Contexts that keep their name but get a cluster or user of their own.
     pub separated: Vec<String>,
-    /// Contexts an earlier file has exactly the same, so this file's is left out.
+    /// Contexts an earlier file has for the same server, so this file's is left out.
     pub shadowed: Vec<String>,
 }
 
@@ -48,8 +50,8 @@ struct Earlier {
     taken: HashSet<String>,
     /// The contexts so far, as Kubri names them.
     contexts: HashSet<String>,
-    /// What each context so far uses, by its name in its file, to tell the same context from
-    /// another: a later copy of a context Kubri renamed is still the same.
+    /// The servers each context so far reaches, by its name in its file, to tell the same
+    /// context from another: a later copy of a context Kubri renamed is still the same.
     seen: HashMap<String, Vec<Value>>,
     clusters: HashMap<String, Value>,
     users: HashMap<String, Value>,
@@ -70,8 +72,11 @@ pub(crate) fn fit(parts: Vec<Part>) -> Vec<Fitted> {
         .collect()
 }
 
-/// What a context of `kubeconfig` uses, with the file's own clusters and users first.
-fn resolved(kubeconfig: &Kubeconfig, earlier: &Earlier, context: &str) -> Value {
+/// The server a context of `kubeconfig` reaches, with the file's own clusters first. Two
+/// contexts of one name that reach the same server are one cluster, even when their namespace,
+/// their user or the way a file writes a certificate differ, as when `kubens` changed one of
+/// them or a token was renewed in one file only.
+fn server_of(kubeconfig: &Kubeconfig, earlier: &Earlier, context: &str) -> Value {
     let Some(entry) = kubeconfig
         .contexts
         .iter()
@@ -80,15 +85,11 @@ fn resolved(kubeconfig: &Kubeconfig, earlier: &Earlier, context: &str) -> Value 
     else {
         return Value::Null;
     };
-    let cluster = cluster_value(kubeconfig, &entry.cluster)
-        .or_else(|| earlier.clusters.get(&entry.cluster).cloned())
-        .unwrap_or_else(|| json!({ "missing": entry.cluster }));
-    let user = entry.user.as_ref().map(|name| {
-        user_value(kubeconfig, name)
-            .or_else(|| earlier.users.get(name).cloned())
-            .unwrap_or_else(|| json!({ "missing": name }))
-    });
-    json!({ "namespace": entry.namespace, "cluster": cluster, "user": user })
+    match cluster_value(kubeconfig, &entry.cluster).or_else(|| earlier.clusters.get(&entry.cluster).cloned())
+    {
+        Some(cluster) => cluster.get("server").cloned().unwrap_or(Value::Null),
+        None => json!({ "missing": entry.cluster }),
+    }
 }
 
 fn cluster_value(kubeconfig: &Kubeconfig, name: &str) -> Option<Value> {
@@ -121,7 +122,7 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
             .user
             .as_ref()
             .is_some_and(|u| clashes(user_value(&kubeconfig, u), &earlier.users, u));
-        let uses = resolved(&kubeconfig, earlier, &named.name);
+        let uses = server_of(&kubeconfig, earlier, &named.name);
         if earlier
             .seen
             .get(&named.name)
@@ -144,11 +145,8 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
             named.name.clone_from(name);
         }
     }
-    if let Some(current) = kubeconfig.current_context.as_mut()
-        && let Some(name) = renamed.get(current)
-    {
-        current.clone_from(name);
-    }
+    // `current-context` keeps its name: kubectl takes it as the context of that name in all the
+    // files, the earlier file's, so Kubri starts where kubectl does.
     remember(&kubeconfig, &shadowed, &renamed, earlier);
     Fitted {
         path,
@@ -175,7 +173,7 @@ fn remember(
             .iter()
             .find(|(_, to)| **to == named.name)
             .map_or(&named.name, |(from, _)| from);
-        let uses = resolved(kubeconfig, earlier, &named.name);
+        let uses = server_of(kubeconfig, earlier, &named.name);
         earlier.seen.entry(in_file.clone()).or_default().push(uses);
     }
     for named in &kubeconfig.clusters {
@@ -191,7 +189,8 @@ fn remember(
 }
 
 /// A name of its own for each context in `contexts`, taken from the file's name, or else from
-/// the server's host.
+/// the server's host. A file with several contexts adds the context's name, whether or not the
+/// others clash, so the name does not change when another file later takes one of theirs.
 fn new_names(
     path: &Path,
     kubeconfig: &Kubeconfig,
@@ -202,7 +201,7 @@ fn new_names(
     let mut names = BTreeMap::new();
     for context in contexts {
         let base = match &stem {
-            Some(stem) if contexts.len() > 1 => format!("{stem}-{context}"),
+            Some(stem) if kubeconfig.contexts.len() > 1 => format!("{stem}-{context}"),
             Some(stem) => stem.clone(),
             None => server_host(kubeconfig, context).unwrap_or_else(|| context.clone()),
         };
@@ -497,7 +496,8 @@ mod tests {
         );
         assert_eq!(fitted[2].renamed["default"], "10.0.0.7");
         assert_eq!(fitted[3].renamed["default"], "fd00::1");
-        assert_eq!(fitted[1].kubeconfig.current_context.as_deref(), Some("acme-lab"));
+        // `current-context` names the context kubectl takes for it, the first file's.
+        assert_eq!(fitted[1].kubeconfig.current_context.as_deref(), Some("default"));
 
         let all = merged(&fitted);
         let names: Vec<_> = all.contexts.iter().map(|c| c.name.as_str()).collect();
@@ -524,6 +524,55 @@ mod tests {
         assert!(!fitted[1].changed());
         assert_eq!(fitted[1].shadowed, ["default"]);
         assert_eq!(merged(&fitted).contexts.len(), 1);
+    }
+
+    /// A context the same server has twice is one cluster: a second name for it would have none
+    /// of the settings kept for the first, such as production or locked.
+    #[test]
+    fn leaves_out_a_context_of_the_same_server_whatever_its_namespace_or_user() {
+        let mut office = handed_out("/a/office.yaml", "https://office:6443", "o");
+        if let Some(entry) = office.kubeconfig.contexts[0].context.as_mut() {
+            entry.namespace = Some("shop".into());
+        }
+        let fitted = fit(vec![
+            office,
+            handed_out("/a/office-renewed.yaml", "https://office:6443", "renewed"),
+        ]);
+        assert!(!fitted[1].changed());
+        assert_eq!(fitted[1].shadowed, ["default"]);
+        let all = merged(&fitted);
+        assert_eq!(all.contexts.len(), 1);
+        assert_eq!(
+            reaches(&all, "default"),
+            ("https://office:6443".into(), "o".into())
+        );
+    }
+
+    #[test]
+    fn a_new_name_stays_when_more_contexts_of_its_file_clash() {
+        let lab = || {
+            Part {
+            path: "/a/acme-lab.yaml".into(),
+            kubeconfig: Kubeconfig::from_yaml(
+                "contexts: [{name: default, context: {cluster: lab}}, {name: admin, context: {cluster: lab}}]\n",
+            )
+            .unwrap(),
+        }
+        };
+        let office = |contexts: &str| Part {
+            path: "/a/office.yaml".into(),
+            kubeconfig: Kubeconfig::from_yaml(&format!("contexts: [{contexts}]\n")).unwrap(),
+        };
+        let fitted = fit(vec![office("{name: default, context: {cluster: office}}"), lab()]);
+        assert_eq!(
+            fitted[1].renamed,
+            BTreeMap::from([("default".into(), "acme-lab-default".into())])
+        );
+        // The office gets an `admin` too: the lab's `default` keeps its name.
+        let both = "{name: default, context: {cluster: office}}, {name: admin, context: {cluster: office}}";
+        let fitted = fit(vec![office(both), lab()]);
+        assert_eq!(fitted[1].renamed["default"], "acme-lab-default");
+        assert_eq!(fitted[1].renamed["admin"], "acme-lab-admin");
     }
 
     #[test]
@@ -687,7 +736,7 @@ mod tests {
         let read = Kubeconfig::read_from(&copy).unwrap();
         let names: Vec<_> = read.contexts.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["acme-lab"]);
-        assert_eq!(read.current_context.as_deref(), Some("acme-lab"));
+        assert_eq!(read.current_context.as_deref(), Some("default"));
         assert_eq!(
             reaches(&read, "acme-lab"),
             ("https://lab:6443".into(), "l".into())

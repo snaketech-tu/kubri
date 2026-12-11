@@ -328,23 +328,24 @@ mod tests {
         );
         let added = file(
             "added.yaml",
-            "{name: lab, context: {cluster: default, user: default}}",
+            "{name: lab-default, context: {cluster: default, user: default}}",
         );
         let files = describe(&[office], &[lab], &[added]);
         assert!(files[0].renamed.is_empty() && files[0].separated.is_empty());
-        // `lab` is taken by an added context, so lab.yaml's `default` is called `lab-2`.
+        // `lab-default` is taken by an added context, so lab.yaml's `default` is called
+        // `lab-default-2`.
         assert_eq!(
             files[1].renamed,
-            BTreeMap::from([("default".into(), "lab-2".into())])
+            BTreeMap::from([("default".into(), "lab-default-2".into())])
         );
         assert_eq!(files[1].separated, ["test"]);
-        assert_eq!(files[1].contexts, ["lab-2", "test"]);
+        assert_eq!(files[1].contexts, ["lab-default-2", "test"]);
         assert!(files[1].shadowed.is_empty());
         // The added context keeps its name but gets a cluster of its own, as office.yaml has
         // another `default`; so its file is listed too, as added in Kubri.
         assert_eq!(files.len(), 3);
         assert!(files[2].added && !files[2].chosen);
-        assert_eq!(files[2].separated, ["lab"]);
+        assert_eq!(files[2].separated, ["lab-default"]);
         assert!(files[..2].iter().all(|f| !f.added));
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -386,7 +386,8 @@ fn sum(usage: Option<&Result<Vec<Usage>>>, pick: fn(&Usage) -> f64) -> Option<f6
 }
 
 impl Listed {
-    /// Warnings about objects a rollout or a restart already replaced are not news.
+    /// Warnings about objects a rollout or a restart already replaced, or that were deleted, are
+    /// not news. Not nodes: the kubelet reports about its node with the node's name as its UID.
     fn live(&self) -> Live {
         Live::of(&[
             ("Pod", uids(&self.pods)),
@@ -395,6 +396,9 @@ impl Listed {
             ("StatefulSet", uids(&self.stateful_sets)),
             ("DaemonSet", uids(&self.daemon_sets)),
             ("Job", uids(&self.jobs)),
+            ("CronJob", uids(&self.cron_jobs)),
+            ("HorizontalPodAutoscaler", uids(&self.autoscalers)),
+            ("PersistentVolumeClaim", uids(&self.claims)),
         ])
     }
 

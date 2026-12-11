@@ -549,9 +549,11 @@ pub fn dir() -> Option<PathBuf> {
 }
 
 /// Reads the settings, with the Grafana tokens kept next to them; a missing file gives the
-/// defaults, a broken one an error to show. A token an older version kept in the settings
-/// file moves to the tokens file.
-pub(crate) fn read(path: &Path) -> Result<Settings, String> {
+/// defaults, a broken one an error to show. A broken tokens file leaves the tokens out and comes
+/// back as the second value: the settings still apply, but are not saved over it. A token an
+/// older version kept in the settings file moves to the tokens file, and wins over the one
+/// there, as only an older version writes it.
+pub(crate) fn read(path: &Path) -> Result<(Settings, Option<String>), String> {
     let mut settings: Settings = match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Settings::default(),
@@ -559,23 +561,30 @@ pub(crate) fn read(path: &Path) -> Result<Settings, String> {
     };
     let inline = !tokens_of(&settings).is_empty();
     let tokens_path = tokens_path(path);
-    let tokens: BTreeMap<String, String> = match std::fs::read_to_string(&tokens_path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", tokens_path.display()))?,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-        Err(err) => return Err(format!("{}: {err}", tokens_path.display())),
+    let tokens: Result<BTreeMap<String, String>, String> = match std::fs::read_to_string(&tokens_path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", tokens_path.display())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(err) => Err(format!("{}: {err}", tokens_path.display())),
+    };
+    let tokens = match tokens {
+        Ok(tokens) => tokens,
+        Err(problem) => return Ok((settings, Some(problem))),
     };
     for (context, token) in tokens {
-        settings
+        let kept = &mut settings
             .contexts
             .entry(context)
             .or_default()
             .integrations
-            .grafana_token = token;
+            .grafana_token;
+        if kept.is_empty() {
+            *kept = token;
+        }
     }
     if inline && let Err(err) = write(path, &settings) {
         tracing::warn!("cannot move the Grafana tokens out of the settings file: {err}");
     }
-    Ok(settings)
+    Ok((settings, None))
 }
 
 /// Where the Grafana tokens are kept, next to the settings file and readable only by their
@@ -649,9 +658,12 @@ impl Kubri {
             return;
         };
         match read(&path) {
-            Ok(settings) => {
+            Ok((settings, problem)) => {
+                if let Some(problem) = &problem {
+                    tracing::warn!("cannot read the Grafana tokens: {problem}");
+                }
                 file.settings = settings;
-                file.error = None;
+                file.error = problem;
             }
             Err(err) => {
                 tracing::warn!("cannot read the settings: {err}");
@@ -1060,7 +1072,7 @@ mod tests {
             let mode = std::fs::metadata(&tokens).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        assert_eq!(read(&path).unwrap(), settings);
+        assert_eq!(read(&path).unwrap(), (settings.clone(), None));
         // A token an older version kept in the settings file moves out when it is read.
         std::fs::remove_file(&tokens).unwrap();
         std::fs::write(
@@ -1068,10 +1080,27 @@ mod tests {
             r#"{"contexts":{"old":{"integrations":{"grafanaToken":"glsa_old"}}}}"#,
         )
         .unwrap();
-        let read_back = read(&path).unwrap();
+        let read_back = read(&path).unwrap().0;
         assert_eq!(read_back.context("old").integrations.grafana_token, "glsa_old");
         assert!(!std::fs::read_to_string(&path).unwrap().contains("glsa_old"));
-        assert_eq!(read(&path).unwrap(), read_back);
+        assert_eq!(read(&path).unwrap().0, read_back);
+        // It is newer than the tokens file, which only this version writes.
+        write(&path, &settings).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"contexts":{"prod":{"integrations":{"grafanaToken":"glsa_newer"}}}}"#,
+        )
+        .unwrap();
+        let read_back = read(&path).unwrap().0;
+        assert_eq!(read_back.context("prod").integrations.grafana_token, "glsa_newer");
+        assert!(std::fs::read_to_string(&tokens).unwrap().contains("glsa_newer"));
+        // A broken tokens file leaves the tokens out, and the rest still applies.
+        std::fs::write(&tokens, "{").unwrap();
+        std::fs::write(&path, r#"{"contexts":{"prod":{"production":true}}}"#).unwrap();
+        let (read_back, problem) = read(&path).unwrap();
+        assert!(read_back.context("prod").production);
+        assert!(problem.unwrap().contains("grafana-tokens.json"));
+        assert_eq!(std::fs::read_to_string(&tokens).unwrap(), "{");
         // Without tokens, the tokens file goes.
         write(&path, &Settings::default()).unwrap();
         assert!(!tokens.exists());
@@ -1082,7 +1111,7 @@ mod tests {
     fn round_trips_through_the_file() {
         let dir = std::env::temp_dir().join(format!("kubri-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
-        assert_eq!(read(&path).unwrap(), Settings::default());
+        assert_eq!(read(&path).unwrap(), (Settings::default(), None));
         let mut settings = Settings::default();
         settings
             .set_context(
@@ -1171,10 +1200,10 @@ mod tests {
         assert!(settings.set_context("prod", hostile).is_err());
         assert_eq!(settings.context("prod").forwards[0].address, "");
         write(&path, &settings).unwrap();
-        assert_eq!(read(&path).unwrap(), settings);
+        assert_eq!(read(&path).unwrap(), (settings, None));
         // Unknown and missing fields are fine, so older and newer versions share the file.
         std::fs::write(&path, r#"{"contexts":{"a":{"production":true,"future":1}}}"#).unwrap();
-        let read_back = read(&path).unwrap();
+        let read_back = read(&path).unwrap().0;
         assert!(read_back.context("a").production);
         assert_eq!(read_back.diff, DiffSettings::default());
         std::fs::remove_dir_all(dir).unwrap();

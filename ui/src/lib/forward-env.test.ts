@@ -31,6 +31,19 @@ describe('envVariables', () => {
 		]);
 	});
 
+	it('gives the URL the scheme and path the forward opens with, as Copy URL does', () => {
+		const urls = envVariables([
+			forward('db', 5432, { scheme: 'postgres' }),
+			forward('admin', 8443, { scheme: 'https', path: 'admin' }),
+			forward('kafka', 9092, { scheme: '' })
+		]).filter(([name]) => name.endsWith('_URL'));
+		expect(urls).toEqual([
+			['DB_URL', 'postgres://127.0.0.1:5432'],
+			['ADMIN_URL', 'https://127.0.0.1:8443/admin'],
+			['KAFKA_URL', '127.0.0.1:9092']
+		]);
+	});
+
 	it('tells apart forwards that would share a name by their port', () => {
 		const names = envVariables([
 			forward('web', 8080, { remotePort: 80 }),

@@ -75,7 +75,6 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'{0} did not answer in time',
 		'{0} did not answer with JSON: {1}',
 		'`{0}` is not the address of a Grafana dashboard; copy it from the dashboard in Grafana',
-		'`{0}` is not on the Grafana at {1}',
 		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.",
 		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service."
 	],
@@ -144,7 +143,20 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 	],
 	'rightsizing.rs': ['Prometheus at {0}, last 7 days', 'metrics-server, now'],
 	'apply.rs': ["{0} is an address in the server's own network, so on a Kubri shared by a team Kubri does not read manifests from it"],
-	'portforward.rs': ["On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost."],
+	'portforward.rs': [
+		"On a Kubri shared by a team, port-forwards listen only on the server's own address, 127.0.0.1 or localhost.",
+		'no pod was ready within {0} seconds',
+		'{0}; no other pod is ready',
+		'{0}; no other pod: {1}',
+		'a port-forward to a pod cannot move to another pod'
+	],
+	// Why contexts of a pasted kubeconfig cannot be added under the names chosen.
+	'added.rs': [
+		'{0}: give the context a name',
+		'there is already a context named {0}; add it under another name',
+		'there is already a cluster or user named {0}; add the context under another name',
+		'two contexts would be named {0}; give each its own name'
+	],
 	// Why a pod does not fit on a node. The selector's "no label" first, as the other would match it too.
 	'fixes.rs': [
 		'the pod is bound to node {0}',

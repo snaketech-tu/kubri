@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { plural, t } from '../i18n';
+	import { coreText } from '../i18n/errors';
 	import { forControl } from '../keys';
 	import { follow } from '../roving';
 	import { tick } from 'svelte';
-	import { copyForward, forwardLink, openForward, reconnectPortForward, saveFile, stopPortForward, stopPortForwards, writeClipboard } from '../actions';
+	import { copyForward, forwardLink, forwardScheme, openForward, reconnectPortForward, saveFile, stopPortForward, stopPortForwards, writeClipboard } from '../actions';
 	import type { FavoriteForward, PortForwardInfo } from '../api';
 	import { age, errorMessage } from '../format';
 	import { envName, envText, type EnvFormat, type EnvForward } from '../forward-env';
@@ -157,14 +158,27 @@
 		list?.querySelector<HTMLButtonElement>(`button.fold[data-group="${CSS.escape(key)}"]`)?.focus();
 	}
 
-	const envOfFavorite = (f: FavoriteForward): EnvForward => ({ env: f.env, name: f.target.name, remotePort: f.remotePort, address: f.address, localPort: f.localPort });
-	const envOfForward = (f: PortForwardInfo): EnvForward => ({
-		env: app.favorites.of(f)?.env,
+	const envOfFavorite = (f: FavoriteForward): EnvForward => ({
+		env: f.env,
 		name: f.target.name,
 		remotePort: f.remotePort,
 		address: f.address,
-		localPort: f.localPort
+		localPort: f.localPort,
+		scheme: forwardScheme({ ...f, context: app.cluster?.context }, f),
+		path: f.path
 	});
+	function envOfForward(f: PortForwardInfo): EnvForward {
+		const favorite = app.favorites.of(f);
+		return {
+			env: favorite?.env,
+			name: f.target.name,
+			remotePort: f.remotePort,
+			address: f.address,
+			localPort: f.localPort,
+			scheme: forwardScheme(f, favorite),
+			path: favorite?.path
+		};
+	}
 
 	function copyEnv(list: EnvForward[], format: EnvFormat) {
 		void writeClipboard(envText(list, format)).then(
@@ -335,7 +349,7 @@
 				<button class="btn" onclick={addFavorites} title={t('From kubectl commands, a file or every Service of a namespace')}>{t('Add favorites…')}</button>
 			{/if}
 			{#if canStart && forwards.length}<button class="btn" onclick={choose} title={t('Choose a namespace, a target and a port (Shift+F)')}>{t('Start a port-forward…')}</button>{/if}
-			{#if forwards.length > 1}<button class="btn danger" onclick={() => stopPortForwards(forwards.map((f) => f.id))} title={t('Stop every running port-forward, of every context')}>{t('Stop all')}</button>{/if}
+			{#if app.forwards.length > 1}<button class="btn danger" onclick={() => stopPortForwards(app.forwards.map((f) => f.id))} title={t('Stop every running port-forward, of every context')}>{t('Stop all')}</button>{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -384,7 +398,7 @@
 									{#if movedFrom(f, now)}<div class="ended">{movedFrom(f, now)}</div>{/if}
 									{#if f.error}
 										{@const open = expanded.includes(f.id)}
-										<button class="error" class:open aria-expanded={open} onclick={() => toggleError(f.id)} title={open ? t('Show less') : t('Show the whole error')}>{f.error}</button>
+										<button class="error" class:open aria-expanded={open} onclick={() => toggleError(f.id)} title={open ? t('Show less') : t('Show the whole error')}>{coreText(f.error)}</button>
 									{:else if lastEnd(f, now)}<div class="ended">{lastEnd(f, now)}</div>{/if}
 								</td>
 								<td class="muted">{f.context}</td>

@@ -123,9 +123,11 @@ forwards:
     startOnConnect: false
     group: Checkout flow    # the group it is in
     env: ORDERS             # its environment variables: ORDERS_URL, ORDERS_HOST, ORDERS_PORT
+    scheme: https           # what it opens as: http, https, postgres, mysql, redis, mongodb, amqp, or tcp for host:port
+    path: /admin            # opened after the address
 ```
 
-**Import favorites…** keeps the favorites in step with a file, so a team can keep the file in git and import it again when it changes. Nothing changes until you apply. The dialog says how many favorites the file adds, changes, leaves as they are and no longer has, and lists them under **New**, **Changed** (with each change, such as a new local port or group), **Unchanged** (folded) and **No longer in the file**, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a group the file has; check others to remove them too. **Add favorites…** takes a favorites file the same way, dropped or pasted.
+**Import favorites…** keeps the favorites in step with a file, so a team can keep the file in git and import it again when it changes. Nothing changes until you apply. The dialog says how many favorites the file adds, changes, leaves as they are and no longer has, and lists them under **New**, **Changed** (with each change, such as a new local port or group), **Unchanged** (folded) and **No longer in the file**, each with a checkbox. Favorites the file no longer has are checked to be removed only if they are in a group the file has; check others to remove them too. A local port, `startOnConnect`, `scheme` or `path` the file leaves out stays as it is. **Add favorites…** takes a favorites file the same way, dropped or pasted.
 
 ### Groups
 
@@ -134,7 +136,7 @@ A group is a name for favorites you start together, such as "Checkout flow". **G
 - Each group, and each namespace, has **Start all**, **Stop all** and **Start on connect** for all its favorites. Click its name to fold it.
 - **⋯** next to a group has **Rename group**, **Copy to another context…** and the ways to copy its addresses. The one next to **Favorites in …** does the same for all favorites.
 - **Copy to another context…** copies the favorites to another context, such as from dev to staging, with the same local ports, names and groups. Favorites the other context has already stay as they are, and Kubri says which ones it left out because another favorite there uses their local port. Favorites that start on connect do so in the other context too, except in a production context, where the copies do not start on connect until you turn it on.
-- **Copy as .env**, **Copy as JSON** and **Copy as shell exports** copy the addresses as environment variables, such as `ORDERS_URL=http://127.0.0.1:20001` with `ORDERS_HOST` and `ORDERS_PORT`. The name comes from the favorite's variable name, or else from its target. **Copy as…** at the top of the page does the same for the port-forwards that run now.
+- **Copy as .env**, **Copy as JSON** and **Copy as shell exports** copy the addresses as environment variables, such as `ORDERS_URL=http://127.0.0.1:20001` with `ORDERS_HOST` and `ORDERS_PORT`. The URL is the one the forward opens, such as `postgres://127.0.0.1:5432` or one with the favorite's path, and just `host:port` for a port Kubri does not know. The name comes from the favorite's variable name, or else from its target. **Copy as…** at the top of the page does the same for the port-forwards that run now.
 - When two favorites share a local port, only one of them can run at a time; the page says which.
 - The filter at the top of the page (<kbd>/</kbd>) narrows the running port-forwards and the favorites by name, group, target, namespace or port.
 
