@@ -1,9 +1,9 @@
 import type { Integration, Integrations } from './api';
 
 /** The tools the Overview opens in the browser, in the order it shows them. */
-export type BrowserTool = 'grafana' | 'prometheus' | 'loki';
+export type BrowserTool = 'grafana' | 'prometheus' | 'alertmanager' | 'loki' | 'argocd';
 
-const ORDER: BrowserTool[] = ['grafana', 'prometheus', 'loki'];
+const ORDER: BrowserTool[] = ['grafana', 'prometheus', 'alertmanager', 'loki', 'argocd'];
 
 /** Whether the browser can open `item`: it is on and answers, or only the browser reaches it. */
 export function opensInBrowser(item: Integration | undefined): boolean {
