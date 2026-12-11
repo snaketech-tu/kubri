@@ -1,6 +1,7 @@
 //! Explain: sends what Kubri knows about a pod, an event, log lines, a finding or a failed action
-//! to a model the user chose, with the user's own key or through Claude Code or Codex (see
-//! [`crate::explain_cli`]), and returns the model's explanation.
+//! to a model the user chose, with the user's own key or through Claude Code, Codex (see
+//! [`crate::explain_cli`]) or Antigravity (see [`crate::explain_acp`]), and returns the model's
+//! explanation.
 //!
 //! Nothing is sent until the user has picked a provider and looked at the prompt: the UI first
 //! asks for [`ExplainPrompt`], shows it, and only then sends its text. Secrets, tokens and
@@ -65,12 +66,14 @@ pub enum Provider {
     Claude,
     /// Codex, run as `codex exec` with the account it is signed in to.
     Codex,
+    /// Antigravity, run as `agy acp` with the account it is signed in to.
+    Antigravity,
 }
 
 impl Provider {
     /// Whether it runs a command on this computer instead of calling an address.
     pub fn runs_command(self) -> bool {
-        matches!(self, Provider::Claude | Provider::Codex)
+        matches!(self, Provider::Claude | Provider::Codex | Provider::Antigravity)
     }
 
     /// The name of its key in the keychain and the config folder, for providers that take one.
@@ -80,7 +83,7 @@ impl Provider {
             Provider::Anthropic => Some("anthropic"),
             Provider::OpenAi => Some("openai"),
             Provider::OpenRouter => Some("openrouter"),
-            Provider::None | Provider::Claude | Provider::Codex => None,
+            Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => None,
         }
     }
 }
@@ -94,6 +97,21 @@ pub struct ExplainSettings {
     /// Empty for the provider's own address.
     pub base_url: String,
     /// Empty for the default model, where the provider has one.
+    pub model: String,
+    /// The model and address of the providers not picked now, so that picking one again, or
+    /// turning Explain on again, brings them back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ProviderChoice>>", optional)]
+    pub others: Vec<ProviderChoice>,
+}
+
+/// The model and address kept for a provider while another one is picked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct ProviderChoice {
+    pub provider: Provider,
+    pub base_url: String,
     pub model: String,
 }
 
@@ -114,7 +132,7 @@ impl ExplainSettings {
     }
 
     /// The model asked, or `None` when the settings name none and the provider has no default.
-    /// Claude Code and Codex use their own default then.
+    /// Claude Code, Codex and Antigravity use their own default then.
     pub fn model(&self) -> Option<String> {
         match (self.provider, self.model.as_str()) {
             (_, model) if !model.is_empty() => Some(model.to_owned()),
@@ -134,7 +152,7 @@ impl ExplainSettings {
             }
         };
         match self.provider {
-            Provider::None | Provider::Claude | Provider::Codex => None,
+            Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => None,
             Provider::Anthropic => Some(format!("{}/v1/messages", base(ANTHROPIC_URL))),
             Provider::OpenAi => Some(format!("{}/chat/completions", base(OPENAI_URL))),
             Provider::OpenRouter => Some(format!("{}/chat/completions", base(OPENROUTER_URL))),
@@ -186,10 +204,10 @@ pub struct ExplainPrompt {
     pub provider: Provider,
     /// `None` while Explain is off or no model is named.
     pub model: Option<String>,
-    /// The address, or for Claude Code and Codex the program that runs.
+    /// The address, or for Claude Code, Codex and Antigravity the program that runs.
     pub endpoint: Option<String>,
-    /// Why it cannot be sent, when Kubri already knows: Claude Code or Codex cannot run here
-    /// or is not installed.
+    /// Why it cannot be sent, when Kubri already knows: the program cannot run here or is not
+    /// installed.
     pub blocked: Option<String>,
     /// Whether a key is stored. Local models often need none.
     pub has_key: bool,
@@ -279,6 +297,32 @@ fn kind_of(value: &Value) -> String {
         .to_owned()
 }
 
+/// Keeps the model and address of the provider picked before, and gives `value` those kept for
+/// its provider when it names none, as when only the provider was picked. Returns the address
+/// kept for the new provider, which its stored key belongs to.
+fn switch_provider(old: &ExplainSettings, value: &mut ExplainSettings) -> String {
+    let mut others = old.others.clone();
+    others.retain(|o| o.provider != old.provider);
+    if old.provider != Provider::None && (!old.model.is_empty() || !old.base_url.is_empty()) {
+        others.push(ProviderChoice {
+            provider: old.provider,
+            base_url: old.base_url.clone(),
+            model: old.model.clone(),
+        });
+    }
+    let kept = others
+        .iter()
+        .position(|o| o.provider == value.provider)
+        .map(|i| others.remove(i))
+        .unwrap_or_default();
+    if value.model.is_empty() && value.base_url.is_empty() {
+        value.model = kept.model;
+        value.base_url.clone_from(&kept.base_url);
+    }
+    value.others = others;
+    kept.base_url
+}
+
 impl Kubri {
     pub fn set_explain_settings(&self, value: ExplainSettings) -> Result<crate::Settings> {
         let mut value = value.normalized()?;
@@ -289,11 +333,12 @@ impl Kubri {
             value.base_url.clear();
         }
         let old = self.settings().explain;
-        // The address the provider had before; another provider had its own address.
+        // The address the provider had before: its own while picked, else the one kept for it.
         let old_url = if old.provider == value.provider {
-            old.base_url.as_str()
+            value.others = old.others.clone();
+            old.base_url.clone()
         } else {
-            ""
+            switch_provider(&old, &mut value)
         };
         let moved = value.base_url != old_url;
         // On a Kubri shared by a team, a member's own address would get everyone's questions,
@@ -504,18 +549,16 @@ impl Kubri {
     }
 
     /// Sends `text`, as the user saw it, to the model in the settings, with `key` if any, or
-    /// runs Claude Code or Codex with it.
+    /// runs Claude Code, Codex or Antigravity with it.
     pub async fn explain(&self, text: &str, key: Option<&str>) -> Result<ExplainAnswer> {
         let settings = self.settings().explain;
         if settings.provider.runs_command() {
             let program = self.explain_cli(settings.provider).await?;
-            return crate::explain_cli::ask(
-                settings.provider,
-                &program,
-                &settings.model,
-                &redact::text(text),
-            )
-            .await;
+            let text = redact::text(text);
+            if settings.provider == Provider::Antigravity {
+                return crate::explain_acp::ask(&program, &settings.model, &text).await;
+            }
+            return crate::explain_cli::ask(settings.provider, &program, &settings.model, &text).await;
         }
         ask(&settings, key, text).await
     }
@@ -605,7 +648,7 @@ pub async fn ask(settings: &ExplainSettings, key: Option<&str>, text: &str) -> R
             }
             request
         }
-        Provider::None | Provider::Claude | Provider::Codex => {
+        Provider::None | Provider::Claude | Provider::Codex | Provider::Antigravity => {
             unreachable!("no endpoint while Explain is off or runs a command")
         }
     };
@@ -811,6 +854,7 @@ mod tests {
                 provider: Provider::Anthropic,
                 base_url: base_url.into(),
                 model: String::new(),
+                ..Default::default()
             })
         };
         set(&kubri, "").unwrap();
@@ -836,6 +880,56 @@ mod tests {
     }
 
     #[test]
+    fn picking_a_provider_again_brings_back_its_model_address_and_key() {
+        let dir = std::env::temp_dir().join(format!("kubri-explain-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kubri = Kubri::from_kubeconfig(Default::default());
+        kubri.settings_file().path = Some(dir.join("settings.json"));
+        let pick = |provider: Provider| {
+            kubri
+                .set_explain_settings(ExplainSettings {
+                    provider,
+                    ..Default::default()
+                })
+                .unwrap()
+                .explain
+        };
+        kubri
+            .set_explain_settings(ExplainSettings {
+                provider: Provider::OpenAi,
+                base_url: "http://localhost:11434/v1".into(),
+                model: "llama3.2".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let key = key_path_in(&dir, Provider::OpenAi).unwrap();
+        write_key(&key, Some("sk-local")).unwrap();
+        // Off, then another provider, then back: the model, address and key are still there.
+        assert_eq!(pick(Provider::None).others.len(), 1);
+        assert_eq!(pick(Provider::Anthropic).model, "");
+        let back = pick(Provider::OpenAi);
+        assert_eq!(
+            (back.base_url.as_str(), back.model.as_str()),
+            ("http://localhost:11434/v1", "llama3.2")
+        );
+        assert!(back.others.is_empty());
+        assert_eq!(read_key(&key).as_deref(), Some("sk-local"));
+        // Naming a model of its own when picking it takes that one instead.
+        pick(Provider::Anthropic);
+        let own = kubri
+            .set_explain_settings(ExplainSettings {
+                provider: Provider::OpenAi,
+                model: "qwen3".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .explain;
+        assert_eq!((own.base_url.as_str(), own.model.as_str()), ("", "qwen3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn settings_pick_defaults() {
         let off = ExplainSettings::default();
         assert_eq!(off.endpoint(), None);
@@ -852,6 +946,7 @@ mod tests {
             provider: Provider::OpenAi,
             base_url: " http://localhost:11434/v1/ ".into(),
             model: "llama3.2".into(),
+            ..Default::default()
         }
         .normalized()
         .unwrap();
@@ -980,6 +1075,7 @@ mod tests {
             provider: Provider::Anthropic,
             base_url: url,
             model: String::new(),
+            ..Default::default()
         };
         let answer = ask(&settings, Some("sk-test"), "Why? token=abc").await.unwrap();
         assert_eq!(answer.text, "Fix the image tag.");
@@ -1003,6 +1099,7 @@ mod tests {
             provider: Provider::OpenAi,
             base_url: format!("{url}/v1"),
             model: "llama3.2".into(),
+            ..Default::default()
         };
         let answer = ask(&settings, None, "Why?").await.unwrap();
         assert_eq!(answer.text, "OOMKilled.");
@@ -1021,6 +1118,7 @@ mod tests {
             provider: Provider::OpenRouter,
             base_url: format!("{url}/api/v1"),
             model: String::new(),
+            ..Default::default()
         };
         let answer = ask(&settings, Some("sk-or-v1-abc"), "Why?").await.unwrap();
         assert_eq!(answer.text, "Raise the limit.");

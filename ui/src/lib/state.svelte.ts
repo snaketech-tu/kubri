@@ -34,6 +34,7 @@ import type { Menu, MenuAction } from './menu';
 import { xrayResources } from './xray';
 import { productionRule, withMarked, type ProductionRule } from './production';
 import type { ToolId } from './nav';
+import type { ConfigurableTool } from './integration-settings';
 import { Activities } from './state/activity.svelte';
 import { Appearance } from './state/appearance.svelte';
 import { FavoriteForwards } from './state/favorites.svelte';
@@ -212,6 +213,8 @@ export class AppState {
 	configSection = $state<ConfigSection | undefined>(undefined);
 	/** Counts the requests for a section, so asking for the same one again scrolls to it again. */
 	configAsked = $state(0);
+	/** The tool whose settings the integrations page opens, until it has. */
+	integrationsTool = $state<ConfigurableTool | undefined>(undefined);
 	/** A foreground plugin, which gets a terminal over the whole window. */
 	pluginTerminal = $state<{ plugin: Plugin; run: PluginRun } | null>(null);
 	/** What Explain shows a model, while its panel is open. */
@@ -789,8 +792,9 @@ export class AppState {
 	}
 
 	/** What the cluster runs that Kubri uses: Prometheus, Grafana, Loki, Flux, Argo CD, cert-manager. */
-	showIntegrations() {
-		this.#show('integrations', () => this.showIntegrations());
+	showIntegrations(tool?: ConfigurableTool) {
+		if (!this.#show('integrations', () => this.showIntegrations(tool))) return;
+		this.integrationsTool = tool;
 	}
 
 	/** Every context at once, without connecting to them. */

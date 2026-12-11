@@ -1,8 +1,10 @@
 # Explain
 
-**Explain** asks a model of your choice what a pod, an event, some log lines, a finding of Checks or a failed action means, and shows the answer beside it. It uses your own API key, or Claude Code or Codex if you already use one of them. Until you pick a provider in **Settings → Explain** (or `:explain`), Kubri sends nothing anywhere.
+**Explain** asks a model of your choice what a pod, an event, some log lines, a finding of Checks or a failed action means, and shows the answer beside it. It uses your own API key, or Claude Code, Codex or Antigravity if you already use one of them. Until you pick a provider in **Settings → Explain** (or `:explain`), Kubri sends nothing anywhere.
 
 ## Setting it up
+
+**Settings → Explain** lists Claude Code, Codex and Antigravity first, under **On this computer, without an API key**, and says for each whether Kubri found it and which version, before you pick anything. The providers that take an API key or an address come below. While Explain is off, the Explain panel offers **Use Claude Code**, **Use Codex** or **Use Antigravity** for the ones Kubri found, so one click sets it up.
 
 | Provider | What to enter |
 | --- | --- |
@@ -11,12 +13,15 @@
 | OpenRouter | Your [OpenRouter](https://openrouter.ai) key. One key reaches the models of many providers; name one as [openrouter.ai/models](https://openrouter.ai/models) lists it, or leave the model empty and OpenRouter's router, `openrouter/auto`, picks one for each question. The answer says which model wrote it. |
 | Claude Code | Nothing, if [Claude Code](https://code.claude.com/docs/en/setup) is installed and you signed in by running `claude` once. Kubri runs `claude -p` with your account. The model is optional: a name like `sonnet` or `claude-haiku-5-5`, or empty for Claude Code's own choice. |
 | Codex | Nothing, if [Codex](https://developers.openai.com/codex/cli) is installed and you signed in with `codex login`. Kubri runs `codex exec` with your account. The model is optional. |
+| Antigravity | Nothing, if the [Antigravity CLI](https://antigravity.google/docs/getting-started) is installed and you signed in by running `agy` once. Kubri runs `agy acp` with your account. The model is optional: an id such as `gemini-4-neon-high`, or empty for Antigravity's own choice. It needs version 1.5.1 or newer. |
 
 The address can also point Anthropic requests at a proxy or gateway.
 
-Kubri looks for `claude` and `codex` on your `PATH`, and also where their installers and npm put them, as an app started from a launcher often has a short `PATH`. The settings show the program Kubri found and its version; **Check again** looks once more after you installed one. Kubri runs it in an empty folder, with the prompt you saw on its input. Claude Code gets no tools and no MCP servers, so it only answers. Codex runs in its read-only sandbox: it may read files to answer, but cannot change anything. Neither keeps the session.
+Each provider keeps its model and address: pick another one, or turn Explain off, and picking it again brings them back, with its key. **Test** sends a short test question, with nothing from your clusters, and says whether the provider answered, so a missing sign-in or a wrong key shows before you need Explain.
 
-In the [web app](WEB.md), Claude Code and Codex would run on the server, with the account signed in there. So they are offered only when the server is started with `KUBRI_LOCAL_TERMINAL=true`, and never on a Kubri shared by a team.
+Kubri looks for `claude`, `codex` and `agy` on your `PATH`, and also where their installers and npm put them, as an app started from a launcher often has a short `PATH`. The settings show the program Kubri found and its version; **Check again** looks once more after you installed one. Kubri runs it in an empty folder, with the prompt you saw on its input. Claude Code gets no tools and no MCP servers, so it only answers. Codex runs in its read-only sandbox: it may read files to answer, but cannot change anything. Antigravity runs in its sandbox, and Kubri tells it that it may not read or write files or use a terminal; if it still tries to use a tool, Kubri refuses and stops it, and the question fails. As Antigravity would start the hooks and MCP servers set in `~/.gemini/config` with the session, Explain does not use it while `hooks.json` or `mcp_config.json` there sets any up. None of them keeps the session: Kubri removes Antigravity's record of it afterwards.
+
+In the [web app](WEB.md), Claude Code, Codex and Antigravity would run on the server, with the account signed in there. So they can be picked only when the server is started with `KUBRI_LOCAL_TERMINAL=true`, and never on a Kubri shared by a team; elsewhere the settings list them as not available here, and say why.
 
 Each provider has its own key, so a key only ever goes to the provider you saved it for. A key never goes into the settings file and is never shown again. The desktop app keeps it in the system keychain on macOS and Windows. On Linux, and for the web server, it is kept in `explain-key-anthropic`, `explain-key-openai` or `explain-key-openrouter` in Kubri's config folder, readable only by you. **Remove** deletes it. A key saved by an older version, which kept one key for all providers, is given to the provider in the settings. A key kept in a file is removed when the provider's address changes, so a changed address never receives the key saved for the old one; save the key again for the new address.
 
