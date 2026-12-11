@@ -148,8 +148,15 @@ const remoteState = () =>
 
 /** Runs a command of the palette in the desktop app, as typing `:` and its name does. */
 async function desktopCommand(name) {
-	await desktop(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ':', bubbles: true, cancelable: true }))`);
-	await until('the command palette', () => desktop(`return document.activeElement?.tagName === 'INPUT'`));
+	// Just after the app starts, `:` can come before the page listens for keys, or while an
+	// overlay ignores them: send it again until the palette's input has the focus.
+	await until('the command palette', () =>
+		desktop(`
+			if (document.activeElement?.tagName === 'INPUT') return true;
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: ':', bubbles: true, cancelable: true }));
+			return false;
+		`)
+	);
 	await desktop(`const input = document.activeElement; input.value = arguments[0]; input.dispatchEvent(new Event('input', { bubbles: true }))`, name);
 	await pause(300);
 	await desktop(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
