@@ -1,16 +1,18 @@
 # AI agents (MCP)
 
-Kubri is an [MCP](https://modelcontextprotocol.io) server. AI agents such as Claude Code, Claude Desktop, Cursor or an IDE assistant can look at your clusters through it, with your own permissions and Kubri's guard rails. Open **Settings → AI agents** (or `:agents`) for the commands and configuration to paste into an agent.
+Kubri is an [MCP](https://modelcontextprotocol.io) server. AI agents such as Claude Code, Codex, Claude Desktop, Cursor or an IDE assistant can look at your clusters through it, with your own permissions and Kubri's guard rails. Open **Settings → AI agents** (or `:agents`) for the commands and configuration to paste into an agent.
+
+This page is about agents using Kubri. For the other way round, where Kubri asks Claude Code, Codex or a model to explain a problem, see **Settings → Explain**.
 
 ## Two ways to connect
 
 | | The agent starts Kubri (stdio) | Through the running Kubri (HTTP) |
 | --- | --- | --- |
-| Set up | The agent runs Kubri's program with `--mcp`: `kubri --mcp` for the desktop app, `kubri-server --mcp` for the server. | Turn on **Serve MCP on this computer**. The desktop app listens on `http://127.0.0.1:7879/mcp` (the port can be changed), the web server on its own address at `/mcp`. |
+| Set up | The agent runs Kubri's program with `--mcp`: `kubri --mcp` for the desktop app, `kubri-server --mcp` for the server. | Turn on **Serve MCP on this computer**. The desktop app listens on `http://127.0.0.1:7879/mcp` (the port, shown once it is on, can be changed), the web server on its own address at `/mcp`. |
 | Sign-in | None: it runs as you, on your computer. | A token, sent as `Authorization: Bearer …`. **New token** makes another and locks out the old one. |
 | Changes | Never: no Kubri window can confirm them. | Only on contexts that allow them, each one confirmed in the Kubri window. |
 
-Settings → AI agents shows the exact command for Claude Code (`claude mcp add …`) and the JSON for other clients, with the right path and token.
+Settings → AI agents shows what to paste, with the right path and token: the command for Claude Code (`claude mcp add …`), for Codex the command (`codex mcp add …`, stdio) or the lines for `~/.codex/config.toml` (HTTP), and the JSON for other clients. In the desktop app, Claude Code and Codex come first and are marked **Installed** when Kubri finds them on this computer.
 
 ## Tools
 
@@ -36,10 +38,10 @@ Resources can be named as with kubectl: `pods`, `po`, `deploy`, `deployments.app
 
 ## What agents may not do
 
-- **Change a cluster, by default.** A context allows changes only when **AI agents may change it** is on in its settings. Production contexts never allow it, nor do read-only ones, locked ones, or any context when Kubri runs with `--read-only` or the k9s `readOnly` setting. Namespaces marked as production are never changed either. These rules are enforced in Kubri's core, not only by hiding the tools.
+- **Change a cluster, by default.** A context allows changes only when it is checked under **Contexts agents may change** in Settings → AI agents (the same setting as **AI agents may change it** in the context's settings). Production contexts never allow it, nor do read-only ones, locked ones, or any context when Kubri runs with `--read-only` or the k9s `readOnly` setting. Namespaces marked as production are never changed either. These rules are enforced in Kubri's core, not only by hiding the tools.
 - **Change anything without you.** Each change waits for **Allow** in the Kubri window, which shows what will happen and the equivalent `kubectl` command. With no window open, or no answer within two minutes, the change is refused.
 - **Read Secret values.** Agents see a Secret's keys and sizes. **Agents may read Secret values** in the settings lifts this.
 - **Do more than you may.** Every call goes to the cluster with your credentials, so RBAC applies as it does to you.
 - **Flood their context.** Lists default to 100 rows and logs to 100 lines per container. Any result is cut after about 60 KB, with a note on how to ask for less.
 
-Every call, from either way of connecting, is logged with its arguments, context and outcome in `agent-calls.jsonl` in Kubri's config folder (see [Settings](SETTINGS.md#where-the-file-is)). The latest calls are listed under Settings → AI agents.
+Every call, from either way of connecting, is logged with its arguments, context and outcome in `agent-calls.jsonl` in Kubri's config folder (see [Settings](SETTINGS.md#where-the-file-is)). **Show recent tool calls…** under Settings → AI agents lists the latest ones.

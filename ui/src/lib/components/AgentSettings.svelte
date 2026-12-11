@@ -1,47 +1,83 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { t } from '../i18n';
 	import { roving } from '../roving';
 	import { isTauri } from '@tauri-apps/api/core';
-	import { callArguments, httpSnippets, shownToken, stdioSnippets, type AgentSnippet } from '../agents';
-	import { backend, type AgentCall, type AgentConnection } from '../api';
+	import {
+		httpSnippets,
+		installedClis,
+		installedFirst,
+		shownToken,
+		stdioSnippets,
+		type AgentCli,
+		type AgentSnippet
+	} from '../agents';
+	import { backend, type AgentConnection } from '../api';
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
+	import AgentCallsDialog from './AgentCallsDialog.svelte';
 
 	let connection = $state<AgentConnection | null>(null);
-	let calls = $state<AgentCall[]>([]);
+	let installed = $state<Set<AgentCli> | null>(null);
 	let showToken = $state(false);
+	let showCalls = $state(false);
 	let way = $state<'http' | 'stdio'>('http');
 	const desktop = isTauri();
 
 	const agents = $derived(app.prefs.settings.agents);
-	const writable = $derived(
-		app.contexts.filter((c) => {
-			const s = app.prefs.contextSettingsOf(c.name);
-			return s.agentWrites && !s.production && !s.readOnly;
-		})
-	);
 	const token = $derived(connection?.token ?? 'TOKEN');
 	const snippets = $derived<AgentSnippet[]>(
-		!connection ? [] : way === 'http' ? httpSnippets(connection, token) : stdioSnippets(connection)
+		installedFirst(!connection ? [] : way === 'http' ? httpSnippets(connection, token) : stdioSnippets(connection), installed)
 	);
 
 	async function refresh() {
 		try {
-			[connection, calls] = await Promise.all([backend.agentConnection(), backend.agentCalls()]);
+			connection = await backend.agentConnection();
 		} catch {
 			// Shown as missing; the settings page still works.
 		}
 	}
 
+	/** Looks for Claude Code and Codex on this computer, without holding up the page. */
+	async function findClis() {
+		try {
+			installed = installedClis(await backend.call('explainClis'));
+		} catch {
+			installed = null;
+		}
+	}
+
 	$effect(() => {
-		void refresh();
-		const timer = setInterval(refresh, 5000);
-		return () => clearInterval(timer);
+		void untrack(refresh);
+		void untrack(findClis);
 	});
 
 	async function update(change: Partial<typeof agents>) {
 		await app.prefs.setAgentSettings({ ...agents, ...change });
 		await refresh();
+	}
+
+	/** Whether agents may change `context`, as the core decides: never on production or read-only ones. */
+	function mayChange(context: string) {
+		const s = app.prefs.contextSettingsOf(context);
+		return s.agentWrites && !s.production && !s.readOnly;
+	}
+
+	/** Why agents may never change `context`, or null when its setting decides. */
+	function neverChanged(context: string) {
+		const s = app.prefs.contextSettingsOf(context);
+		if (s.production) return t('Production');
+		return s.readOnly ? t('Read-only') : null;
+	}
+
+	function allowChanges(context: string, agentWrites: boolean) {
+		void app.prefs.setContextSettings(context, { ...app.prefs.contextSettingsOf(context), agentWrites });
+	}
+
+	/** Goes to the Explain section; scrolls there also when it was the section asked for last. */
+	function openExplain() {
+		app.showConfig('explain');
+		document.getElementById('config-explain')?.scrollIntoView({ block: 'start' });
 	}
 
 	async function newToken() {
@@ -65,16 +101,16 @@
 	function display(snippet: AgentSnippet) {
 		return connection?.token ? snippet.text.replaceAll(connection.token, shownToken(connection.token, showToken)) : snippet.text;
 	}
-
-	function time(seconds: number) {
-		return new Date(seconds * 1000).toLocaleString();
-	}
 </script>
 
 <div class="block">
 	<h2 id="config-agents">{t('AI agents')}</h2>
 	<p class="muted">
-		{t('Kubri is an MCP server: AI agents such as Claude Code, Claude Desktop or an IDE assistant can read your clusters through it, with your permissions. Secrets stay hidden and every call is logged here.')}
+		{t('AI agents such as Claude Code, Codex or Cursor can use Kubri through MCP: they read your clusters with your permissions and change them only where you allow it. Secrets stay hidden and every call is logged.')}
+	</p>
+	<p class="muted small">
+		{t('Kubri can also ask Claude Code or Codex to explain a problem. That is set up under Explain.')}
+		<button class="link" onclick={openExplain}>{t('Open Explain settings')}</button>
 	</p>
 
 	<div class="ways" role="tablist" aria-label={t('How agents connect')} {@attach roving({ items: '[role="tab"]', orientation: 'horizontal', activate: true })}>
@@ -96,7 +132,7 @@
 				</small>
 			</span>
 		</label>
-		{#if desktop}
+		{#if desktop && agents.http}
 			<label class="port">
 				<span>{t('Port')}</span>
 				<input
@@ -126,13 +162,6 @@
 					<button class="small" onclick={newToken}>{t('New token')}</button>
 				{/if}
 			</div>
-			<p class="muted small">
-				{#if writable.length}
-					{t('Agents may change {contexts}, after you allow it.', { contexts: writable.map((c) => app.prefs.contextName(c.name)).join(', ') })}
-				{:else}
-					{t('Agents only read: no context allows changes. Turn on “AI agents may change it” for a context above to allow them.')}
-				{/if}
-			</p>
 		{/if}
 	{:else}
 		<p class="muted small">
@@ -140,18 +169,43 @@
 		</p>
 	{/if}
 
-	{#if snippets.length}
-		{#each snippets as snippet (snippet.client)}
-			<div class="snippet">
-				<div class="snippet-head">
-					<span>{snippet.client}</span>
-					<button class="small" onclick={() => copy(snippet.text, snippet.json ? t('Copied the configuration') : t('Copied the command'))}>
-						{t('Copy')}
-					</button>
-				</div>
-				<pre>{display(snippet)}</pre>
+	{#each snippets as snippet (snippet.client)}
+		<div class="snippet">
+			<div class="snippet-head">
+				<span>
+					{snippet.client}
+					{#if snippet.cli && installed?.has(snippet.cli)}<span class="badge">{t('Installed')}</span>{/if}
+				</span>
+				<button class="small" onclick={() => copy(snippet.text, snippet.file ? t('Copied the configuration') : t('Copied the command'))}>
+					{t('Copy')}
+				</button>
 			</div>
-		{/each}
+			<pre>{display(snippet)}</pre>
+		</div>
+	{/each}
+
+	{#if way === 'http' && agents.http && app.contexts.length}
+		<h3>{t('Contexts agents may change')}</h3>
+		<p class="muted small">
+			{t('Agents read every context. They change only those checked here, and you allow each change in this window. Production and read-only contexts are never changed.')}
+		</p>
+		<ul class="contexts">
+			{#each app.contexts as c (c.name)}
+				{@const never = neverChanged(c.name)}
+				<li>
+					<label>
+						<input
+							type="checkbox"
+							checked={mayChange(c.name)}
+							disabled={!!never}
+							onchange={(e) => allowChanges(c.name, e.currentTarget.checked)}
+						/>
+						<span class="name">{app.prefs.contextName(c.name)}</span>
+						{#if never}<span class="muted small">{never}</span>{/if}
+					</label>
+				</li>
+			{/each}
+		</ul>
 	{/if}
 
 	<label class="check">
@@ -162,28 +216,9 @@
 		</span>
 	</label>
 
-	<h3>{t('Recent tool calls')}</h3>
-	{#if calls.length}
-		<div class="calls">
-			<table>
-				<thead>
-					<tr><th>{t('When')}</th><th>{t('Tool')}</th><th>{t('Arguments')}</th><th>{t('Context')}</th><th>{t('Result')}</th></tr>
-				</thead>
-				<tbody>
-					{#each calls.slice(0, 50) as call, i (i)}
-						<tr>
-							<td class="nowrap">{time(call.time)}</td>
-							<td><code>{call.tool}</code> <span class="muted small">{call.transport}</span></td>
-							<td class="args"><code>{callArguments(call.arguments)}</code></td>
-							<td>{call.context ? app.prefs.contextName(call.context) : '–'}</td>
-							<td class:bad={call.error}>{call.error ?? t('ok, {ms} ms', { ms: call.millis })}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{:else}
-		<p class="muted small">{t('No agent has called Kubri yet.')}</p>
+	<button class="small" onclick={() => (showCalls = true)}>{t('Show recent tool calls…')}</button>
+	{#if showCalls}
+		<AgentCallsDialog onclose={() => (showCalls = false)} />
 	{/if}
 </div>
 
@@ -273,9 +308,6 @@
 		margin: 0 0 8px 24px;
 		font-size: 12.5px;
 	}
-	.endpoint + p {
-		margin-left: 24px;
-	}
 	code,
 	pre {
 		font-family: var(--mono);
@@ -302,6 +334,41 @@
 		font-size: 12px;
 		color: var(--text-muted);
 	}
+	.badge {
+		margin-left: 6px;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--ok) 14%, transparent);
+		color: var(--ok);
+		font-size: 11px;
+	}
+	.link {
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--accent);
+		font-size: inherit;
+		text-decoration: underline;
+	}
+	.contexts {
+		max-height: 240px;
+		margin: 0 0 14px;
+		padding: 4px 0;
+		overflow: auto;
+		list-style: none;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+	}
+	.contexts label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 3px 10px;
+		font-size: 13px;
+	}
+	.contexts .name {
+		overflow-wrap: anywhere;
+	}
 	pre {
 		margin: 0;
 		padding: 8px 12px;
@@ -310,39 +377,5 @@
 		line-height: 1.5;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-	}
-	.calls {
-		max-height: 320px;
-		overflow: auto;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 12px;
-	}
-	th,
-	td {
-		padding: 5px 10px;
-		border-bottom: 1px solid var(--border-subtle);
-		text-align: left;
-		vertical-align: top;
-	}
-	th {
-		position: sticky;
-		top: 0;
-		background: var(--surface-2);
-		font-weight: 600;
-	}
-	.nowrap {
-		white-space: nowrap;
-	}
-	.args {
-		max-width: 320px;
-		overflow-wrap: anywhere;
-	}
-	td.bad {
-		color: var(--bad);
 	}
 </style>

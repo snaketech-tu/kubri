@@ -1,6 +1,9 @@
-import type { AgentConnection } from './api';
+import type { AgentConnection, ExplainClis } from './api';
 import { t } from './i18n';
 import { shellQuote } from './kubectl';
+
+/** An agent's command-line tool that Kubri can look for on this computer. */
+export type AgentCli = 'claude' | 'codex';
 
 export interface AgentSnippet {
 	/** Where it goes, such as "Claude Code". */
@@ -8,7 +11,9 @@ export interface AgentSnippet {
 	/** What to run or paste, with the token in place. */
 	text: string;
 	/** For a configuration file rather than a command. */
-	json: boolean;
+	file: boolean;
+	/** The command-line tool it is for, when it is for one. */
+	cli?: AgentCli;
 }
 
 const HIDDEN = '•'.repeat(12);
@@ -21,16 +26,14 @@ export function shownToken(token: string, visible: boolean) {
 /** How to connect common MCP clients to Kubri over stdio, which only reads. */
 export function stdioSnippets(connection: AgentConnection): AgentSnippet[] {
 	const [command, ...args] = connection.command;
+	const add = (cli: AgentCli) => [cli, 'mcp', 'add', 'kubri', '--', command, ...args].map(shellQuote).join(' ');
 	return [
-		{
-			client: 'Claude Code',
-			text: ['claude', 'mcp', 'add', 'kubri', '--', command, ...args].map(shellQuote).join(' '),
-			json: false
-		},
+		{ client: 'Claude Code', text: add('claude'), file: false, cli: 'claude' },
+		{ client: 'Codex', text: add('codex'), file: false, cli: 'codex' },
 		{
 			client: t('Claude Desktop, Cursor and other clients'),
 			text: JSON.stringify({ mcpServers: { kubri: { command, args } } }, null, 2),
-			json: true
+			file: true
 		}
 	];
 }
@@ -45,7 +48,21 @@ export function httpSnippets(connection: AgentConnection, token: string): AgentS
 			text: ['claude', 'mcp', 'add', '--transport', 'http', 'kubri', connection.url, '--header', auth]
 				.map(shellQuote)
 				.join(' '),
-			json: false
+			file: false,
+			cli: 'claude'
+		},
+		{
+			// Codex reads a token for its command line only from an environment variable, so the
+			// configuration file is the one way that works without setting one up.
+			client: 'Codex',
+			text: [
+				'# ~/.codex/config.toml',
+				'[mcp_servers.kubri]',
+				`url = ${JSON.stringify(connection.url)}`,
+				`http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`
+			].join('\n'),
+			file: true,
+			cli: 'codex'
 		},
 		{
 			client: t('Other clients'),
@@ -54,9 +71,26 @@ export function httpSnippets(connection: AgentConnection, token: string): AgentS
 				null,
 				2
 			),
-			json: true
+			file: true
 		}
 	];
+}
+
+/** The agents' tools found on this computer, or null when Kubri cannot look, as in a browser. */
+export function installedClis(found: ExplainClis | null): Set<AgentCli> | null {
+	if (!found || found.reason) return null;
+	const clis = new Set<AgentCli>();
+	for (const cli of found.clis) {
+		if (cli.path && (cli.provider === 'claude' || cli.provider === 'codex')) clis.add(cli.provider);
+	}
+	return clis;
+}
+
+/** The snippets for installed tools first, the others in their order. */
+export function installedFirst(snippets: AgentSnippet[], installed: ReadonlySet<AgentCli> | null): AgentSnippet[] {
+	if (!installed) return snippets;
+	const has = (s: AgentSnippet) => Number(!!s.cli && installed.has(s.cli));
+	return [...snippets].sort((a, b) => has(b) - has(a));
 }
 
 /** A tool call's arguments in one line, such as `resource=pods namespace=shop`. */
