@@ -291,11 +291,6 @@
       "count": 3
     }
   },
-  "src/lib/components/AgentSettings.svelte": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
   "src/lib/components/BenchmarksView.svelte": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 5

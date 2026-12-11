@@ -1926,7 +1926,8 @@ const de: Record<string, string> = {
 
 	// AI agents and Explain
 	'New token made: agents using the old one must be set up again': 'Neues Token erstellt: Agenten mit dem alten müssen neu eingerichtet werden',
-	'Kubri is an MCP server: AI agents such as Claude Code, Claude Desktop or an IDE assistant can read your clusters through it, with your permissions. Secrets stay hidden and every call is logged here.': 'Kubri ist ein MCP-Server: KI-Agenten wie Claude Code, Claude Desktop oder ein IDE-Assistent können darüber deine Cluster lesen, mit deinen Rechten. Secrets bleiben verborgen, und jeder Aufruf wird hier protokolliert.',
+	'AI agents such as Claude Code, Codex or Cursor can use Kubri through MCP: they read your clusters with your permissions and change them only where you allow it. Secrets stay hidden and every call is logged.': 'KI-Agenten wie Claude Code, Codex oder Cursor können Kubri über MCP nutzen: Sie lesen deine Cluster mit deinen Rechten und ändern sie nur, wo du es erlaubst. Secrets bleiben verborgen, und jeder Aufruf wird protokolliert.',
+	'Kubri can also ask Claude Code or Codex to explain a problem. That is set up under Explain.': 'Kubri kann auch Claude Code oder Codex bitten, ein Problem zu erklären. Das richtest du unter Erklären ein.',
 	'How agents connect': 'Wie Agenten sich verbinden',
 	'Through this Kubri (HTTP)': 'Über dieses Kubri (HTTP)',
 	'The agent starts Kubri (stdio)': 'Der Agent startet Kubri (stdio)',
@@ -1935,8 +1936,10 @@ const de: Record<string, string> = {
 	'token': 'Token',
 	'Copied the token': 'Token kopiert',
 	'New token': 'Neues Token',
-	'Agents may change {contexts}, after you allow it.': 'Agenten dürfen {contexts} ändern, nachdem du es erlaubst.',
-	'Agents only read: no context allows changes. Turn on “AI agents may change it” for a context above to allow them.': 'Agenten lesen nur: kein Kontext erlaubt Änderungen. Schalte oben für einen Kontext „KI-Agenten dürfen ändern“ ein, um sie zu erlauben.',
+	'Installed': 'Installiert',
+	'Contexts agents may change': 'Kontexte, die Agenten ändern dürfen',
+	'Agents read every context. They change only those checked here, and you allow each change in this window. Production and read-only contexts are never changed.': 'Agenten lesen jeden Kontext. Sie ändern nur die hier angehakten, und du erlaubst jede Änderung in diesem Fenster. Produktions- und schreibgeschützte Kontexte werden nie geändert.',
+	'Show recent tool calls…': 'Letzte Tool-Aufrufe zeigen…',
 	'The agent runs Kubri itself and talks to it over stdin and stdout. Nothing needs to be turned on, but since no Kubri window can confirm a change this way, agents only read.': 'Der Agent startet Kubri selbst und spricht über stdin und stdout mit ihm. Nichts muss eingeschaltet werden, aber da so kein Kubri-Fenster eine Änderung bestätigen kann, lesen Agenten nur.',
 	'Copied the configuration': 'Konfiguration kopiert',
 	'Copied the command': 'Befehl kopiert',
