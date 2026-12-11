@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use crate::*;
 
@@ -130,9 +131,15 @@ calls! {
     KubeconfigFiles {} -> Vec<KubeconfigFile> => |kubri| kubri.kubeconfig_files()?;
     /// The contexts of a pasted kubeconfig, before adding them.
     InspectKubeconfig { text: String } -> Vec<NewContext> => |kubri| kubri.inspect_kubeconfig(&text).await?;
-    /// Adds the contexts `names` of a pasted kubeconfig.
-    AddContexts { text: String, names: Vec<String> } -> ContextList =>
-        |kubri| kubri.add_contexts(&text, &names).await?;
+    /// Adds the contexts `names` of a pasted kubeconfig, each under its name in `rename` if it
+    /// has one there.
+    AddContexts {
+        text: String,
+        names: Vec<String>,
+        #[serde(default)]
+        #[ts(as = "Option<BTreeMap<String, String>>", optional)]
+        rename: BTreeMap<String, String>,
+    } -> ContextList => |kubri| kubri.add_contexts(&text, &names, &rename).await?;
     /// Removes a context added in Kubri.
     RemoveContext { name: String } -> ContextList => |kubri| kubri.remove_context(&name).await?;
     /// Connects to another context.
@@ -396,7 +403,9 @@ mod tests {
     fn reads_the_call_and_its_arguments_by_name() {
         let request: Request =
             serde_json::from_value(json!({ "call": "addContexts", "text": "x", "names": ["a"] })).unwrap();
-        assert!(matches!(request, Request::AddContexts { text, names } if text == "x" && names == ["a"]));
+        assert!(
+            matches!(request, Request::AddContexts { text, names, rename } if text == "x" && names == ["a"] && rename.is_empty())
+        );
         let request: Request = serde_json::from_value(json!({ "call": "contexts" })).unwrap();
         assert!(matches!(request, Request::Contexts {}));
         assert!(serde_json::from_value::<Request>(json!({ "call": "switchContext" })).is_err());
