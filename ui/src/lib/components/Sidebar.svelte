@@ -385,8 +385,8 @@
 		font-family: var(--mono);
 	}
 	.favorite-filter {
-		width: calc(100% - 12px);
-		margin: 2px 6px 4px;
+		width: calc(100% - 28px);
+		margin: 2px 6px 4px 22px;
 		padding: 4px 8px;
 		border: 1px solid var(--border);
 		border-radius: 6px;
@@ -426,6 +426,12 @@
 	.favorites-fold .label {
 		color: var(--text-muted);
 		font-weight: 600;
+	}
+	/* Groups and favorites sit one step in from Favorites, so the list reads as a tree:
+	   Favorites, then the groups, then the favorites of each group. */
+	.pin .favorite-group,
+	.favorite {
+		padding-left: 28px;
 	}
 	.favorite.nested .dot {
 		margin-left: 18px;
@@ -723,7 +729,9 @@
 			justify-content: center;
 			padding: 9px 0;
 		}
-		.saved {
+		.saved,
+		.pin .favorite-group,
+		.favorite {
 			padding-left: 0;
 		}
 		.badge {
