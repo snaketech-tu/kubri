@@ -352,6 +352,9 @@ describe('favorite port-forwards', () => {
 
 		// Favorites sit in a group of their namespace, closed until opened.
 		const nav = page.getByRole('navigation', { name: 'Cluster navigation' });
+		const favorites = nav.getByRole('button', { name: /^Favorites\s*\d+\/\d+$/ });
+		await favorites.waitFor();
+		if ((await favorites.getAttribute('aria-expanded')) === 'false') await favorites.click();
 		const group = nav.getByRole('button', { name: /^e2e\s*\d+\/\d+$/ });
 		await group.waitFor();
 		if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();

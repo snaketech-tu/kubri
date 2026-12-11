@@ -2914,6 +2914,8 @@ const de: Record<string, string> = {
 	'Start all': 'Alle starten',
 	'Stop all': 'Alle stoppen',
 	'{on} of {n} running in {namespace}': '{on} von {n} laufen in {namespace}',
+	'{on} of {n} favorites running': '{on} von {n} Favoriten laufen',
+	'Favorites': 'Favoriten',
 	// Port-forward groups, sharing and import as sync
 	'No port is left: include metrics, debug and health ports, or change the port names.': 'Kein Port bleibt übrig: nimm Metrik-, Debug- und Health-Ports dazu oder ändere die Portnamen.',
 	'on': 'an',
