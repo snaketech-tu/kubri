@@ -34,7 +34,7 @@
 			{#if found.length === 1}
 				<Phrase text={t('Kubri found {name} on this computer. Explain can use it with the account you signed in with there, without an API key.')} strong={{ name: providerName(found[0]) }} />
 			{:else}
-				{t('Kubri found Claude Code and Codex on this computer. Explain can use either with the account you signed in with there, without an API key.')}
+				{t('Kubri found these on this computer. Explain can use any of them with the account you signed in with there, without an API key.')}
 			{/if}
 		</p>
 		<div class="buttons">

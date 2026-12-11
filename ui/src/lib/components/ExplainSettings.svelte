@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { t } from '../i18n';
 	import { backend, type ExplainClis, type ExplainProvider, type ExplainSettings } from '../api';
-	import { ANTHROPIC_MODELS, CLAUDE_CODE_MODELS, CLI_PROVIDERS, OPENROUTER_AUTO, TEST_QUESTION, cliState, providerName, runsCommand } from '../explain';
+	import { ANTHROPIC_MODELS, CLAUDE_CODE_MODELS, CLI_PROVIDERS, OPENROUTER_AUTO, TEST_QUESTION, cliCommand, cliState, providerName, runsCommand } from '../explain';
 	import { errorMessage } from '../format';
 	import { coreText } from '../i18n/errors';
 	import { app } from '../state.svelte';
@@ -20,7 +20,8 @@
 	/** Where to read how to install each tool. */
 	const INSTALL: Record<string, string> = {
 		claude: 'https://code.claude.com/docs/en/setup',
-		codex: 'https://developers.openai.com/codex/cli'
+		codex: 'https://developers.openai.com/codex/cli',
+		antigravity: 'https://antigravity.google/docs/getting-started'
 	};
 
 	/** The providers that take an API key or an address, each with what it is for. */
@@ -96,6 +97,15 @@
 		}
 	}
 
+	/** How Kubri keeps a tool from doing anything but answer. */
+	function lockedDown(command: ExplainProvider): string {
+		if (command === 'claude') return t('Kubri runs it in an empty folder with all its tools turned off, so it only sees what you saw before sending.');
+		if (command === 'antigravity') {
+			return t('Kubri runs it in an empty folder without files or a terminal, and stops it if it tries to use a tool. Its own hooks and MCP servers keep Explain from using it.');
+		}
+		return t('Kubri runs it in an empty folder in its read-only sandbox, so it cannot change anything.');
+	}
+
 	function update(change: Partial<ExplainSettings>) {
 		tested = null;
 		void app.prefs.setExplainSettings({ ...explain, ...change });
@@ -141,7 +151,7 @@
 <div class="block">
 	<h2 id="config-explain">{t('Explain')}</h2>
 	<p class="muted">
-		{t('Explain asks a model of your choice about a pod, an event, log lines, a finding or a failed action, with your own API key or through Claude Code or Codex if you use them. You always see what will be sent first, with secret values hidden. While it is off, nothing is sent anywhere.')}
+		{t('Explain asks a model of your choice about a pod, an event, log lines, a finding or a failed action, with your own API key or through Claude Code, Codex or Antigravity if you use them. You always see what will be sent first, with secret values hidden. While it is off, nothing is sent anywhere.')}
 	</p>
 
 	{#snippet choice(value: ExplainProvider, label: string, note: string, state: string, disabled: boolean)}
@@ -181,7 +191,7 @@
 				<p class="state" role="status">{coreText(clis.reason)}</p>
 			{:else if clis && !cli?.path}
 				<p class="state" role="status">
-					<Phrase text={t('Kubri finds no {command} command on this computer. Install {name}, sign in once, then check again.')} code={{ command }} strong={{ name: providerName(command) }} />
+					<Phrase text={t('Kubri finds no {command} command on this computer. Install {name}, sign in once, then check again.')} code={{ command: cliCommand(command) }} strong={{ name: providerName(command) }} />
 					<a href={INSTALL[command]} target="_blank" rel="noreferrer">{t('How to install {name}', { name: providerName(command) })}</a>
 				</p>
 			{:else if cli?.path}
@@ -207,9 +217,7 @@
 				{/if}
 			</label>
 			<p class="muted small hint">
-				{command === 'claude'
-					? t('Kubri runs it in an empty folder with all its tools turned off, so it only sees what you saw before sending.')
-					: t('Kubri runs it in an empty folder in its read-only sandbox, so it cannot change anything.')}
+				{lockedDown(command)}
 				{#if !clis?.reason}
 					<button type="button" class="link" disabled={checking} onclick={check}>{t('Check again')}</button>
 				{/if}

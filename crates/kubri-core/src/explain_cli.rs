@@ -1,6 +1,6 @@
-//! Explain through Claude Code or Codex, the command-line tools a person may already have
-//! installed and signed in to: Kubri runs `claude -p` or `codex exec` with the prompt on stdin,
-//! so no API key is needed.
+//! Explain through Claude Code, Codex or Antigravity, the command-line tools a person may already
+//! have installed and signed in to: Kubri runs `claude -p` or `codex exec` with the prompt on
+//! stdin, or talks to `agy acp` (see [`crate::explain_acp`]), so no API key is needed.
 //!
 //! The tools run on the computer Kubri runs on. In the web app that is the server, so like the
 //! local terminal they are only used there when it is started with `KUBRI_LOCAL_TERMINAL=true`,
@@ -20,18 +20,20 @@ use crate::local_terminal::{find_program, path_var};
 use crate::{Error, Kubri, Result};
 
 /// How long a tool may take to answer.
-const TIMEOUT: Duration = Duration::from_secs(300);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(300);
 /// How long `--version` may take; both start a runtime first.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Why Claude Code and Codex are not used in a web app started without the local terminal.
-pub(crate) const OFF_ON_SERVER: &str = "Claude Code and Codex would run on the server here. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.";
+/// Why Claude Code, Codex and Antigravity are not used in a web app started without the local
+/// terminal.
+pub(crate) const OFF_ON_SERVER: &str = "Claude Code, Codex and Antigravity would run on the server here. Start the server with KUBRI_LOCAL_TERMINAL=true to allow it.";
 /// Why a Kubri shared by a team does not use them.
-pub(crate) const OFF_FOR_TEAMS: &str = "A Kubri shared by a team cannot use Claude Code or Codex: they would run on the server, with its own sign-in.";
+pub(crate) const OFF_FOR_TEAMS: &str = "A Kubri shared by a team cannot use Claude Code, Codex or Antigravity: they would run on the server, with its own sign-in.";
 const NO_CLAUDE: &str =
     "Kubri finds no `claude` command. Install Claude Code, sign in by running `claude` once, then try again.";
 const NO_CODEX: &str =
     "Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.";
+const NO_AGY: &str = "Kubri finds no `agy` command. Install the Antigravity CLI, sign in by running `agy` once, then try again.";
 
 /// A command-line tool Explain can use, as found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -45,7 +47,7 @@ pub struct ExplainCli {
     pub version: Option<String>,
 }
 
-/// Whether Explain can use Claude Code and Codex here, and where they are.
+/// Whether Explain can use Claude Code, Codex and Antigravity here, and where they are.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -60,6 +62,7 @@ pub(crate) fn command(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => Some("claude"),
         Provider::Codex => Some("codex"),
+        Provider::Antigravity => Some("agy"),
         _ => None,
     }
 }
@@ -72,8 +75,8 @@ pub(crate) fn program(provider: Provider) -> Option<PathBuf> {
         .or_else(|| find_program(name, &std::env::join_paths(install_dirs()).unwrap_or_default()))
 }
 
-/// Folders the installers of Claude Code and Codex, npm and the usual package managers put
-/// commands in.
+/// Folders the installers of Claude Code, Codex and Antigravity, npm and the usual package
+/// managers put commands in.
 fn install_dirs() -> Vec<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
@@ -87,6 +90,9 @@ fn install_dirs() -> Vec<PathBuf> {
         }
         if let Some(data) = var("APPDATA") {
             dirs.push(data.join("npm"));
+        }
+        if let Some(local) = var("LOCALAPPDATA") {
+            dirs.push(local.join("agy").join("bin"));
         }
     } else if let Some(home) = var("HOME") {
         for dir in [".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin"] {
@@ -123,7 +129,7 @@ fn node_version(bin: &Path) -> Vec<u64> {
 /// A command for `program` that opens no console window on Windows. Its own folder goes first
 /// on the `PATH`: an npm install starts with `env node`, and the `node` beside it is the one it
 /// was installed with, even when the app was started with a short `PATH`.
-fn quiet(program: &Path) -> tokio::process::Command {
+pub(crate) fn quiet(program: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
     if let Some(dir) = program.parent().filter(|d| !d.as_os_str().is_empty()) {
         let path = path_var();
@@ -165,7 +171,7 @@ fn version_number(text: &str) -> Option<String> {
 }
 
 impl Kubri {
-    /// Why Explain cannot run Claude Code or Codex here, if it cannot.
+    /// Why Explain cannot run Claude Code, Codex or Antigravity here, if it cannot.
     pub(crate) fn explain_cli_refusal(&self) -> Option<&'static str> {
         if self.device().is_some() {
             Some(crate::device::NO_EXPLAIN_CLI)
@@ -178,7 +184,7 @@ impl Kubri {
         }
     }
 
-    /// Where Claude Code and Codex are, for the settings.
+    /// Where Claude Code, Codex and Antigravity are, for the settings.
     pub async fn explain_clis(&self) -> ExplainClis {
         if let Some(reason) = self.explain_cli_refusal() {
             return ExplainClis {
@@ -201,10 +207,14 @@ impl Kubri {
                 version,
             }
         };
-        let (claude, codex) = tokio::join!(find(Provider::Claude), find(Provider::Codex));
+        let (claude, codex, agy) = tokio::join!(
+            find(Provider::Claude),
+            find(Provider::Codex),
+            find(Provider::Antigravity)
+        );
         ExplainClis {
             reason: None,
-            clis: vec![claude, codex],
+            clis: vec![claude, codex, agy],
         }
     }
 
@@ -215,6 +225,7 @@ impl Kubri {
         }
         let missing = match provider {
             Provider::Codex => NO_CODEX,
+            Provider::Antigravity => NO_AGY,
             _ => NO_CLAUDE,
         };
         tokio::task::spawn_blocking(move || program(provider))
@@ -225,19 +236,19 @@ impl Kubri {
     }
 }
 
-fn model_error(message: impl Into<String>) -> Error {
+pub(crate) fn model_error(message: impl Into<String>) -> Error {
     Error::Model(message.into())
 }
 
 /// An empty folder for one run, so neither tool picks up instructions or files of a project,
 /// removed when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
     /// A new folder with a name nobody can guess, made only if it does not exist yet: on a
     /// computer shared with others, someone could otherwise make it first and put settings in
     /// it that Claude Code reads, or a link where Codex writes its answer.
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let mut random = [0u8; 16];
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random)
             .map_err(|_| Error::Unsupported("no random numbers for a scratch folder".into()))?;
@@ -596,6 +607,6 @@ mod tests {
         kubri.local_terminal.store(true, Ordering::Relaxed);
         let clis = kubri.explain_clis().await;
         assert_eq!(clis.reason, None);
-        assert_eq!(clis.clis.len(), 2);
+        assert_eq!(clis.clis.len(), 3);
     }
 }

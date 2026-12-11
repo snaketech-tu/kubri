@@ -14,12 +14,12 @@ title: string, system: string, text: string, provider: ExplainProvider,
  */
 model: string | null, 
 /**
- * The address, or for Claude Code and Codex the program that runs.
+ * The address, or for Claude Code, Codex and Antigravity the program that runs.
  */
 endpoint: string | null, 
 /**
- * Why it cannot be sent, when Kubri already knows: Claude Code or Codex cannot run here
- * or is not installed.
+ * Why it cannot be sent, when Kubri already knows: the program cannot run here or is not
+ * installed.
  */
 blocked: string | null, 
 /**
