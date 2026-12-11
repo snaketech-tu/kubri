@@ -38,6 +38,12 @@ describe('fleetState', () => {
 		expect(fleetState(cluster([], { error: 'timed out while listing nodes and pods' })).health).toBe('warning');
 	});
 
+	it('does not hold nodes it may not list against someone limited to namespaces', () => {
+		const kinds = [kind('Node', 0, 0, 0, 'forbidden'), kind('Pod', 4), kind('Deployment', 2)];
+		expect(fleetState(cluster(kinds, { namespaces: ['shop'] }))).toEqual({ health: 'ok', summary: 'Healthy' });
+		expect(fleetState(cluster(kinds)).health).toBe('warning');
+	});
+
 	it('does not call a cluster healthy when its pods could not all be counted', () => {
 		const refused = kind('Pod', 0, 0, 0, 'pods is forbidden');
 		expect(fleetState(cluster([kind('Node', 3), refused], { forbidden: true }))).toEqual({

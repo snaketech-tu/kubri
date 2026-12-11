@@ -52,7 +52,8 @@ export function fleetState(cluster: FleetCluster | null): FleetState {
 	// Warnings would only lengthen the line; the counts below show them.
 	if (failed.length) return { health: 'failed', summary: failed.join(' · ') };
 	if (warned.length) return { health: 'warning', summary: warned.join(' · ') };
-	return listedState(cluster, [nodes, pods, work]);
+	// Someone limited to some namespaces may seldom list the nodes, which belong to no namespace.
+	return listedState(cluster, [cluster.namespaces?.length ? null : nodes, pods, work]);
 }
 
 /**

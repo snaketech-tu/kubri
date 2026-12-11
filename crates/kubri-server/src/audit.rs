@@ -14,7 +14,7 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use kubri_core::{Kubri, ObjectRef};
+use kubri_core::{Kubri, ObjectRef, PortForwardInfo};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -290,11 +290,7 @@ pub async fn record(State(audit): State<Audit>, mut request: Request, next: Next
     if is_call && serde_json::from_value::<kubri_core::Request>(json.clone()).is_ok_and(|r| r.is_dry_run()) {
         return next.run(Request::from_parts(parts, Body::from(bytes))).await;
     }
-    let target = target(&json, action);
-    let context = match named_context(&json) {
-        Some(context) => Some(context.to_owned()),
-        None => audit.kubri.cluster().await.map(|c| c.context),
-    };
+    let (context, target) = context_and_target(&audit.kubri, &json, action).await;
     let detail = detail(&json);
     let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
     let favorites = action == "port-forward favorites";
@@ -453,6 +449,36 @@ const UNRECORDED: &[&str] = &[
     "localClusters",
 ];
 
+/// The context and the object of a request: those it names, else those of the port-forward it
+/// stops or reconnects, which may run in another context; else the connected context. Looked
+/// up before the call, while the forward still runs.
+async fn context_and_target(kubri: &Kubri, json: &Value, action: &str) -> (Option<String>, Option<Target>) {
+    let forward = forward_of(kubri.port_forwards(), json);
+    let target = target(json, action).or_else(|| {
+        forward.as_ref().map(|f| Target {
+            resource: Some(resource_name(&f.target.resource.plural, &f.target.resource.group)),
+            namespace: f.target.namespace.clone(),
+            name: Some(f.target.name.clone()),
+        })
+    });
+    let context = match (named_context(json), forward) {
+        (Some(context), _) => Some(context.to_owned()),
+        (None, Some(forward)) => Some(forward.context),
+        (None, None) => kubri.cluster().await.map(|c| c.context),
+    };
+    (context, target)
+}
+
+/// The port-forward among `forwards` that a call stops or reconnects, by its id.
+fn forward_of(forwards: Vec<PortForwardInfo>, json: &Value) -> Option<PortForwardInfo> {
+    let call = json.get("call").and_then(Value::as_str);
+    if !matches!(call, Some("stopPortForward" | "reconnectPortForward")) {
+        return None;
+    }
+    let id = json.get("id").and_then(Value::as_u64)?;
+    forwards.into_iter().find(|f| u64::from(f.id) == id)
+}
+
 /// The context a request names: its target's, or the one favorites are copied to. None for
 /// the connected context.
 fn named_context(json: &Value) -> Option<&str> {
@@ -604,6 +630,50 @@ mod tests {
         let written = log.visible_to(&alice);
         assert_eq!(written.len(), 2);
         assert!(written.iter().all(|e| e.action == "change contexts" && e.ok));
+    }
+
+    #[test]
+    fn a_forward_is_written_with_its_own_context() {
+        let forward = |id: u32, context: &str| PortForwardInfo {
+            id,
+            context: context.into(),
+            target: ObjectRef {
+                context: None,
+                resource: kubri_core::ResourceRef {
+                    group: "apps".into(),
+                    version: "v1".into(),
+                    plural: "deployments".into(),
+                },
+                namespace: Some("shop".into()),
+                name: "web".into(),
+            },
+            namespace: "shop".into(),
+            pod: String::new(),
+            pod_ready: false,
+            waiting: false,
+            moved: None,
+            remote_port: 80,
+            pod_port: 8080,
+            address: String::new(),
+            local_port: 8081,
+            started: String::new(),
+            connections: 0,
+            total_connections: 0,
+            bytes_sent: 0,
+            bytes_received: 0,
+            error: None,
+            last_end: None,
+        };
+        let forwards = || vec![forward(1, "dev"), forward(2, "prod")];
+        for call in ["stopPortForward", "reconnectPortForward"] {
+            let json = serde_json::json!({ "call": call, "id": 2 });
+            assert_eq!(forward_of(forwards(), &json).unwrap().context, "prod");
+        }
+        // Another call with an id, or a forward that is gone, names none.
+        let other = serde_json::json!({ "call": "stopBenchmark", "id": 2 });
+        assert!(forward_of(forwards(), &other).is_none());
+        let gone = serde_json::json!({ "call": "stopPortForward", "id": 3 });
+        assert!(forward_of(forwards(), &gone).is_none());
     }
 
     #[test]

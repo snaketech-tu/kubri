@@ -84,22 +84,15 @@ impl IntegrationSettings {
         Ok(self)
     }
 
-    /// The pasted dashboards, each once, after checking that each is a dashboard's address on
-    /// the Grafana given, so a link never opens somewhere else.
+    /// The pasted dashboards, each once, after checking that each is a dashboard's address.
+    /// Only its UID and query are used, on the Grafana Kubri reaches, so an address copied
+    /// through another host name works too and a link never opens somewhere else.
     fn pasted_dashboards(&self) -> Result<Vec<String>> {
-        let given = self.grafana.starts_with("http").then_some(self.grafana.as_str());
         let mut kept: Vec<String> = Vec::new();
         for address in self.dashboards.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
             if crate::grafana::pasted(address).is_none() {
                 return Err(Error::Unsupported(format!(
                     "`{address}` is not the address of a Grafana dashboard; copy it from the dashboard in Grafana"
-                )));
-            }
-            if let Some(grafana) = given
-                && !address.starts_with(&format!("{grafana}/"))
-            {
-                return Err(Error::Unsupported(format!(
-                    "`{address}` is not on the Grafana at {grafana}"
                 )));
             }
             if !kept.iter().any(|k| k == address) {
@@ -982,6 +975,9 @@ async fn grafana_settings(client: &Client, endpoint: &Endpoint, token: Option<&s
 /// Why a member of a team cannot give a tool's URL.
 pub(crate) const NO_TEAM_URL: &str = "On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.";
 
+/// Why a member of a team cannot set or remove the Grafana token.
+pub(crate) const NO_TEAM_TOKEN: &str = "On a Kubri shared by a team, the server signs in to Grafana with its token for everyone, so only the server's settings can set or remove it.";
+
 /// Why a member of a team cannot ask Loki their own query.
 pub(crate) const NO_TEAM_LOGQL: &str = "On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.";
 
@@ -1652,7 +1648,7 @@ mod tests {
     use crate::Locked;
 
     #[test]
-    fn pasted_dashboards_must_be_dashboards_on_the_grafana_given() {
+    fn pasted_dashboards_must_be_dashboards() {
         let with = |grafana: &str, dashboards: &[&str]| IntegrationSettings {
             grafana: grafana.into(),
             dashboards: dashboards.iter().map(|d| d.to_string()).collect(),
@@ -1677,17 +1673,19 @@ mod tests {
             ok.grafana_variables,
             BTreeMap::from([("cluster".into(), "eu".into())])
         );
-        // Where Kubri finds Grafana itself, any Grafana's address will do.
-        assert!(with("", &["https://elsewhere.example/d/a"]).normalized().is_ok());
-        for (grafana, wrong) in [
-            ("https://grafana.example.com", "https://elsewhere.example/d/a"),
-            (
-                "https://grafana.example.com",
-                "https://grafana.example.com.evil/d/a",
-            ),
-            ("", "https://grafana.example.com/dashboards"),
+        // Links open on the Grafana Kubri reaches, so another host name of it will do.
+        for grafana in ["", "https://grafana.example.com"] {
+            assert!(
+                with(grafana, &["https://grafana.internal/d/a"])
+                    .normalized()
+                    .is_ok()
+            );
+        }
+        for wrong in [
+            "https://grafana.example.com/dashboards",
+            "ftp://grafana.example.com/d/a",
         ] {
-            assert!(with(grafana, &[wrong]).normalized().is_err(), "{wrong}");
+            assert!(with("", &[wrong]).normalized().is_err(), "{wrong}");
         }
     }
 

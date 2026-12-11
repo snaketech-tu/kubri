@@ -17,12 +17,16 @@ export interface FileFavorite {
 	startOnConnect: boolean | null;
 	group: string;
 	env: string;
+	/** Null where the file leaves it out: the kept favorite keeps its own. */
+	scheme: string | null;
+	/** Null where the file leaves it out: the kept favorite keeps its own. */
+	path: string | null;
 }
 
 /** The fields an import can change on a favorite kept already. */
-export type SyncField = 'name' | 'localPort' | 'address' | 'startOnConnect' | 'group' | 'env';
+export type SyncField = 'name' | 'localPort' | 'address' | 'startOnConnect' | 'group' | 'env' | 'scheme' | 'path';
 
-const FIELDS: SyncField[] = ['name', 'localPort', 'address', 'startOnConnect', 'group', 'env'];
+const FIELDS: SyncField[] = ['name', 'localPort', 'address', 'startOnConnect', 'group', 'env', 'scheme', 'path'];
 
 /** Whether two favorites forward to the same target and port, whatever their local port. */
 export function sameForward(a: { target: ObjectRef; remotePort: number }, b: { target: ObjectRef; remotePort: number }): boolean {
@@ -36,8 +40,8 @@ export function sameForward(a: { target: ObjectRef; remotePort: number }, b: { t
 
 /**
  * A kept favorite as the file has it, and the fields that changed. The file is the truth for
- * the name, address, stack and variable name; a local port or start on connect it leaves out
- * stays as it was.
+ * the name, address, stack and variable name; a local port, start on connect, scheme or path
+ * it leaves out stays as it was.
  */
 export function synced(kept: FavoriteForward, file: FileFavorite): { favorite: FavoriteForward; changed: SyncField[] } {
 	const favorite: FavoriteForward = {
@@ -47,7 +51,9 @@ export function synced(kept: FavoriteForward, file: FileFavorite): { favorite: F
 		address: file.address,
 		startOnConnect: file.startOnConnect ?? kept.startOnConnect,
 		group: file.group || undefined,
-		env: file.env || undefined
+		env: file.env || undefined,
+		scheme: file.scheme === null ? kept.scheme : file.scheme || undefined,
+		path: file.path === null ? kept.path : file.path || undefined
 	};
 	const changed = FIELDS.filter((field) => (favorite[field] ?? '') !== (kept[field] ?? ''));
 	return { favorite, changed };

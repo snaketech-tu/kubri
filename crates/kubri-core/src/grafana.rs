@@ -117,6 +117,7 @@ pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
         .map_or_else(|| uid.clone(), |slug| slug.replace('-', " "));
     let query: Vec<(String, String)> = url
         .query_pairs()
+        .filter(|(k, v)| kept_in_links(k, v))
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
     let mut variables: Vec<String> = Vec::new();
@@ -134,6 +135,17 @@ pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
         variables,
         query,
     })
+}
+
+/// Whether links keep this part of a pasted address: not a fixed time range, nor an open panel
+/// editor or inspector, which fit only the moment it was copied. A time relative to now, such
+/// as `from=now-6h`, stays.
+fn kept_in_links(key: &str, value: &str) -> bool {
+    match key {
+        "from" | "to" => value.starts_with("now"),
+        "editPanel" | "inspect" => false,
+        _ => true,
+    }
 }
 
 /// Gives each dashboard the `fixed` values of the variables it has, such as the cluster of a
@@ -241,7 +253,9 @@ fn names<'a>(given: &'a str, usual: &'a str) -> Vec<&'a str> {
 
 /// The dashboards that show `subject`, best first: those that take its own variable, with
 /// the variables it can fill in the link. `labels` names the namespace and pod variables, as
-/// the context's label template does for its logs.
+/// the context's label template does for its logs. Of several names for one value, only the
+/// first the dashboard has is filled: one that has both the template's name and the usual one
+/// means another label by the usual one, such as the exporter's namespace.
 pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels) -> Vec<DashboardLink> {
     let namespaces = names(&labels.namespace, "namespace");
     let pods = names(&labels.pod, "pod");
@@ -254,7 +268,7 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels
         let has = |name: &str| d.variables.iter().any(|v| v == name);
         let mut values: BTreeMap<String, String> = BTreeMap::new();
         let mut put = |names: &[&str], value: &str| {
-            for name in names {
+            if let Some(name) = names.iter().find(|n| has(n)) {
                 values.insert((*name).to_owned(), value.to_owned());
             }
         };
@@ -387,6 +401,23 @@ mod tests {
             variables: vars.iter().map(|v| v.to_string()).collect(),
             query: Vec::new(),
         }
+    }
+
+    #[test]
+    fn pasted_dashboards_leave_out_the_moment_they_were_copied() {
+        let fixed = "https://g.example/d/abc/pods?from=1765400000000&to=2026-12-10T20:00:00.000Z&editPanel=2&inspect=2&viewPanel=4&refresh=30s";
+        let query = pasted(fixed).unwrap().query;
+        assert_eq!(
+            query,
+            [
+                ("viewPanel".to_owned(), "4".to_owned()),
+                ("refresh".to_owned(), "30s".to_owned())
+            ]
+        );
+        let relative = pasted("https://g.example/d/abc/pods?from=now-6h&to=now")
+            .unwrap()
+            .query;
+        assert_eq!(relative.len(), 2);
     }
 
     #[test]
@@ -544,6 +575,16 @@ mod tests {
         );
         // Without a template only the usual names count.
         assert!(links(&dashboards[..1], &pod, &Labels::default()).is_empty());
+        // With both names, the usual one is another label, such as the exporter's namespace.
+        let both = [dashboard(
+            "both",
+            "Team / Pod",
+            &["exposed_namespace", "namespace", "exposed_pod"],
+        )];
+        assert_eq!(
+            links(&both, &pod, &labels)[0].path,
+            "/d/both?var-exposed_namespace=shop&var-exposed_pod=web-1"
+        );
     }
 
     #[test]

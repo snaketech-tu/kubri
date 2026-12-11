@@ -43,8 +43,12 @@ pub(crate) fn gather(deployments: &[Deployment], stateful_sets: &[StatefulSet]) 
     all
 }
 
-/// A Deployment rolls out while it has not seen its latest change, or old pods remain.
+/// A Deployment rolls out while it has not seen its latest change, or old pods remain. A paused
+/// one does not: it stays half done until someone resumes it, and never gets stuck either.
 fn deployment(d: &Deployment) -> Option<Rollout> {
+    if d.spec.paused == Some(true) {
+        return None;
+    }
     let desired = d.spec.replicas.unwrap_or(1);
     let status = d.status.as_ref()?;
     let updated = status.updated_replicas.unwrap_or(0);
@@ -152,6 +156,9 @@ mod tests {
                 json!({ "observedGeneration": 1, "replicas": 3, "updatedReplicas": 3, "readyReplicas": 3 }),
             ),
         ];
+        let mut paused = deployments[1].clone();
+        paused.spec.paused = Some(true);
+        assert!(!deployment_rolls(&paused));
         let set = |strategy: &str| -> StatefulSet {
             from(
                 json!({ "metadata": { "name": format!("db-{strategy}"), "namespace": "shop" },

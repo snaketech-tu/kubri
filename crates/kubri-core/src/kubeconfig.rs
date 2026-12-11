@@ -901,8 +901,8 @@ users:
             .iter()
             .map(|c| (c.name.as_str(), c.context.as_ref().unwrap().cluster.as_str()))
             .collect();
-        // The second file's `a` is another context, so it is named after its file.
-        assert_eq!(contexts, [("a", "c"), ("second", "d"), ("b", "c")]);
+        // The second file's `a` is another context, so it is named after its file and itself.
+        assert_eq!(contexts, [("a", "c"), ("second-a", "d"), ("b", "c")]);
 
         let err = read_files(std::slice::from_ref(&missing)).unwrap_err();
         assert!(err.starts_with("none of the files in KUBECONFIG exist:"), "{err}");

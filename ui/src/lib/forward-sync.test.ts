@@ -23,6 +23,8 @@ const file = (name: string, more: Partial<FileFavorite> = {}): FileFavorite => (
 	startOnConnect: null,
 	group: '',
 	env: '',
+	scheme: null,
+	path: null,
 	...more
 });
 
@@ -36,6 +38,14 @@ describe('a favorites file imported again', () => {
 		// A file without a stack takes the favorite out of its stack.
 		expect(synced(orders, file('orders')).changed).toEqual(['group']);
 		expect(synced(orders, file('orders', { startOnConnect: false, group: 'Checkout' })).changed).toEqual(['startOnConnect']);
+	});
+
+	it('changes how a favorite opens only where the file says', () => {
+		const admin = kept('admin', 20001, { scheme: 'https', path: '/admin' });
+		expect(synced(admin, file('admin')).changed).toEqual([]);
+		const { favorite, changed } = synced(admin, file('admin', { scheme: 'http', path: '' }));
+		expect(changed).toEqual(['scheme', 'path']);
+		expect(favorite).toMatchObject({ scheme: 'http', path: undefined });
 	});
 
 	it('finds the favorites it no longer has, and removes those of its stacks unless unchecked', () => {

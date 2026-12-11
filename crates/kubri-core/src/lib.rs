@@ -290,6 +290,31 @@ pub(crate) async fn client_config(
     Ok(config)
 }
 
+/// The namespaces `settings` limit Kubri to, sorted; `None` when they do not. A label selector
+/// is looked up in the cluster.
+pub(crate) async fn limited_namespaces(
+    client: &kube::Client,
+    settings: &ContextSettings,
+) -> Result<Option<Vec<String>>> {
+    let mut names: Vec<String> = settings
+        .namespaces
+        .iter()
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let selector = settings.namespace_selector.trim();
+    if names.is_empty() && !selector.is_empty() {
+        let api: Api<k8s_openapi::api::core::v1::Namespace> = Api::all(client.clone());
+        let list = api.list(&ListParams::default().labels(selector)).await?;
+        names = list.items.into_iter().filter_map(|n| n.metadata.name).collect();
+    } else if names.is_empty() {
+        return Ok(None);
+    }
+    names.sort();
+    names.dedup();
+    Ok(Some(names))
+}
+
 /// Why an AI agent may not change something in a namespace marked as production.
 pub(crate) const PRODUCTION_NAMESPACE: &str = "AI agents never change a production namespace";
 
@@ -397,24 +422,7 @@ impl Kubri {
 
     /// The namespaces the context's settings limit Kubri to, sorted; `None` when they do not.
     async fn allowed_namespaces(&self, session: &Session) -> Result<Option<Vec<String>>> {
-        let settings = self.settings().context(&session.info.context);
-        let mut names: Vec<String> = settings
-            .namespaces
-            .iter()
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .collect();
-        let selector = settings.namespace_selector.trim();
-        if names.is_empty() && !selector.is_empty() {
-            let api: Api<k8s_openapi::api::core::v1::Namespace> = Api::all(session.client.clone());
-            let list = api.list(&ListParams::default().labels(selector)).await?;
-            names = list.items.into_iter().filter_map(|n| n.metadata.name).collect();
-        } else if names.is_empty() {
-            return Ok(None);
-        }
-        names.sort();
-        names.dedup();
-        Ok(Some(names))
+        limited_namespaces(&session.client, &self.settings().context(&session.info.context)).await
     }
 
     /// The connection to `context` for reading: the current one, or one kept for a few

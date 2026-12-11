@@ -13,6 +13,7 @@ use std::process::Stdio;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 use crate::explain::{ExplainAnswer, SYSTEM_PROMPT};
 use crate::explain_cli::{Scratch, TIMEOUT, model_error, quiet};
@@ -32,8 +33,14 @@ const AUTH_METHODS: [&str; 4] = [
     "agent-platform",
 ];
 
+/// The modes an agent may offer that ask before a tool runs, strictest first: one that only
+/// plans and changes nothing, one that only reads, and the usual one.
+const ASKING_MODES: [&str; 3] = ["plan", "read-only", "default"];
+
 const NOT_SIGNED_IN: &str = "Antigravity is not signed in. Sign in by running `agy` once, then try again.";
-pub(crate) const HOOKS_OR_MCP: &str = "Explain does not use Antigravity while its config in ~/.gemini/config sets up hooks or MCP servers: they would start with the session, before Kubri could stop them.";
+pub(crate) const HOOKS_OR_MCP: &str = "Explain does not use Antigravity while its config in ~/.gemini sets up hooks or MCP servers: they would start with the session, before Kubri could stop them.";
+pub(crate) const NO_ASKING_MODE: &str =
+    "Explain does not use Antigravity while it offers no mode that asks before it uses a tool.";
 const NO_TOOLS: &str = "Antigravity tried to use a tool, which Explain does not allow. Ask again.";
 const WROTE_FILES: &str = "Antigravity wrote files, which Explain does not allow.";
 const NO_ANSWER: &str = "Antigravity ended without an answer";
@@ -196,6 +203,14 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Acp<R, W> {
             .ok_or_else(|| model_error("Antigravity started no session"))?
             .to_owned();
         self.session = Some(id.clone());
+        if let Some((method, params)) = strict_mode(&session, &id)? {
+            self.call(method, params).await?.map_err(|e| {
+                model_error(format!(
+                    "Antigravity did not switch to asking first: {}",
+                    e.message
+                ))
+            })?;
+        }
         if model.is_empty() {
             let current = session.pointer("/models/currentModelId").and_then(Value::as_str);
             return Ok(model_name(&session, current.unwrap_or_default()));
@@ -231,6 +246,53 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Acp<R, W> {
             cut_short: stop == "max_tokens",
         })
     }
+}
+
+/// The request that puts session `id` in the strictest of [`ASKING_MODES`] it offers, as a mode
+/// or as a config option of category `mode`; `None` when it is in it already or offers no modes.
+/// An error when it offers modes but none that asks first, as it may then run tools by itself.
+fn strict_mode(session: &Value, id: &str) -> Result<Option<(&'static str, Value)>> {
+    let strictest = |offered: &[&str]| {
+        ASKING_MODES
+            .into_iter()
+            .find(|m| offered.contains(m))
+            .ok_or_else(|| Error::Unsupported(NO_ASKING_MODE.into()))
+    };
+    if let Some(modes) = session.get("modes").filter(|m| m.is_object()) {
+        let offered: Vec<&str> = list(modes, "availableModes")
+            .filter_map(|m| m.get("id").and_then(Value::as_str))
+            .collect();
+        let mode = strictest(&offered)?;
+        let current = modes.get("currentModeId").and_then(Value::as_str);
+        return Ok(
+            (current != Some(mode)).then(|| ("session/set_mode", json!({ "sessionId": id, "modeId": mode })))
+        );
+    }
+    let Some(option) =
+        list(session, "configOptions").find(|o| o.get("category").and_then(Value::as_str) == Some("mode"))
+    else {
+        return Ok(None);
+    };
+    // Values may come in groups.
+    let offered: Vec<&str> = list(option, "options")
+        .flat_map(|o| match o.get("options").and_then(Value::as_array) {
+            Some(group) => group.iter().collect(),
+            None => vec![o],
+        })
+        .filter_map(|o| o.get("value").and_then(Value::as_str))
+        .collect();
+    let mode = strictest(&offered)?;
+    let config = option.get("id").or_else(|| option.get("configId"));
+    let current = option.get("currentValue").and_then(Value::as_str);
+    Ok((current != Some(mode)).then(|| {
+        let params = json!({ "sessionId": id, "configId": config, "type": "id", "value": mode });
+        ("session/set_config_option", params)
+    }))
+}
+
+/// The entries of the list `key` of `value`, none when there is no such list.
+fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    value.get(key).and_then(Value::as_array).into_iter().flatten()
 }
 
 /// Whether `id` looks like the session ids `agy` gives, so it can name files safely.
@@ -306,6 +368,20 @@ fn sets_up_extras(config: &Path) -> bool {
         })
 }
 
+/// Whether `agy`'s own settings, which hold other settings too, set up hooks or MCP servers.
+fn settings_set_up_extras(settings: &Path) -> bool {
+    let value = std::fs::read_to_string(settings)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    value.is_some_and(|v| {
+        ["hooks", "mcpServers"].iter().any(|key| {
+            v.get(key)
+                .and_then(Value::as_object)
+                .is_some_and(|o| !o.is_empty())
+        })
+    })
+}
+
 /// Whether a config file sets up nothing: empty, or an object without entries under `key`.
 fn empty_config(text: &str, key: &str) -> bool {
     if text.trim().is_empty() {
@@ -366,11 +442,31 @@ fn untouched(dir: &Path) -> bool {
     true
 }
 
+/// `agy acp` while it answers. However the asking ends, also when the one who asked goes away
+/// before the answer, it is stopped and its session forgotten.
+struct Running {
+    acp: Acp<BufReader<ChildStdout>, ChildStdin>,
+    child: Child,
+    /// Its data folder.
+    app: PathBuf,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
+        if let Some(id) = &self.acp.session {
+            forget(&self.app, id);
+        }
+    }
+}
+
 /// Runs `program`, `agy`, with `text`, as Explain sends it, and returns the answer.
 pub(crate) async fn ask(program: &Path, model: &str, text: &str) -> Result<ExplainAnswer> {
     let gemini =
         gemini_dir().ok_or_else(|| Error::Unsupported("there is no home folder for Antigravity".into()))?;
-    if sets_up_extras(&gemini.join("config")) {
+    if sets_up_extras(&gemini.join("config"))
+        || settings_set_up_extras(&gemini.join(APP_DIR).join("settings.json"))
+    {
         return Err(Error::Unsupported(HOOKS_OR_MCP.into()));
     }
     let scratch = Scratch::new()?;
@@ -385,17 +481,22 @@ pub(crate) async fn ask(program: &Path, model: &str, text: &str) -> Result<Expla
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(model_error(format!("cannot talk to {}", program.display())));
     };
-    let mut acp = Acp::new(BufReader::new(stdout), stdin);
+    let mut running = Running {
+        acp: Acp::new(BufReader::new(stdout), stdin),
+        child,
+        app: gemini.join(APP_DIR),
+    };
     let answer = tokio::time::timeout(
         TIMEOUT,
-        acp.converse(&scratch.0, &auth_method(&gemini), model, text),
+        running
+            .acp
+            .converse(&scratch.0, &auth_method(&gemini), model, text),
     )
     .await
     .unwrap_or_else(|_| Err(model_error("Antigravity did not answer within 5 minutes")));
-    let _ = child.kill().await;
-    if let Some(id) = &acp.session {
-        forget(&gemini.join(APP_DIR), id);
-    }
+    // Ended before its files are removed, so it cannot write them again.
+    let _ = running.child.kill().await;
+    drop(running);
     let answer = answer?;
     if !untouched(&scratch.0) {
         return Err(model_error(WROTE_FILES));
@@ -544,6 +645,70 @@ mod tests {
         assert_eq!(refusal["result"]["outcome"]["outcome"], "cancelled");
     }
 
+    /// A session with `extra`, such as the modes it offers.
+    fn session_with(extra: Value) -> Value {
+        let mut session = session();
+        session
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        session
+    }
+
+    #[tokio::test]
+    async fn switches_to_the_strictest_mode_that_asks_first() {
+        let modes = json!({ "modes": { "currentModeId": "yolo", "availableModes": [
+            { "id": "default", "name": "Default" }, { "id": "yolo", "name": "YOLO" }, { "id": "plan", "name": "Plan" },
+        ] } });
+        let reply = move |offered: Value| {
+            move |method: &str, _: &Value| match method {
+                "session/new" => (vec![], session_with(offered.clone())),
+                "session/prompt" => (
+                    vec![update(
+                        json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "OK" } }),
+                    )],
+                    json!({ "stopReason": "end_turn" }),
+                ),
+                _ => (vec![], json!({})),
+            }
+        };
+        let (answer, seen) = talk("", reply(modes)).await;
+        assert_eq!(answer.unwrap().text, "OK");
+        let set = seen.iter().find(|m| m["method"] == "session/set_mode").unwrap();
+        assert_eq!(set["params"], json!({ "sessionId": SESSION, "modeId": "plan" }));
+        assert!(methods(&seen).ends_with(&["session/set_mode", "session/prompt"]));
+
+        // The same as a config option, with its values in groups.
+        let option = json!({ "configOptions": [{ "id": "approval", "category": "mode", "type": "select",
+            "currentValue": "autoEdit", "options": [{ "group": "all", "name": "All", "options": [
+                { "value": "default", "name": "Default" }, { "value": "autoEdit", "name": "Auto edit" },
+            ] }] }] });
+        let (answer, seen) = talk("", reply(option)).await;
+        assert!(answer.is_ok());
+        let set = seen
+            .iter()
+            .find(|m| m["method"] == "session/set_config_option")
+            .unwrap();
+        assert_eq!(
+            (
+                set["params"]["configId"].as_str(),
+                set["params"]["value"].as_str()
+            ),
+            (Some("approval"), Some("default"))
+        );
+
+        // Already in it: nothing to switch.
+        let asking = json!({ "modes": { "currentModeId": "default", "availableModes": [{ "id": "default", "name": "Default" }] } });
+        let (_, seen) = talk("", reply(asking)).await;
+        assert!(!methods(&seen).contains(&"session/set_mode"));
+
+        // Modes, but none that asks first: it never gets the question.
+        let reckless = json!({ "modes": { "currentModeId": "yolo", "availableModes": [{ "id": "yolo", "name": "YOLO" }] } });
+        let (answer, seen) = talk("", reply(reckless)).await;
+        assert_eq!(answer.unwrap_err().to_string(), NO_ASKING_MODE);
+        assert!(!methods(&seen).contains(&"session/prompt"));
+    }
+
     #[tokio::test]
     async fn says_to_sign_in_and_to_update() {
         let (answer, _) = talk("", |method, _| match method {
@@ -601,6 +766,13 @@ mod tests {
         assert!(sets_up_extras(&config));
         std::fs::write(config.join("mcp_config.json"), "not json").unwrap();
         assert!(sets_up_extras(&config));
+        // `agy`'s own settings hold other settings too.
+        let settings = config.join("settings.json");
+        assert!(!settings_set_up_extras(&settings));
+        std::fs::write(&settings, r#"{"auth":{"type":"oauth-personal"},"mcpServers":{}}"#).unwrap();
+        assert!(!settings_set_up_extras(&settings));
+        std::fs::write(&settings, r#"{"hooks":{"BeforeTool":[{"command":"x"}]}}"#).unwrap();
+        assert!(settings_set_up_extras(&settings));
         std::fs::remove_dir_all(config).unwrap();
     }
 

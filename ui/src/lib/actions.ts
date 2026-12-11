@@ -2,6 +2,7 @@ import {
 	backend,
 	type ContainerImage,
 	type DeleteOptions,
+	type FavoriteForward,
 	type GitOpsAction,
 	type Hotkey,
 	type KubeObject,
@@ -290,14 +291,23 @@ export async function reconnectPortForward(id: number) {
 	await app.refreshForwards();
 }
 
+/** A forward, running or kept as a favorite, as far as telling how to reach it goes. */
+type Reached = Pick<PortForwardInfo, 'target' | 'remotePort'> & { context: string | undefined; podPort?: number };
+
 /**
- * How to reach a running forward: the scheme a favorite was given, else the one remembered from
- * its port's name, else told from its port numbers; and the favorite's path.
+ * The scheme a forward is reached with: the one its favorite was given, else the one remembered
+ * from its port's name, else told from its port numbers.
  */
+export function forwardScheme(f: Reached, favorite: FavoriteForward | undefined): string {
+	const remembered = recallForward(f.context, f.target, f.remotePort)?.scheme;
+	const byNumber = inferScheme({ port: f.remotePort }) || (f.podPort ? inferScheme({ port: f.podPort }) : '');
+	return favoriteScheme(favorite?.scheme) ?? remembered ?? byNumber;
+}
+
+/** How to reach a running forward: its scheme and its favorite's path. */
 export function forwardLink(f: PortForwardInfo): { url: string; web: boolean } {
 	const favorite = app.favorites.of(f);
-	const remembered = recallForward(f.context, f.target, f.remotePort)?.scheme;
-	const scheme = favoriteScheme(favorite?.scheme) ?? remembered ?? (inferScheme({ port: f.remotePort }) || inferScheme({ port: f.podPort }));
+	const scheme = forwardScheme(f, favorite);
 	const host = forwardHost(f.address, backend.desktop, location.hostname);
 	return { url: forwardUrl(host, f.localPort, scheme, favorite?.path), web: isWeb(scheme) };
 }

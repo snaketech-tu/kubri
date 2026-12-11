@@ -289,7 +289,9 @@
 			address: entry.address,
 			startOnConnect: entry.startOnConnect,
 			group: entry.group,
-			env: entry.env
+			env: entry.env,
+			scheme: entry.scheme,
+			path: entry.path
 		};
 	}
 
@@ -452,6 +454,7 @@
 				? plural(favorites.length + changes.length + removing.length, 'Applied {n} change to the favorites', 'Applied {n} changes to the favorites')
 				: plural(favorites.length, 'Kept {n} port-forward favorite', 'Kept {n} port-forward favorites')
 		);
+		if (sync && changes.length) await app.favorites.startMovedAgain(changes);
 		if (startNow && favorites.length) await app.favorites.switchAll(favorites, true);
 	}
 
@@ -461,7 +464,17 @@
 		if (!file || r.local === null) return [];
 		const { group, env } = r.entry;
 		const startsOnConnect = r.entry.startOnConnect ?? startOnConnect;
-		return [{ ...file, localPort: r.local, startOnConnect: startsOnConnect, group: group || undefined, env: env || undefined }];
+		return [
+			{
+				...file,
+				localPort: r.local,
+				startOnConnect: startsOnConnect,
+				group: group || undefined,
+				env: env || undefined,
+				scheme: file.scheme || undefined,
+				path: file.path || undefined
+			}
+		];
 	}
 
 	/** A favorite kept already and what it becomes, for a row of a file that changes it. */
@@ -493,6 +506,10 @@
 				return t('Group: {old} → {new}', values);
 			case 'env':
 				return t('Variable name: {old} → {new}', values);
+			case 'scheme':
+				return t('Open as: {old} → {new}', values);
+			case 'path':
+				return t('Path: {old} → {new}', values);
 		}
 	}
 
