@@ -387,6 +387,9 @@ export interface UpdateCheck extends LatestRelease {
 	manual?: string | null;
 }
 
+/** Files dragged onto the desktop app's window: over it, gone again, or dropped with their paths. */
+export type FileDrop = { type: 'over' } | { type: 'leave' } | { type: 'drop'; paths: string[] };
+
 /** How far installing an update has come. */
 export type UpdateProgress = { type: 'download'; done: number; total: number | null } | { type: 'install' };
 
@@ -399,6 +402,8 @@ export interface Backend {
 	addKubeconfigFiles(paths: string[]): Promise<ContextList>;
 	/** Stops reading a file chosen in Kubri. Desktop only. */
 	removeKubeconfigFile(path: string): Promise<ContextList>;
+	/** Follows files dragged onto the window, with their paths; resolves to a function that stops. Desktop only. */
+	onFileDrop?(on: (event: FileDrop) => void): Promise<() => void>;
 	/** Saves a namespace, or the whole cluster for null, to a snapshot file. Returns where the
 	 * desktop app saved it; the browser downloads it and returns null. */
 	takeSnapshot(namespace: string | null): Promise<string | null>;
