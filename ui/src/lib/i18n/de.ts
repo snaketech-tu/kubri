@@ -2720,7 +2720,7 @@ const de: Record<string, string> = {
 	'Templates…': 'Vorlagen…',
 	'For logs from Loki and in Grafana, where the collector names labels differently.': 'Für Logs aus Loki und in Grafana, wenn der Collector die Labels anders nennt.',
 	'Label templates': 'Label-Vorlagen',
-	'Some log collectors give logs other label names, such as exported_namespace. A template names them once; each context picks one on its integrations page. Leave a field empty for the usual name.': 'Manche Log-Collector geben Logs andere Label-Namen, etwa exported_namespace. Eine Vorlage legt sie einmal fest; jeder Kontext wählt eine auf seiner Integrationsseite. Lass ein Feld leer für den üblichen Namen.',
+	'Some log collectors and dashboards use other label names, such as exported_namespace. A template names them once; each context picks one on its integrations page, and its logs and Grafana dashboards use those names. Leave a field empty for the usual name.': 'Manche Log-Collector und Dashboards nutzen andere Label-Namen, etwa exported_namespace. Eine Vorlage legt sie einmal fest; jeder Kontext wählt eine auf seiner Integrationsseite, und seine Logs und Grafana-Dashboards nutzen diese Namen. Lass ein Feld leer für den üblichen Namen.',
 	'New template': 'Neue Vorlage',
 	'such as OpenTelemetry': 'etwa OpenTelemetry',
 	'Remove {name}': '{name} entfernen',

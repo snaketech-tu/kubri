@@ -1283,7 +1283,8 @@ impl crate::Kubri {
         if let (Some(subject), Some(listed)) = (subject, listed) {
             match listed {
                 Ok((dashboards, why)) => {
-                    let listed = grafana::links(&dashboards, &subject);
+                    let labels = self.loki_labels(&session.info.context);
+                    let listed = grafana::links(&dashboards, &subject, &labels);
                     // Why Grafana's list could not be read matters only when nothing matched.
                     note = why.filter(|_| listed.is_empty());
                     links.extend(listed);
