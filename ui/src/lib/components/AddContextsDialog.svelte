@@ -30,6 +30,8 @@
 
 	/** The text last read, and which reading is the latest, so an older answer cannot win. */
 	let inspected: string | null = null;
+	/** The file name the names were suggested from. */
+	let suggestedFrom = '';
 	let reading = 0;
 	let pause: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => () => clearTimeout(pause));
@@ -42,7 +44,11 @@
 
 	async function inspect() {
 		clearTimeout(pause);
-		if (text === inspected) return;
+		if (text === inspected) {
+			// The same text from a file of another name: suggest names from that one.
+			if (source !== suggestedFrom && found.length) suggest(found);
+			return;
+		}
 		inspected = text;
 		const mine = ++reading;
 		error = null;
@@ -53,12 +59,17 @@
 			const contexts = await backend.call('inspectKubeconfig', { text });
 			if (mine !== reading) return;
 			found = contexts;
-			names = suggestNames(contexts, source, app.contexts.map((c) => c.name));
+			suggest(contexts);
 			chosen = found.filter((c) => !c.problem).map((c) => c.name);
 			if (!found.length) error = t('This kubeconfig has no contexts.');
 		} catch (err) {
 			if (mine === reading) error = errorMessage(err);
 		}
+	}
+
+	function suggest(contexts: NewContext[]) {
+		suggestedFrom = source;
+		names = suggestNames(contexts, source, app.contexts.map((c) => c.name));
 	}
 
 	/** Pasted or typed text is read as soon as typing pauses, not only when the field is left. */
@@ -147,8 +158,8 @@
 		<fieldset>
 			<legend>{t('Contexts in it')}</legend>
 			{#each found as c (c.name)}
-				<label class="context" class:off={!!c.problem}>
-					<input type="checkbox" value={c.name} bind:group={chosen} disabled={!!c.problem} />
+				<div class="context" class:off={!!c.problem}>
+					<input type="checkbox" value={c.name} bind:group={chosen} disabled={!!c.problem} aria-label={t('Add {name}', { name: c.name })} />
 					<span>
 						{#if c.problem}
 							<strong>{c.name}</strong>
@@ -173,7 +184,7 @@
 							<small class="exec"><Phrase text={t('Signs in by running {command}, which must be installed here.')} code={{ command: c.exec }} /></small>
 						{/if}
 					</span>
-				</label>
+				</div>
 			{/each}
 		</fieldset>
 	{/if}
@@ -271,7 +282,7 @@
 	.context.off {
 		opacity: 0.75;
 	}
-	.context input {
+	.context input[type='checkbox'] {
 		margin-top: 3px;
 		accent-color: var(--accent);
 	}

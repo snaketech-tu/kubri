@@ -30,7 +30,8 @@ export function fileStem(source: string): string {
 export function serverHost(server: string | null | undefined): string {
 	if (!server) return '';
 	try {
-		return new URL(server).hostname;
+		// As the core names it: `fd00::1`, not `[fd00::1]`.
+		return new URL(server).hostname.replace(/^\[(.*)\]$/, '$1');
 	} catch {
 		return '';
 	}

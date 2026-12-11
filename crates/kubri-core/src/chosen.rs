@@ -23,6 +23,9 @@ pub struct KubeconfigFile {
     pub path: String,
     /// Chosen in Kubri, so it can be removed there; otherwise from `KUBECONFIG` or the default.
     pub chosen: bool,
+    /// The file of a context added in Kubri, listed only when Kubri names its context otherwise
+    /// or gives it a cluster or user of its own. The context is removed on its card.
+    pub added: bool,
     /// The contexts as Kubri names them.
     pub contexts: Vec<String>,
     /// Contexts an earlier file has exactly the same, so this file's are not used.
@@ -163,6 +166,7 @@ pub(crate) fn describe(own: &[PathBuf], chosen: &[PathBuf], added: &[PathBuf]) -
         files.push(KubeconfigFile {
             path: path.display().to_string(),
             chosen,
+            added: false,
             contexts: Vec::new(),
             shadowed: Vec::new(),
             renamed: BTreeMap::new(),
@@ -180,12 +184,29 @@ pub(crate) fn describe(own: &[PathBuf], chosen: &[PathBuf], added: &[PathBuf]) -
     }));
     for fitted in crate::clashes::fit(parts) {
         let path = fitted.path.display().to_string();
-        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
-            file.contexts = fitted.kubeconfig.contexts.into_iter().map(|c| c.name).collect();
-            file.shadowed = fitted.shadowed;
-            file.renamed = fitted.renamed;
-            file.separated = fitted.separated;
-        }
+        let index = match files.iter().position(|f| f.path == path) {
+            Some(index) => index,
+            None if fitted.changed() => {
+                files.push(KubeconfigFile {
+                    path,
+                    chosen: false,
+                    added: true,
+                    contexts: Vec::new(),
+                    shadowed: Vec::new(),
+                    renamed: BTreeMap::new(),
+                    separated: Vec::new(),
+                    missing: false,
+                    problem: None,
+                });
+                files.len() - 1
+            }
+            None => continue,
+        };
+        let file = &mut files[index];
+        file.contexts = fitted.kubeconfig.contexts.into_iter().map(|c| c.name).collect();
+        file.shadowed = fitted.shadowed;
+        file.renamed = fitted.renamed;
+        file.separated = fitted.separated;
     }
     files
 }
@@ -319,7 +340,12 @@ mod tests {
         assert_eq!(files[1].separated, ["test"]);
         assert_eq!(files[1].contexts, ["lab-2", "test"]);
         assert!(files[1].shadowed.is_empty());
-        assert_eq!(files.len(), 2);
+        // The added context keeps its name but gets a cluster of its own, as office.yaml has
+        // another `default`; so its file is listed too, as added in Kubri.
+        assert_eq!(files.len(), 3);
+        assert!(files[2].added && !files[2].chosen);
+        assert_eq!(files[2].separated, ["lab"]);
+        assert!(files[..2].iter().all(|f| !f.added));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

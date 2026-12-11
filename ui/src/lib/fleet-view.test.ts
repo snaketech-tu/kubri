@@ -136,8 +136,8 @@ describe('groupEntries', () => {
 describe('sourcesOf', () => {
 	it('names the first file that has a context, as kubectl merges them', () => {
 		const sources = sourcesOf([
-			{ path: '/home/me/.kube/config', chosen: false, contexts: ['dev', 'prod'], shadowed: [], renamed: {}, separated: [], missing: false, problem: null },
-			{ path: '/tmp/team.yaml', chosen: true, contexts: ['prod', 'team'], shadowed: ['prod'], renamed: {}, separated: [], missing: false, problem: null }
+			{ path: '/home/me/.kube/config', chosen: false, added: false, contexts: ['dev', 'prod'], shadowed: [], renamed: {}, separated: [], missing: false, problem: null },
+			{ path: '/tmp/team.yaml', chosen: true, added: false, contexts: ['prod', 'team'], shadowed: ['prod'], renamed: {}, separated: [], missing: false, problem: null }
 		]);
 		expect(sources).toEqual({ dev: '/home/me/.kube/config', prod: '/home/me/.kube/config', team: '/tmp/team.yaml' });
 	});

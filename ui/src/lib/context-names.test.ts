@@ -52,6 +52,7 @@ describe('fileStem and serverHost', () => {
 		expect(fileStem('kubeconfig (1).yaml')).toBe('');
 		expect(fileStem('acme (2).yml')).toBe('acme');
 		expect(serverHost('https://api.acme.example:6443')).toBe('api.acme.example');
+		expect(serverHost('https://[fd00::1]:6443')).toBe('fd00::1');
 		expect(serverHost('not a url')).toBe('');
 	});
 });
@@ -60,6 +61,7 @@ describe('clashGroups', () => {
 	const file = (path: string, contexts: string[], renamed: Record<string, string> = {}, shadowed: string[] = []): KubeconfigFile => ({
 		path,
 		chosen: false,
+		added: false,
 		contexts,
 		shadowed,
 		renamed,

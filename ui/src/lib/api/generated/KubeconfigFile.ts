@@ -9,6 +9,11 @@ export type KubeconfigFile = { path: string,
  */
 chosen: boolean, 
 /**
+ * The file of a context added in Kubri, listed only when Kubri names its context otherwise
+ * or gives it a cluster or user of its own. The context is removed on its card.
+ */
+added: boolean, 
+/**
  * The contexts as Kubri names them.
  */
 contexts: Array<string>, 

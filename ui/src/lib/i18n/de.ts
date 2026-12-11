@@ -2091,6 +2091,7 @@ const de: Record<string, string> = {
 		'{names} behält Cluster und Benutzer dieser Datei, obwohl eine frühere Datei andere mit demselben Namen hat.',
 	'{names} keep the clusters and users of this file, though an earlier file has others of the same name.':
 		'{names} behalten Cluster und Benutzer dieser Datei, obwohl eine frühere Datei andere mit demselben Namen hat.',
+	'Add {name}': '{name} hinzufügen',
 	'Name of the context {name} in Kubri': 'Name des Kontexts {name} in Kubri',
 	'Called {name} in the file.': 'Heißt in der Datei {name}.',
 	'Give it a name.': 'Gib ihm einen Namen.',

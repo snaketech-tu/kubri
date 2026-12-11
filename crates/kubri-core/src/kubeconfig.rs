@@ -6,6 +6,7 @@
 //! and its transport, with kubectl's messages, so that a context works in Kubri when it works
 //! in kubectl and fails when kubectl fails.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use http::{HeaderName, HeaderValue};
@@ -24,7 +25,37 @@ const EXEC_V1ALPHA1: &str = "client.authentication.k8s.io/v1alpha1";
 /// files that do not exist are skipped, as in kubectl. Contexts of the same name, and clusters
 /// and users that would mix, are kept apart as in [`crate::clashes`].
 pub(crate) fn read() -> Result<Kubeconfig, String> {
-    merge(crate::clashes::fit(sources()?))
+    let fitted = crate::clashes::fit(sources()?);
+    // Kept current here too, so a copy no longer needed, with its credentials, goes right away.
+    crate::clashes::write_for_tools(&fitted);
+    merge(fitted)
+}
+
+/// The contexts added in Kubri, as Kubri names them, with the file of each.
+pub(crate) fn added_contexts() -> HashMap<String, PathBuf> {
+    let added = crate::added::files();
+    if added.is_empty() {
+        return HashMap::new();
+    }
+    sources()
+        .map(|parts| added_in(crate::clashes::fit(parts), &added))
+        .unwrap_or_default()
+}
+
+/// The contexts of `fitted` that come from the files in `added`, with the file of each.
+fn added_in(fitted: Vec<Fitted>, added: &[PathBuf]) -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
+    for file in fitted {
+        if !added.contains(&file.path) {
+            continue;
+        }
+        for context in file.kubeconfig.contexts {
+            if !file.shadowed.contains(&context.name) {
+                found.insert(context.name, file.path.clone());
+            }
+        }
+    }
+    found
 }
 
 /// Every file Kubri reads, in order, as read.
@@ -110,8 +141,20 @@ pub(crate) fn env_value() -> std::ffi::OsString {
     let copies = sources()
         .map(|parts| crate::clashes::write_for_tools(&crate::clashes::fit(parts)))
         .unwrap_or_default();
-    let paths = paths.into_iter().map(|p| copies.get(&p).cloned().unwrap_or(p));
-    std::env::join_paths(paths).unwrap_or_default()
+    std::env::join_paths(for_tools(paths, &copies)).unwrap_or_default()
+}
+
+/// `paths` with each file Kubri reads otherwise than kubectl replaced by its copy. A file whose
+/// copy could not be written is left out: as it is, its contexts could reach another file's
+/// server or use its credentials.
+fn for_tools(paths: Vec<PathBuf>, copies: &HashMap<PathBuf, Option<PathBuf>>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .filter_map(|p| match copies.get(&p) {
+            Some(copy) => copy.clone(),
+            None => Some(p),
+        })
+        .collect()
 }
 
 /// The user's own kubeconfig: the files in `KUBECONFIG`, or `~/.kube/config`.
@@ -984,5 +1027,41 @@ users:
             "https://lab.example:6443/"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_added_context_is_known_by_the_name_kubri_gives_it() {
+        let dir = scratch("added-renamed");
+        let office = same_user(&dir, "acme-office.yaml", "https://office.example:6443");
+        let added_dir = dir.join("kubeconfigs");
+        std::fs::create_dir_all(&added_dir).unwrap();
+        // Added in Kubri as `default` before the office file had a `default` of its own.
+        let added = same_user(&added_dir, "default.yaml", "https://lab.example:6443");
+        let parts = read_parts(std::slice::from_ref(&office))
+            .unwrap()
+            .into_iter()
+            .chain(read_parts(std::slice::from_ref(&added)).unwrap())
+            .collect();
+        let found = added_in(crate::clashes::fit(parts), std::slice::from_ref(&added));
+        // The office keeps `default`, so the added one is named after its server, and `Remove`
+        // on that card removes the added file, not the office's context.
+        assert_eq!(found, HashMap::from([("lab.example".to_owned(), added.clone())]));
+        let files = crate::chosen::describe(&[office], &[], std::slice::from_ref(&added));
+        assert!(files[1].added);
+        assert_eq!(files[1].renamed["default"], "lab.example");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tools_get_the_copies_and_never_a_file_without_one() {
+        let paths = vec![PathBuf::from("/a"), PathBuf::from("/b"), PathBuf::from("/c")];
+        let copies = HashMap::from([
+            (PathBuf::from("/b"), Some(PathBuf::from("/copies/b"))),
+            (PathBuf::from("/c"), None),
+        ]);
+        assert_eq!(
+            for_tools(paths, &copies),
+            [PathBuf::from("/a"), PathBuf::from("/copies/b")]
+        );
     }
 }

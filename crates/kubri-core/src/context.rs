@@ -153,7 +153,7 @@ impl Kubri {
     pub async fn contexts(&self) -> Result<ContextList> {
         let cluster = self.cluster().await;
         let contexts = match &*self.kubeconfig.read().await {
-            Ok(kubeconfig) => list_contexts(kubeconfig, &added::names())
+            Ok(kubeconfig) => list_contexts(kubeconfig, &kubeconfig::added_contexts().into_keys().collect())
                 .into_iter()
                 .filter(|context| self.sees_context(&context.name))
                 .collect(),
@@ -201,9 +201,10 @@ impl Kubri {
                 "Kubri is connected to {name}; switch to another context first"
             )));
         }
-        let removed = match added::dir() {
-            Some(dir) => added::remove(&dir, name)?,
-            None => false,
+        let file = kubeconfig::added_contexts().remove(name);
+        let removed = match (added::dir(), file) {
+            (Some(dir), Some(file)) => added::remove(&dir, &file)?,
+            _ => false,
         };
         if !removed {
             return Err(Error::Unsupported(format!(

@@ -87,15 +87,6 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The names of the contexts added in Kubri.
-pub(crate) fn names() -> HashSet<String> {
-    files()
-        .iter()
-        .filter_map(|f| Kubeconfig::read_from(f).ok())
-        .flat_map(|k| k.contexts.into_iter().map(|c| c.name))
-        .collect()
-}
-
 /// Reads pasted or dropped kubeconfig text; several documents are merged.
 pub(crate) fn parse(text: &str) -> Result<Kubeconfig> {
     Kubeconfig::from_yaml(text).map_err(|e| Error::InvalidKubeconfig(e.to_string()))
@@ -259,13 +250,19 @@ fn plan<'a>(
             }
             Some(_) => {}
         }
-        let to = rename.get(name).unwrap_or(name).as_str();
-        if to.trim().is_empty() {
+        let to = rename.get(name).unwrap_or(name).trim();
+        if to.is_empty() {
             return Err(Error::Unsupported(format!("{name}: give the context a name")));
         }
-        if taken.has(to) {
+        if taken.contexts.contains(to) {
             return Err(Error::Unsupported(format!(
                 "there is already a context named {to}; add it under another name"
+            )));
+        }
+        if taken.entries.contains(&entry_name(to)) {
+            return Err(Error::Unsupported(format!(
+                "there is already a cluster or user named {}; add the context under another name",
+                entry_name(to)
             )));
         }
         if planned.iter().any(|&(_, other)| other == to) {
@@ -317,16 +314,15 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     options.open(path)?.write_all(text.as_bytes())
 }
 
-/// Removes the added context `name`; false when it was not added in Kubri.
-pub(crate) fn remove(dir: &Path, name: &str) -> Result<bool> {
-    for file in files_in(dir) {
-        let holds = Kubeconfig::read_from(&file).is_ok_and(|k| k.contexts.iter().any(|c| c.name == name));
-        if holds {
-            std::fs::remove_file(&file)?;
-            return Ok(true);
-        }
+/// Removes `file`, an added context's file; false when it is not one in `dir`. Which file holds
+/// a context comes from the kubeconfig as Kubri reads it, as Kubri may name an added context
+/// otherwise than its file does.
+pub(crate) fn remove(dir: &Path, file: &Path) -> Result<bool> {
+    if !files_in(dir).iter().any(|f| f == file) {
+        return Ok(false);
     }
-    Ok(false)
+    std::fs::remove_file(file)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -460,8 +456,15 @@ contexts:
             assert_eq!(mode & 0o777, 0o600);
         }
 
-        assert!(remove(&dir, "lab").unwrap());
-        assert!(!remove(&dir, "lab").unwrap());
+        let lab = files_in(&dir)
+            .into_iter()
+            .find(|f| Kubeconfig::read_from(f).unwrap().contexts[0].name == "lab")
+            .unwrap();
+        assert!(remove(&dir, &lab).unwrap());
+        assert!(!remove(&dir, &lab).unwrap());
+        // Only files of added contexts.
+        let elsewhere = std::env::temp_dir().join("kubri-not-added.yaml");
+        assert!(!remove(&dir, &elsewhere).unwrap());
         assert_eq!(files_in(&dir).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -550,9 +553,23 @@ contexts: [{{name: default, context: {{cluster: default, user: default}}}}]
             ..Default::default()
         };
         let mine = BTreeMap::from([("lab".to_owned(), "mine".to_owned())]);
-        assert!(plan(&new, &names[..1], &mine, &taken, true).is_err());
+        let err = plan(&new, &names[..1], &mine, &taken, true).unwrap_err();
+        assert!(
+            err.to_string().contains("a cluster or user named kubri-mine"),
+            "{err}"
+        );
         let planned = plan(&new, &names, &mine, &Taken::default(), true).unwrap();
         assert_eq!(planned, [("lab", "mine"), ("gcp", "gcp")]);
+        // Spaces around a name are left out, before it is checked.
+        let spaced = BTreeMap::from([("lab".to_owned(), " office ".to_owned())]);
+        let taken = Taken {
+            contexts: ["office".to_owned()].into(),
+            ..Default::default()
+        };
+        let err = plan(&new, &names[..1], &spaced, &taken, true).unwrap_err();
+        assert!(err.to_string().contains("context named office;"), "{err}");
+        let planned = plan(&new, &names[..1], &spaced, &Taken::default(), true).unwrap();
+        assert_eq!(planned, [("lab", "office")]);
     }
 
     #[test]

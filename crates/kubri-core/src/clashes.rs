@@ -46,8 +46,11 @@ impl Fitted {
 struct Earlier {
     /// Every context name in any of the files, so a new name takes none of them.
     taken: HashSet<String>,
-    /// Each context with the cluster and user it uses, to tell the same context from another.
-    contexts: HashMap<String, Value>,
+    /// The contexts so far, as Kubri names them.
+    contexts: HashSet<String>,
+    /// What each context so far uses, by its name in its file, to tell the same context from
+    /// another: a later copy of a context Kubri renamed is still the same.
+    seen: HashMap<String, Vec<Value>>,
     clusters: HashMap<String, Value>,
     users: HashMap<String, Value>,
 }
@@ -118,13 +121,17 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
             .user
             .as_ref()
             .is_some_and(|u| clashes(user_value(&kubeconfig, u), &earlier.users, u));
-        match earlier.contexts.get(&named.name) {
-            Some(same) if *same == resolved(&kubeconfig, earlier, &named.name) => {
-                shadowed.push(named.name.clone());
-            }
-            Some(_) => renaming.push(named.name.clone()),
-            None if entry_clashes => separated.push(named.name.clone()),
-            None => {}
+        let uses = resolved(&kubeconfig, earlier, &named.name);
+        if earlier
+            .seen
+            .get(&named.name)
+            .is_some_and(|seen| seen.contains(&uses))
+        {
+            shadowed.push(named.name.clone());
+        } else if earlier.contexts.contains(&named.name) {
+            renaming.push(named.name.clone());
+        } else if entry_clashes {
+            separated.push(named.name.clone());
         }
     }
     let renamed = new_names(&path, &kubeconfig, &renaming, &mut earlier.taken);
@@ -142,7 +149,7 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
     {
         current.clone_from(name);
     }
-    remember(&kubeconfig, &shadowed, earlier);
+    remember(&kubeconfig, &shadowed, &renamed, earlier);
     Fitted {
         path,
         kubeconfig,
@@ -152,13 +159,24 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
     }
 }
 
-/// Notes what `kubeconfig` adds for the files after it.
-fn remember(kubeconfig: &Kubeconfig, shadowed: &[String], earlier: &mut Earlier) {
+/// Notes what `kubeconfig` adds for the files after it; `renamed` maps the names in the file to
+/// the ones in Kubri.
+fn remember(
+    kubeconfig: &Kubeconfig,
+    shadowed: &[String],
+    renamed: &BTreeMap<String, String>,
+    earlier: &mut Earlier,
+) {
     for named in &kubeconfig.contexts {
-        if !shadowed.contains(&named.name) && !earlier.contexts.contains_key(&named.name) {
-            let value = resolved(kubeconfig, earlier, &named.name);
-            earlier.contexts.insert(named.name.clone(), value);
+        if shadowed.contains(&named.name) || !earlier.contexts.insert(named.name.clone()) {
+            continue;
         }
+        let in_file = renamed
+            .iter()
+            .find(|(_, to)| **to == named.name)
+            .map_or(&named.name, |(from, _)| from);
+        let uses = resolved(kubeconfig, earlier, &named.name);
+        earlier.seen.entry(in_file.clone()).or_default().push(uses);
     }
     for named in &kubeconfig.clusters {
         if let Some(value) = cluster_value(kubeconfig, &named.name) {
@@ -220,7 +238,9 @@ fn file_stem(path: &Path) -> Option<String> {
     // A second download of the same file: `kubeconfig (1).yaml`.
     if let Some(open) = stem.rfind(" (")
         && stem.ends_with(')')
-        && stem[open + 2..stem.len() - 1].chars().all(|c| c.is_ascii_digit())
+        && let digits = &stem[open + 2..stem.len() - 1]
+        && !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
     {
         stem = &stem[..open];
     }
@@ -309,49 +329,73 @@ fn own_entries(kubeconfig: &mut Kubeconfig, context: &str, name: &str, earlier: 
 }
 
 /// Writes the files Kubri reads otherwise than kubectl would, as Kubri reads them, for helm and
-/// k9s plugins; returns where each was written in place of its own path. Copies of files that
-/// no longer need one are removed.
-pub(crate) fn write_for_tools(fitted: &[Fitted]) -> HashMap<PathBuf, PathBuf> {
+/// k9s plugins. Returns, for each such file, the copy to pass in its place, or `None` when there
+/// is none, so the file is left out rather than passed as kubectl would read it. Copies of files
+/// that no longer need one are removed.
+pub(crate) fn write_for_tools(fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBuf>> {
     crate::config_dir()
         .map(|d| write_copies(&d.join("kubeconfigs-for-tools"), fitted))
         .unwrap_or_default()
 }
 
-/// [`write_for_tools`] into `dir`.
-fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, PathBuf> {
+/// [`write_for_tools`] into `dir`. Each copy is named after its file's path, so it keeps its
+/// name while other files come and go, and a terminal that has it keeps working.
+fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBuf>> {
     let mut written = HashMap::new();
-    for (index, file) in fitted.iter().enumerate().filter(|(_, f)| f.changed()) {
-        let stem = file_stem(&file.path).unwrap_or_else(|| "kubeconfig".into());
-        let stem: String = stem
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .take(60)
-            .collect();
-        let copy = dir.join(format!("{index}-{stem}.yaml"));
-        match write_copy(&copy, &file.kubeconfig) {
-            Ok(()) => {
-                written.insert(file.path.clone(), copy);
+    for file in fitted.iter().filter(|f| f.changed()) {
+        let copy = dir.join(copy_name(&file.path));
+        let usable = match write_copy(&copy, &file.kubeconfig) {
+            Ok(()) => true,
+            Err(err) => {
+                // Another Kubri or a tool may hold it open; the copy written before still serves.
+                tracing::warn!("could not write {}: {err}", copy.display());
+                copy.is_file()
             }
-            Err(err) => tracing::warn!("could not write {}: {err}", copy.display()),
-        }
+        };
+        written.insert(file.path.clone(), usable.then_some(copy));
     }
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let kept = written.values().any(|p| *p == path);
-            let temporary = path.extension().is_some_and(|e| e == "tmp");
-            if !kept && !temporary {
-                let _ = std::fs::remove_file(&path);
-            }
+    let kept: HashSet<&PathBuf> = written.values().flatten().collect();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return written;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let temporary = path.extension().is_some_and(|e| e == "tmp");
+        // A temporary file another write may still be filling; one left by a crash goes later.
+        let fresh = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age.as_secs() < 60));
+        if !kept.contains(&path) && !(temporary && fresh) {
+            let _ = std::fs::remove_file(&path);
         }
     }
     written
+}
+
+/// The name of the copy of the file at `path`: its name, and a hash of the whole path, which is
+/// the same in every Kubri.
+fn copy_name(path: &Path) -> String {
+    let stem: String = file_stem(path)
+        .unwrap_or_else(|| "kubeconfig".into())
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(60)
+        .collect();
+    // FNV-1a.
+    let hash = path
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{stem}-{hash:016x}.yaml")
 }
 
 /// Writes `kubeconfig` to `path`, readable only by this user, unless it is there already.
@@ -362,7 +406,14 @@ fn write_copy(path: &Path, kubeconfig: &Kubeconfig) -> crate::Result<()> {
         return Ok(());
     }
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(dir)?;
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -623,7 +674,7 @@ mod tests {
         let copies = write_copies(&tools, &fit(vec![office, lab, same]));
         // The first file and the exact duplicate are passed as they are.
         assert_eq!(copies.len(), 1);
-        let copy = &copies[&paths[1]];
+        let copy = copies[&paths[1]].clone().unwrap();
         assert!(!copies.contains_key(&paths[0]) && !copies.contains_key(&paths[2]));
         // A copy no longer needed is removed.
         let left: Vec<_> = std::fs::read_dir(&tools)
@@ -631,9 +682,9 @@ mod tests {
             .flatten()
             .map(|e| e.path())
             .collect();
-        assert_eq!(left, std::slice::from_ref(copy));
+        assert_eq!(left, std::slice::from_ref(&copy));
 
-        let read = Kubeconfig::read_from(copy).unwrap();
+        let read = Kubeconfig::read_from(&copy).unwrap();
         let names: Vec<_> = read.contexts.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["acme-lab"]);
         assert_eq!(read.current_context.as_deref(), Some("acme-lab"));
@@ -684,7 +735,7 @@ mod tests {
         let (office_path, lab_path) = (office.path.clone(), lab.path.clone());
         let tools = dir.join("tools");
         let copies = write_copies(&tools, &fit(vec![office, lab]));
-        let copy = copies[&lab_path].clone();
+        let copy = copies[&lab_path].clone().unwrap();
         let list = [office_path.as_path(), copy.as_path()];
 
         let mut names: Vec<_> = kubectl(&list, &["config", "get-contexts", "-o", "name"])
@@ -749,7 +800,8 @@ mod tests {
         );
         let (office_path, lab_path) = (office.path.clone(), lab.path.clone());
         let copies = write_copies(&dir.join("tools"), &fit(vec![office, lab]));
-        let list = [office_path.as_path(), copies[&lab_path].as_path()];
+        let copy = copies[&lab_path].clone().unwrap();
+        let list = [office_path.as_path(), copy.as_path()];
 
         let reach = |context: &str| {
             let jsonpath = "-o=jsonpath={.clusters[0].cluster.server} {.users[0].user.token}";
@@ -769,5 +821,63 @@ mod tests {
         assert_eq!(reach("default"), "https://office:6443 same");
         assert_eq!(reach("acme-lab"), "https://lab:6443 same");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_copy_of_a_renamed_context_is_the_same_context() {
+        let fitted = fit(vec![
+            handed_out("/a/acme-office.yaml", "https://office:6443", "o"),
+            handed_out("/a/acme-lab.yaml", "https://lab:6443", "l"),
+            handed_out("/a/acme-lab-again.yaml", "https://lab:6443", "l"),
+        ]);
+        assert_eq!(fitted[1].renamed["default"], "acme-lab");
+        // The same as the lab's `default`, which Kubri calls `acme-lab`: listed once.
+        assert!(!fitted[2].changed());
+        assert_eq!(fitted[2].shadowed, ["default"]);
+        let all = merged(&fitted);
+        let names: Vec<_> = all.contexts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["default", "acme-lab"]);
+    }
+
+    #[test]
+    fn a_copy_keeps_its_name_while_other_files_come_and_go() {
+        let dir = crate::k9s::tests::scratch("clashes-stable");
+        let tools = dir.join("tools");
+        let text = |server: &str| handed_out_text(server, "t");
+        let office = || written(&dir, "acme-office.yaml", &text("https://office:6443"));
+        let lab = || written(&dir, "acme-lab.yaml", &text("https://lab:6443"));
+        let lab_path = dir.join("acme-lab.yaml");
+        let first = write_copies(&tools, &fit(vec![office(), lab()]))[&lab_path].clone();
+        let test = written(&dir, "acme-test.yaml", &text("https://test:6443"));
+        let second = write_copies(&tools, &fit(vec![test, office(), lab()]))[&lab_path].clone();
+        assert!(first.is_some());
+        assert_eq!(first, second);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_whose_copy_cannot_be_written_is_left_out() {
+        let dir = crate::k9s::tests::scratch("clashes-unwritten");
+        let tools = dir.join("tools");
+        let office = written(
+            &dir,
+            "acme-office.yaml",
+            &handed_out_text("https://office:6443", "o"),
+        );
+        let lab = written(&dir, "acme-lab.yaml", &handed_out_text("https://lab:6443", "l"));
+        let lab_path = lab.path.clone();
+        // A folder where the copy belongs, so it cannot be written.
+        std::fs::create_dir_all(tools.join(copy_name(&lab_path))).unwrap();
+        let copies = write_copies(&tools, &fit(vec![office, lab]));
+        assert_eq!(copies[&lab_path], None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn empty_parentheses_stay_in_a_file_name() {
+        assert_eq!(
+            file_stem(Path::new("/x/acme ().yaml")).as_deref(),
+            Some("acme ()")
+        );
     }
 }
