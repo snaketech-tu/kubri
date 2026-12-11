@@ -1,13 +1,19 @@
 ## What's new
 
-This update makes Kubri easier to use on a phone and quicker to read on any screen.
+This update keeps port-forwards running through rollouts, shows what fails right now, and makes many clusters easier to handle.
 
-- Bigger buttons and text on touch screens, and a menu panel with the light/dark switch on phones.
-- Lists show more rows and draw them at once; numbers line up on the right, and one box marks every row.
-- Long logs stay fast, with their state and tools in one toolbar.
-- The read-only switch is calm when read-only is on, orange when changes are allowed and red on production.
-- Messages can be closed and no longer cover buttons.
-- Better keyboard and screen-reader support in the command palette, help and the context switcher.
+- Port-forwards move to a new pod when theirs goes away, and wait for one when none is ready.
+- Port-forward groups start together and can be shared with a team as a file kept in git.
+- Lists, the Describe tab and the status bar show the port-forwards that run.
+- Needs attention lists what fails right now, not only warnings.
+- The Clusters page finds, sorts and filters clusters, and acts on them from a menu.
+- Contexts with the same name in different kubeconfig files all show, each named after its file.
+- Grafana dashboards can be pasted, with fixed values per context.
+- Explain can use Antigravity.
+- The settings are on five pages.
+- The desktop app can offer betas of the next release, under **Updates** in the settings.
+
+Nothing needs doing when you update. The Grafana token moves to its own file, so if you go back to 1.14.1, type it again.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 
