@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explainBlocker } from './explain';
+import { cliCommand, cliState, explainBlocker, foundClis } from './explain';
 
 describe('explainBlocker', () => {
 	it('sends only once a provider, a model and, for Anthropic, a key are there', () => {
@@ -21,5 +21,41 @@ describe('explainBlocker', () => {
 		expect(explainBlocker({ ...none, provider: 'codex', model: 'gpt-6' })).toBeNull();
 		const missing = 'Kubri finds no `codex` command. Install Codex, sign in with `codex login`, then try again.';
 		expect(explainBlocker({ ...none, provider: 'codex', blocked: missing })).toBe(missing);
+		expect(explainBlocker({ ...none, provider: 'antigravity' })).toBeNull();
+	});
+});
+
+describe('cliState', () => {
+	const clis = {
+		reason: null,
+		clis: [
+			{ provider: 'claude' as const, path: '/usr/local/bin/claude', version: '2.1.3' },
+			{ provider: 'codex' as const, path: null, version: null },
+			{ provider: 'antigravity' as const, path: '/home/me/.local/bin/agy', version: '1.5.28' }
+		]
+	};
+
+	it('says whether Claude Code and Codex are installed, before one is picked', () => {
+		expect(cliState(clis, 'claude', false)).toEqual({ state: 'found', text: 'Installed, version 2.1.3' });
+		expect(cliState(clis, 'codex', false).state).toBe('missing');
+		expect(cliState(clis, 'antigravity', false)).toEqual({ state: 'found', text: 'Installed, version 1.5.28' });
+		expect(cliState(null, 'claude', true).state).toBe('checking');
+		expect(cliState(null, 'claude', false).state).toBe('unknown');
+	});
+
+	it('keeps them listed where they cannot run, and offers only those found', () => {
+		const server = { reason: 'Explain can only run Claude Code and Codex here once …', clis: [] };
+		expect(cliState(server, 'claude', false).state).toBe('unavailable');
+		expect(foundClis(server)).toEqual([]);
+		expect(foundClis(clis)).toEqual(['claude', 'antigravity']);
+		expect(foundClis(null)).toEqual([]);
+	});
+});
+
+describe('cliCommand', () => {
+	it('names the command each tool runs as', () => {
+		expect(cliCommand('claude')).toBe('claude');
+		expect(cliCommand('codex')).toBe('codex');
+		expect(cliCommand('antigravity')).toBe('agy');
 	});
 });

@@ -314,7 +314,10 @@ contexts: [{name: x, context: {cluster: c, user: u}}]
         let kubri = Kubri::from_kubeconfig(Kubeconfig::default());
         let person = kubri.for_person(ActAs::Impersonate(alice()));
         assert_eq!(person.person(), Some(&alice()));
-        let refused = person.add_contexts("apiVersion: v1", &[]).await.unwrap_err();
+        let refused = person
+            .add_contexts("apiVersion: v1", &[], &Default::default())
+            .await
+            .unwrap_err();
         assert!(refused.to_string().contains("shared by a team"), "{refused}");
         let refused = person.add_kubeconfig_files(&["/etc/x".into()]).await.unwrap_err();
         assert!(refused.to_string().contains("shared by a team"), "{refused}");

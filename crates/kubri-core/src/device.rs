@@ -38,9 +38,8 @@ pub(crate) const NO_SUBCHARTS: &str = "the chart of this release has subcharts t
 /// Shown instead of the local terminal on a remote device.
 pub(crate) const NO_LOCAL_TERMINAL: &str =
     "A remote device has no local terminal: it would be a shell on the computer Kubri runs on.";
-/// Shown instead of Claude Code and Codex as providers on a remote device.
-pub(crate) const NO_EXPLAIN_CLI: &str =
-    "A remote device cannot use Claude Code or Codex: they would run on the computer Kubri runs on.";
+/// Shown instead of Claude Code, Codex and Antigravity as providers on a remote device.
+pub(crate) const NO_EXPLAIN_CLI: &str = "A remote device cannot use Claude Code, Codex or Antigravity: they would run on the computer Kubri runs on.";
 
 /// Why a device does not write a Secret that holds values it was not shown.
 pub(crate) const HIDDEN_VALUES: &str =
@@ -735,7 +734,10 @@ contexts: [{name: dev, context: {cluster: c, user: u}}, {name: prod, context: {c
         let computer = computer();
         computer.allow_local_terminal();
         let phone = computer.for_device(device(DeviceAccess::ChangeProduction, DeviceContexts::All));
-        let refused = phone.add_contexts("apiVersion: v1", &[]).await.unwrap_err();
+        let refused = phone
+            .add_contexts("apiVersion: v1", &[], &Default::default())
+            .await
+            .unwrap_err();
         assert_eq!(refused.to_string(), ONLY_HERE);
         let refused = phone.add_kubeconfig_files(&["/etc/x".into()]).await.unwrap_err();
         assert_eq!(refused.to_string(), ONLY_HERE);
@@ -1167,7 +1169,10 @@ contexts: [{{name: dev, context: {{cluster: c, user: u}}}}, {{name: staging, con
         assert!(person.device().is_none());
         person.admit(call("patchObject")).unwrap();
         // A person keeps the team's own reasons.
-        let refused = person.add_contexts("apiVersion: v1", &[]).await.unwrap_err();
+        let refused = person
+            .add_contexts("apiVersion: v1", &[], &Default::default())
+            .await
+            .unwrap_err();
         assert!(refused.to_string().contains("shared by a team"), "{refused}");
         let phone = computer.for_device(device(DeviceAccess::Look, DeviceContexts::All));
         assert!(phone.person().is_none());

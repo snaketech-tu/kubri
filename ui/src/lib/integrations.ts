@@ -1,4 +1,4 @@
-import { backend, type DashboardLink, type IntegrationId, type ObjectRef } from './api';
+import { backend, type DashboardLink, type IntegrationId } from './api';
 import { errorMessage } from './format';
 import { t } from './i18n';
 import { app } from './state.svelte';
@@ -6,14 +6,6 @@ import { app } from './state.svelte';
 /** Opens a dashboard on the Grafana Kubri reaches. */
 export function openDashboard(link: DashboardLink) {
 	return openTool('grafana', link.path);
-}
-
-/** Opens the logs of an object in Grafana's Explore: a pod's, a workload's, a Service's, or its namespace's. */
-export function openGrafanaLogs(target: ObjectRef) {
-	return openTool(
-		'grafana',
-		backend.call('grafanaLogs', { target }).then((link) => link.path)
-	);
 }
 
 /** Copies a dashboard's whole address, to send it to someone or open it elsewhere. */

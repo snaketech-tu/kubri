@@ -7,7 +7,6 @@ import { creating } from './create.svelte';
 import { dock } from './dock.svelte';
 import { errorMessage } from './format';
 import { canSuspendFlux, isArgoApp, isFlux } from './gitops';
-import { openGrafanaLogs } from './integrations';
 import { parseShortcut, pluginApplies, shortcutLabel } from './k9s';
 import { kubectlCommand, type KubectlOp } from './kubectl';
 import { t } from './i18n';
@@ -197,7 +196,6 @@ export function objectActions(subject: Subject, options: ActionOptions, writable
 	const grafana = app.contextSettings.integrations?.grafana;
 	if ((grafana && grafana !== 'off') || app.integrations.has('grafana')) {
 		const here = { ...target, context: app.cluster?.context };
-		if (ns || (!resource.group && resource.plural === 'namespaces')) add('View', t('Logs in Grafana'), [], () => openGrafanaLogs(here), { id: 'grafana-logs' });
 		add('View', t('Grafana…'), [], dialog(() => ({ kind: 'grafana', target: here })), { id: 'grafana' });
 	}
 	if (hasLogs(resource)) add('View', t('Logs'), ['l'], show('logs'), { primary: 2, id: 'logs', needs: logs, kubectl: k({ op: 'logs', workload: !isPods(resource) }) });

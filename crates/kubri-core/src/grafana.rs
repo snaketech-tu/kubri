@@ -1,6 +1,7 @@
 //! Grafana for an object: its logs in Grafana's Explore, and the dashboards whose variables
 //! Kubri can fill with its namespace, pod, workload or node, as links that open them already
-//! filtered.
+//! filtered. A dashboard may name the namespace and pod variables as the context's label
+//! template names its labels, like `exposed_namespace`, or by the usual names.
 //!
 //! Dashboards come from Grafana's search API and from ConfigMaps labeled `grafana_dashboard`,
 //! which is how kube-prometheus-stack and most charts ship them; the ConfigMaps need no
@@ -15,6 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::integrations::Endpoint;
+use crate::loki::Labels;
 use crate::percent::encode;
 
 /// Dashboards whose variables are fetched one by one from the API, at most.
@@ -27,6 +29,9 @@ pub(crate) struct Dashboard {
     pub title: String,
     pub folder: String,
     pub variables: Vec<String>,
+    /// Query parameters a link keeps where Kubri fills nothing in, such as `var-cluster=eu`
+    /// from a pasted address or the context's settings.
+    pub query: Vec<(String, String)>,
 }
 
 /// The dashboards read, when, and why Grafana's own list could not be.
@@ -92,7 +97,57 @@ fn from_json(dashboard: &Value, folder: &str) -> Option<Dashboard> {
             .to_owned(),
         folder: folder.to_owned(),
         variables: variables(dashboard),
+        query: Vec::new(),
     })
+}
+
+/// A dashboard given by its address in Grafana, like
+/// `https://grafana.example.com/d/uid/pods?var-cluster=eu&var-pod=web-1`, for a Grafana whose
+/// list Kubri cannot read: its variables are the ones the address sets.
+pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
+    let url = reqwest::Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut segments = url.path_segments()?.skip_while(|s| *s != "d").skip(1);
+    let uid = segments.next().filter(|uid| !uid.is_empty())?.to_owned();
+    let title = segments
+        .next()
+        .filter(|slug| !slug.is_empty())
+        .map_or_else(|| uid.clone(), |slug| slug.replace('-', " "));
+    let query: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let mut variables: Vec<String> = Vec::new();
+    for (key, _) in &query {
+        if let Some(name) = key.strip_prefix("var-")
+            && !variables.iter().any(|v| v == name)
+        {
+            variables.push(name.to_owned());
+        }
+    }
+    Some(Dashboard {
+        uid,
+        title,
+        folder: String::new(),
+        variables,
+        query,
+    })
+}
+
+/// Gives each dashboard the `fixed` values of the variables it has, such as the cluster of a
+/// Grafana shared by several clusters.
+pub(crate) fn fix(dashboards: &mut [Dashboard], fixed: &BTreeMap<String, String>) {
+    for d in dashboards {
+        for (name, value) in fixed {
+            if d.variables.contains(name) {
+                let key = format!("var-{name}");
+                d.query.retain(|(k, _)| *k != key);
+                d.query.push((key, value.clone()));
+            }
+        }
+    }
 }
 
 /// Dashboards shipped in ConfigMaps for Grafana's sidecar.
@@ -175,9 +230,21 @@ pub(crate) enum Subject {
     },
 }
 
+/// The names a dashboard's variable for a label may have: the template's, then the usual one.
+fn names<'a>(given: &'a str, usual: &'a str) -> Vec<&'a str> {
+    if given == usual {
+        vec![usual]
+    } else {
+        vec![given, usual]
+    }
+}
+
 /// The dashboards that show `subject`, best first: those that take its own variable, with
-/// the variables it can fill in the link.
-pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<DashboardLink> {
+/// the variables it can fill in the link. `labels` names the namespace and pod variables, as
+/// the context's label template does for its logs.
+pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject, labels: &Labels) -> Vec<DashboardLink> {
+    let namespaces = names(&labels.namespace, "namespace");
+    let pods = names(&labels.pod, "pod");
     let mut seen = std::collections::HashSet::new();
     let mut out: Vec<(usize, DashboardLink)> = Vec::new();
     for d in dashboards {
@@ -186,11 +253,16 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
         }
         let has = |name: &str| d.variables.iter().any(|v| v == name);
         let mut values: BTreeMap<String, String> = BTreeMap::new();
+        let mut put = |names: &[&str], value: &str| {
+            for name in names {
+                values.insert((*name).to_owned(), value.to_owned());
+            }
+        };
         let fits = match subject {
             Subject::Pod { namespace, name } => {
-                values.insert("namespace".into(), namespace.clone());
-                values.insert("pod".into(), name.clone());
-                has("pod")
+                put(&namespaces, namespace);
+                put(&pods, name);
+                pods.iter().any(|v| has(v))
             }
             Subject::Workload {
                 kind,
@@ -198,29 +270,29 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
                 name,
             } => {
                 let kind = kind.to_ascii_lowercase();
-                values.insert("namespace".into(), namespace.clone());
+                put(&namespaces, namespace);
                 if has("workload") {
-                    values.insert("workload".into(), name.clone());
-                    values.insert("type".into(), kind.clone());
-                    values.insert("workload_type".into(), kind);
+                    put(&["workload"], name);
+                    put(&["type", "workload_type"], &kind);
                     true
                 } else if has(&kind) {
-                    values.insert(kind, name.clone());
+                    put(&[kind.as_str()], name);
                     true
                 } else {
                     false
                 }
             }
             Subject::Node { name } => {
-                values.insert("node".into(), name.clone());
+                put(&["node"], name);
                 has("node")
             }
             // A namespace's own dashboards: none that also need a pod, workload or node.
             Subject::Namespace { name } => {
-                values.insert("namespace".into(), name.clone());
-                has("namespace")
-                    && !["pod", "workload", "node", "deployment", "statefulset"]
+                put(&namespaces, name);
+                namespaces.iter().any(|v| has(v))
+                    && !pods
                         .iter()
+                        .chain(&["workload", "node", "deployment", "statefulset"])
                         .any(|v| has(v))
             }
         };
@@ -233,10 +305,19 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
             .filter(|v| values.contains_key(*v))
             .cloned()
             .collect();
-        let query: Vec<String> = filled
+        let mut query: Vec<String> = filled
             .iter()
             .map(|v| format!("var-{v}={}", encode(&values[v])))
             .collect();
+        query.extend(
+            d.query
+                .iter()
+                .filter(|(k, _)| {
+                    !k.strip_prefix("var-")
+                        .is_some_and(|v| filled.iter().any(|f| f == v))
+                })
+                .map(|(k, v)| format!("{}={}", encode(k), encode(v))),
+        );
         out.push((
             filled.len(),
             DashboardLink {
@@ -268,6 +349,16 @@ pub(crate) fn explore_path(source: Option<&str>, query: &str) -> String {
 /// The UID of the Loki data source in Grafana's frontend settings: the default one, else the
 /// one named `Loki`, else the first by name.
 pub(crate) fn loki_source(settings: &Value) -> Option<String> {
+    let (_, source) = loki_entry(settings)?;
+    source.get("uid").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The name of the Loki data source [`loki_source`] picks, to show.
+pub(crate) fn loki_source_name(settings: &Value) -> Option<String> {
+    loki_entry(settings).map(|(name, _)| name.clone())
+}
+
+fn loki_entry(settings: &Value) -> Option<(&String, &Value)> {
     let sources = settings.get("datasources")?.as_object()?;
     let mut lokis: Vec<(&String, &Value)> = sources
         .iter()
@@ -281,8 +372,7 @@ pub(crate) fn loki_source(settings: &Value) -> Option<String> {
             name.to_ascii_lowercase(),
         )
     });
-    let (_, source) = lokis.first()?;
-    source.get("uid").and_then(Value::as_str).map(str::to_owned)
+    lokis.first().copied()
 }
 
 #[cfg(test)]
@@ -295,6 +385,46 @@ mod tests {
             title: title.into(),
             folder: "Kubernetes".into(),
             variables: vars.iter().map(|v| v.to_string()).collect(),
+            query: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pasted_dashboards_keep_what_kubri_does_not_fill() {
+        let address = "https://example.com/grafana/d/abc/k8s-pods?orgId=1&var-cluster=us&var-namespace=x&var-pod=a&var-pod=b";
+        let mut given = pasted(address).unwrap();
+        assert_eq!((given.uid.as_str(), given.title.as_str()), ("abc", "k8s pods"));
+        assert_eq!(given.variables, ["cluster", "namespace", "pod"]);
+        let fixed = BTreeMap::from([("cluster".to_owned(), "eu west".to_owned())]);
+        fix(std::slice::from_mut(&mut given), &fixed);
+        let pod = Subject::Pod {
+            namespace: "shop".into(),
+            name: "web-1".into(),
+        };
+        let links = links(&[given], &pod, &Labels::default());
+        assert_eq!(
+            links[0].path,
+            "/d/abc?var-namespace=shop&var-pod=web-1&orgId=1&var-cluster=eu%20west"
+        );
+        assert_eq!(links[0].filled, ["namespace", "pod"]);
+        // A dashboard Grafana lists gets the fixed values of the variables it has.
+        let mut listed = [
+            dashboard("n", "Nodes", &["node", "cluster"]),
+            dashboard("p", "Pods", &["pod"]),
+        ];
+        fix(&mut listed, &fixed);
+        assert_eq!(
+            listed[0].query,
+            [("var-cluster".to_owned(), "eu west".to_owned())]
+        );
+        assert!(listed[1].query.is_empty());
+        for wrong in [
+            "https://example.com/dashboards",
+            "https://example.com/d/",
+            "ftp://x/d/abc",
+            "not a url",
+        ] {
+            assert!(pasted(wrong).is_none(), "{wrong}");
         }
     }
 
@@ -333,12 +463,14 @@ mod tests {
             dashboard("node", "Node (Pods)", &["cluster", "node"]),
             dashboard("pod", "Compute Resources / Pod", &["cluster", "namespace", "pod"]),
         ];
+        let usual = Labels::default();
         let pod = links(
             &dashboards,
             &Subject::Pod {
                 namespace: "shop".into(),
                 name: "web-1".into(),
             },
+            &usual,
         );
         assert_eq!(pod.len(), 1);
         assert_eq!(pod[0].path, "/d/pod?var-namespace=shop&var-pod=web-1");
@@ -349,20 +481,69 @@ mod tests {
                 namespace: "shop".into(),
                 name: "web".into(),
             },
+            &usual,
         );
         assert_eq!(
             workload[0].path,
             "/d/wl?var-namespace=shop&var-type=deployment&var-workload=web"
         );
-        let namespace = links(&dashboards, &Subject::Namespace { name: "shop".into() });
+        let namespace = links(&dashboards, &Subject::Namespace { name: "shop".into() }, &usual);
         assert_eq!(
             namespace.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
             ["Compute Resources / Namespace (Pods)"]
         );
         assert_eq!(
-            links(&dashboards, &Subject::Node { name: "n 1".into() })[0].path,
+            links(&dashboards, &Subject::Node { name: "n 1".into() }, &usual)[0].path,
             "/d/node?var-node=n%201"
         );
+    }
+
+    #[test]
+    fn links_fill_the_variables_the_label_template_names() {
+        let labels = Labels {
+            namespace: "exposed_namespace".into(),
+            pod: "exposed_pod".into(),
+            container: "container".into(),
+        };
+        let dashboards = [
+            dashboard("own", "Team / Pod", &["exposed_namespace", "exposed_pod"]),
+            dashboard("usual", "Compute Resources / Pod", &["namespace", "pod"]),
+            dashboard("ns", "Team / Namespace", &["cluster", "exposed_namespace"]),
+            dashboard("wl", "Workload", &["exposed_namespace", "workload"]),
+        ];
+        let pod = Subject::Pod {
+            namespace: "shop".into(),
+            name: "web-1".into(),
+        };
+        let paths = |subject: &Subject| -> Vec<String> {
+            links(&dashboards, subject, &labels)
+                .into_iter()
+                .map(|l| l.path)
+                .collect()
+        };
+        // Both the dashboards that use the template's names and those with the usual ones.
+        assert_eq!(
+            paths(&pod),
+            [
+                "/d/usual?var-namespace=shop&var-pod=web-1",
+                "/d/own?var-exposed_namespace=shop&var-exposed_pod=web-1",
+            ]
+        );
+        assert_eq!(
+            paths(&Subject::Namespace { name: "shop".into() }),
+            ["/d/ns?var-exposed_namespace=shop"]
+        );
+        let workload = Subject::Workload {
+            kind: "Deployment".into(),
+            namespace: "shop".into(),
+            name: "web".into(),
+        };
+        assert_eq!(
+            paths(&workload),
+            ["/d/wl?var-exposed_namespace=shop&var-workload=web"]
+        );
+        // Without a template only the usual names count.
+        assert!(links(&dashboards[..1], &pod, &Labels::default()).is_empty());
     }
 
     #[test]
@@ -417,6 +598,7 @@ mod tests {
             "Loki": {"type": "loki", "uid": "main", "isDefault": false},
         }});
         assert_eq!(loki_source(&settings).as_deref(), Some("main"));
+        assert_eq!(loki_source_name(&settings).as_deref(), Some("Loki"));
         let settings = serde_json::json!({"datasources": {
             "B": {"type": "loki", "uid": "b"},
             "A": {"type": "loki", "uid": "a", "isDefault": true},
