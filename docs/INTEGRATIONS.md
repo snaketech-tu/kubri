@@ -15,14 +15,15 @@ Kubri reaches Prometheus, Grafana and Loki through the API server's service prox
 
 ## Pointing elsewhere
 
-**Point elsewhere** on the Integrations page sets, for the connected context only:
+Prometheus, Grafana and Loki always have a card on the Integrations page, found or not. **Settings…** on a card sets, for the connected context only, where Kubri finds the tool:
 
-- A URL for Prometheus, such as Thanos, Mimir's Prometheus API or a Prometheus outside the cluster, and the same for Grafana and Loki.
-- A Grafana token, a service account token with the Viewer role, for a Grafana given by URL that needs a login. Kubri never shows it again, and only sends it to the Grafana it was given for: after changing the Grafana URL, type the token again.
-- A URL that names a Service, like `http://prometheus.monitoring.svc:9090`, for one Kubri does not find on its own. It is still reached through the API server.
-- `off`, to turn a tool off.
+- **Find in the cluster**, the default.
+- **At a URL**: a Prometheus such as Thanos, Mimir's Prometheus API or one outside the cluster, and the same for Grafana and Loki. A URL that names a Service, like `http://prometheus.monitoring.svc:9090`, is for one Kubri does not find on its own; it is still reached through the API server.
+- **Off**, to turn the tool off.
 
-On a [Kubri shared by a team](TEAMS.md#what-is-different-on-a-shared-kubri), members cannot set a URL that the server would ask itself; a URL that names a Service, `off` and an empty field still work.
+Grafana's card also has the **Loki data source** for logs in Explore, with the one Kubri found in Grafana shown in the empty field, and, for a Grafana at a URL outside the cluster, a **Token**: a service account token with the Viewer role, for a Grafana that needs a sign-in. Kubri never shows the token again, and only sends it to the Grafana it was given for: after changing the Grafana URL, type it again. **Remove** deletes it.
+
+On a [Kubri shared by a team](TEAMS.md#what-is-different-on-a-shared-kubri), members cannot set a URL that the server would ask itself; a URL that names a Service, **Off** and **Find in the cluster** still work.
 
 The settings live in Kubri's [settings file](SETTINGS.md), per context.
 
@@ -74,7 +75,7 @@ A container's CPU and memory read as one block with one **Review…**. The sugge
 
 ## Grafana
 
-Give Grafana's address under **Point elsewhere > Grafana > URL** on the Integrations page, like `https://grafana.example.com`, or let Kubri find Grafana in the cluster. Kubri fills in the rest from the object you pick.
+Give Grafana's address under **Settings… > At a URL** on the Grafana card of the Integrations page, like `https://grafana.example.com`, or let Kubri find Grafana in the cluster. Kubri fills in the rest from the object you pick.
 
 ### Logs in Grafana
 
@@ -92,19 +93,19 @@ The queries use the `namespace`, `pod` and `container` labels that Promtail, Gra
 
 ### Client certificates
 
-An Ingress that wants a client certificate, such as nginx with `auth-tls-verify-client`, answers Kubri with `400 No required SSL certificate was sent`. Kubri has no client certificate to send, so for a URL under **Point elsewhere** it looks for the Ingress in the cluster that serves the URL's host and asks the Service behind it instead, through the API server, the way it asks a Grafana it found itself. The browser still opens the URL, where your certificate works as usual. This needs a URL without a path, like `https://grafana.example.com`, and the rights to list Ingresses and to use the Service's `proxy`.
+An Ingress that wants a client certificate, such as nginx with `auth-tls-verify-client`, answers Kubri with `400 No required SSL certificate was sent`. Kubri has no client certificate to send, so for a Grafana at a URL it looks for the Ingress in the cluster that serves the URL's host and asks the Service behind it instead, through the API server, the way it asks a Grafana it found itself. The browser still opens the URL, where your certificate works as usual. This needs a URL without a path, like `https://grafana.example.com`, and the rights to list Ingresses and to use the Service's `proxy`.
 
 Kubri asks a Service over HTTPS when its port says so: named `https`, `tls` or `https-…`, with the app protocol `https`, or port 443 or 8443, and for the Service behind an Ingress also when the Ingress sends HTTPS to it. A Service that answers plain HTTP with 400, as one that speaks only HTTPS does, is asked again over HTTPS, and one taken for HTTPS that speaks plain HTTP is asked again over plain HTTP.
 
-When none of this reaches Grafana, the Integrations page says that it asks for a client certificate, and the links still open in your browser.
+When none of this reaches Grafana, its card says **Your browser only** and why: it asks for a client certificate, or for a sign-in Kubri has no token for. That is not an error. **Open Grafana**, logs in Explore and the dashboard links still open in your browser, where your certificate or sign-in works as usual. As Kubri cannot read Grafana's data sources then, name the Loki data source in the card's settings so that logs open in it.
 
 ### Other label names
 
-Some log collectors give logs other label names, such as `exported_namespace` instead of `namespace`. **Templates…** next to **Log label names** on the integrations page names them once, as a template with a name and the label for the namespace, the pod and the container; a field left empty keeps the usual name. Templates are kept for all contexts, and each context picks one under **Log label names**. Logs in Grafana and the log history from Loki in the log workspace then use those names.
+Some log collectors give logs other label names, such as `exported_namespace` instead of `namespace`. **Templates…** on the **Label names** card of the integrations page names them once, as a template with a name and the label for the namespace, the pod and the container; a field left empty keeps the usual name. Templates are kept for all contexts, and each context picks one on that card, which saves the pick right away and shows a pod's logs query and dashboard link with those names. Logs in Grafana and the log history from Loki in the log workspace then use those names.
 
 ### Dashboards
 
-**Grafana…** in the menu of every object lists, in a dialog, its logs in Explore, the dashboards that show it, and **Search Grafana for** its name, each with **Copy** for its whole address. **Metrics** lists the same above the charts, and the Integrations page lists them for the namespace picked in the sidebar.
+**Grafana…** in the menu of every object lists, in a dialog, its logs in Explore, the dashboards that show it, and **Search Grafana for** its name, each with **Copy** for its whole address. **Metrics** lists the same above the charts.
 
 A dashboard fits when it has a variable Kubri can fill, like `pod`, `workload`, `deployment` or `node`, with the namespace too, and opens with those variables set. Dashboards come from Grafana's own list and from the ConfigMaps labeled `grafana_dashboard` that kube-prometheus-stack and most charts ship, so they show even when Grafana needs a login. For a Grafana given by URL that needs a login, a service account token with the Viewer role under **Token** lets Kubri read its list and its data sources. Kubri reads them again after five minutes.
 

@@ -268,6 +268,16 @@ pub(crate) fn explore_path(source: Option<&str>, query: &str) -> String {
 /// The UID of the Loki data source in Grafana's frontend settings: the default one, else the
 /// one named `Loki`, else the first by name.
 pub(crate) fn loki_source(settings: &Value) -> Option<String> {
+    let (_, source) = loki_entry(settings)?;
+    source.get("uid").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The name of the Loki data source [`loki_source`] picks, to show.
+pub(crate) fn loki_source_name(settings: &Value) -> Option<String> {
+    loki_entry(settings).map(|(name, _)| name.clone())
+}
+
+fn loki_entry(settings: &Value) -> Option<(&String, &Value)> {
     let sources = settings.get("datasources")?.as_object()?;
     let mut lokis: Vec<(&String, &Value)> = sources
         .iter()
@@ -281,8 +291,7 @@ pub(crate) fn loki_source(settings: &Value) -> Option<String> {
             name.to_ascii_lowercase(),
         )
     });
-    let (_, source) = lokis.first()?;
-    source.get("uid").and_then(Value::as_str).map(str::to_owned)
+    lokis.first().copied()
 }
 
 #[cfg(test)]
@@ -417,6 +426,7 @@ mod tests {
             "Loki": {"type": "loki", "uid": "main", "isDefault": false},
         }});
         assert_eq!(loki_source(&settings).as_deref(), Some("main"));
+        assert_eq!(loki_source_name(&settings).as_deref(), Some("Loki"));
         let settings = serde_json::json!({"datasources": {
             "B": {"type": "loki", "uid": "b"},
             "A": {"type": "loki", "uid": "a", "isDefault": true},
