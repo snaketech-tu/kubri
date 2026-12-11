@@ -11,6 +11,7 @@ This update keeps port-forwards running through rollouts, shows what fails right
 - Grafana dashboards can be pasted, with fixed values per context.
 - Explain can use Antigravity.
 - The settings are on five pages.
+- The desktop app can offer betas of the next release, under **Updates** in the settings.
 
 Nothing needs doing when you update. The Grafana token moves to its own file, so if you go back to 1.14.1, type it again.
 

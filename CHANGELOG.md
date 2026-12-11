@@ -13,6 +13,7 @@
 - **Explain through Antigravity**, with the account its CLI is signed in to. The Explain settings list Claude Code, Codex and Antigravity with the version Kubri found, **Test** checks that a provider answers, and each provider keeps its model and address. Codex now runs without the MCP servers, apps and plugins of its own config, and Antigravity in its strictest mode. See [Explain](docs/EXPLAIN.md).
 - **Clearer AI agents settings**, with the setup for Codex next to Claude Code, and the contexts agents may change chosen in one place. See [AI agents](docs/AGENTS.md).
 - **Settings on five pages**: General, Contexts and changes, AI, Remote access, and k9s and views.
+- **Try releases early on the beta channel.** **Channel** under **Updates** in the desktop app's settings can be set to **Beta**, which also offers the betas that come before a release. Going back to **Stable** keeps the beta until its release is out. For the browser, the image has a `beta` tag. See [Settings](docs/SETTINGS.md#updates).
 - **Fixes:** the Clusters page follows a namespace label selector; a paused Deployment no longer counts as rolling out; replaced pods no longer count as failing; port-forward errors are translated; the audit log names the context of a stopped or reconnected port-forward; Antigravity forgets a conversation that was cancelled.
 
 ## 1.14.1 — 2026-12-09
