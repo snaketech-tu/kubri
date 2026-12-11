@@ -404,7 +404,8 @@ pub struct Settings {
     pub connections: ConnectionSettings,
     /// The local terminal's shell, folder and font.
     pub terminal: crate::TerminalSettings,
-    /// Label names for logs, kept once and picked per context on the integrations page.
+    /// Label names for logs and Grafana dashboards, kept once and picked per context on the
+    /// integrations page.
     pub label_templates: Vec<LabelTemplate>,
     /// Features that are still new, each off until the user turns it on.
     pub experimental: ExperimentalSettings,
@@ -420,8 +421,9 @@ pub struct ExperimentalSettings {
     pub public_remote_access: bool,
 }
 
-/// The label names a log collector uses for the namespace, pod and container, where they are
-/// not `namespace`, `pod` and `container`, such as `exported_namespace`. Empty keeps the usual.
+/// The label names a log collector, and the variables Grafana dashboards, use for the namespace,
+/// pod and container, where they are not `namespace`, `pod` and `container`, such as
+/// `exported_namespace`. Empty keeps the usual.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]

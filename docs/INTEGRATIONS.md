@@ -100,13 +100,13 @@ When none of this reaches Grafana, the Integrations page says that it asks for a
 
 ### Other label names
 
-Some log collectors give logs other label names, such as `exported_namespace` instead of `namespace`. **Templates…** next to **Log label names** on the integrations page names them once, as a template with a name and the label for the namespace, the pod and the container; a field left empty keeps the usual name. Templates are kept for all contexts, and each context picks one under **Log label names**. Logs in Grafana and the log history from Loki in the log workspace then use those names.
+Some log collectors give logs other label names, such as `exported_namespace` instead of `namespace`. **Templates…** next to **Log label names** on the integrations page names them once, as a template with a name and the label for the namespace, the pod and the container; a field left empty keeps the usual name. Templates are kept for all contexts, and each context picks one under **Log label names**. Logs in Grafana and the log history from Loki in the log workspace then use those names, and so do Grafana dashboards: one with an `exposed_namespace` and an `exposed_pod` variable opens for a pod with both filled in. Dashboards that use the usual `namespace` and `pod` still fit too.
 
 ### Dashboards
 
 **Grafana…** in the menu of every object lists, in a dialog, its logs in Explore, the dashboards that show it, and **Search Grafana for** its name, each with **Copy** for its whole address. **Metrics** lists the same above the charts, and the Integrations page lists them for the namespace picked in the sidebar.
 
-A dashboard fits when it has a variable Kubri can fill, like `pod`, `workload`, `deployment` or `node`, with the namespace too, and opens with those variables set. Dashboards come from Grafana's own list and from the ConfigMaps labeled `grafana_dashboard` that kube-prometheus-stack and most charts ship, so they show even when Grafana needs a login. For a Grafana given by URL that needs a login, a service account token with the Viewer role under **Token** lets Kubri read its list and its data sources. Kubri reads them again after five minutes.
+A dashboard fits when it has a variable Kubri can fill, like `pod`, `workload`, `deployment` or `node`, with the namespace too (by the names of the context's [label template](#other-label-names), where it picks one), and opens with those variables set. Dashboards come from Grafana's own list and from the ConfigMaps labeled `grafana_dashboard` that kube-prometheus-stack and most charts ship, so they show even when Grafana needs a login. For a Grafana given by URL that needs a login, a service account token with the Viewer role under **Token** lets Kubri read its list and its data sources. Kubri reads them again after five minutes.
 
 ## Loki
 
