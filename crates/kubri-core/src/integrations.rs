@@ -32,7 +32,8 @@ pub const OFF: &str = "off";
 pub struct IntegrationSettings {
     pub prometheus: String,
     pub grafana: String,
-    /// A Grafana service account token, sent to a Grafana given by URL.
+    /// A Grafana service account token, sent to a Grafana given by URL. Kept in its own file,
+    /// never in `settings.json`.
     pub grafana_token: String,
     pub loki: String,
     /// The Loki data source in Grafana for logs in Explore, by UID or name; found when empty.

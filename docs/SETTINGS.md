@@ -10,7 +10,7 @@ Kubri keeps its own settings in one file. The kubeconfig and the k9s configurati
 | macOS | `~/Library/Application Support/kubri/settings.json` |
 | Windows | `%LOCALAPPDATA%\kubri\settings.json` |
 
-`KUBRI_CONFIG_DIR` puts it in another folder, which is useful for the Docker image: mount a volume there to keep the settings. If the file cannot be read, Kubri says so in a banner and does not overwrite it.
+Grafana tokens are kept apart, in `grafana-tokens.json` in the same folder, which only you can read, so `settings.json` holds no secret. `KUBRI_CONFIG_DIR` puts both in another folder, which is useful for the Docker image: mount a volume there to keep the settings. If the file cannot be read, Kubri says so in a banner and does not overwrite it.
 
 ## Per context
 

@@ -21,7 +21,7 @@ Prometheus, Grafana and Loki always have a card on the Integrations page, found 
 - **At a URL**: a Prometheus such as Thanos, Mimir's Prometheus API or one outside the cluster, and the same for Grafana and Loki. A URL that names a Service, like `http://prometheus.monitoring.svc:9090`, is for one Kubri does not find on its own; it is still reached through the API server.
 - **Off**, to turn the tool off.
 
-Grafana's card also has the **Loki data source** for logs in Explore, with the one Kubri found in Grafana shown in the empty field, and, for a Grafana at a URL outside the cluster, a **Token**: a service account token with the Viewer role, for a Grafana that needs a sign-in. Kubri never shows the token again, and only sends it to the Grafana it was given for: after changing the Grafana URL, type it again. **Remove** deletes it.
+Grafana's card also has the **Loki data source** for logs in Explore, with the one Kubri found in Grafana shown in the empty field, and, for a Grafana at a URL outside the cluster, a **Token**: a service account token with the Viewer role, for a Grafana that needs a sign-in. Kubri keeps the token apart from the settings, in a file only you can read (see [Settings](SETTINGS.md#where-the-file-is)), never shows it again, and only sends it to the Grafana it was given for: after changing the Grafana URL, type it again. **Remove** deletes it.
 
 On a [Kubri shared by a team](TEAMS.md#what-is-different-on-a-shared-kubri), members cannot set a URL that the server would ask itself; a URL that names a Service, **Off** and **Find in the cluster** still work.
 

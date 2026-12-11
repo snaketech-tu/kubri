@@ -2064,7 +2064,7 @@ const de: Record<string, string> = {
 	'For logs in Explore. Leave it empty unless Kubri picks the wrong one.': 'Für Logs in Explore. Lass es leer, außer Kubri wählt die falsche.',
 	'A token is stored; type a new one to replace it': 'Ein Token ist gespeichert; tippe ein neues, um es zu ersetzen',
 	'Not used while Grafana asks for a client certificate: Kubri cannot reach it at all then.': 'Wird nicht genutzt, solange Grafana ein Client-Zertifikat verlangt: Kubri erreicht es dann gar nicht.',
-	'Lets Kubri list Grafana’s dashboards and find its Loki data source. Kept in Kubri’s settings file and never shown again; another Grafana URL needs it again.': 'Damit listet Kubri die Dashboards von Grafana und findet seine Loki-Datenquelle. Steht in Kubris Einstellungsdatei und wird nie wieder gezeigt; eine andere Grafana-URL braucht es erneut.',
+	'Lets Kubri list Grafana’s dashboards and find its Loki data source. Kept apart from the settings in a file only you can read, and never shown again; another Grafana URL needs it again.': 'Damit listet Kubri die Dashboards von Grafana und findet seine Loki-Datenquelle. Steht getrennt von den Einstellungen in einer Datei, die nur du lesen kannst, und wird nie wieder gezeigt; eine andere Grafana-URL braucht es erneut.',
 	'Your browser only': 'Nur dein Browser',
 	'Grafana asks for a sign-in: a token lets Kubri in.': 'Grafana verlangt eine Anmeldung: Mit einem Token kommt Kubri hinein.',
 	'Looking for Prometheus, Grafana, Loki, Flux, Argo CD and cert-manager…': 'Suche Prometheus, Grafana, Loki, Flux, Argo CD und cert-manager…',

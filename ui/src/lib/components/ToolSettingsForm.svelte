@@ -112,7 +112,7 @@
 					{t('Not used while Grafana asks for a client certificate: Kubri cannot reach it at all then.')}
 				{:else}
 					{item?.browserOnly === 'signIn' ? t('Grafana asks for a sign-in: a token lets Kubri in.') : ''}
-					{t('Lets Kubri list Grafana’s dashboards and find its Loki data source. Kept in Kubri’s settings file and never shown again; another Grafana URL needs it again.')}
+					{t('Lets Kubri list Grafana’s dashboards and find its Loki data source. Kept apart from the settings in a file only you can read, and never shown again; another Grafana URL needs it again.')}
 				{/if}
 			</p>
 		{/if}
