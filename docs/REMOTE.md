@@ -17,7 +17,7 @@ Remote access is a preview. It works through [Tailscale](https://tailscale.com),
 Open **Remote access…** with `:remote`, or in **Settings → Remote access**. Kubri checks that Tailscale is ready and says what is missing if it is not. Then choose how the phone reaches Kubri:
 
 - **Only my devices** (recommended). The phone needs the Tailscale app, signed in with your account. Kubri can then be reached only inside your tailnet, and only from your own account.
-- **Without an app on the phone** (experimental). This choice shows only after you turn on **Remote access over the internet** in **Settings → Experimental**. Kubri goes on the internet through Tailscale Funnel, and the phone only opens the address. Kubri's sign-in page is then on the internet: anyone who knows the address can open it, and scanners find such addresses within minutes. Only a paired phone with its passkey gets in, every session ends after 10 minutes, and Kubri stops it after 8 hours without a signed-in device. Funnel has to be allowed for your computer in your tailnet's access controls. While Kubri is on the internet, the dialog and the status bar say so in red. Turning the setting off again takes the address down at once.
+- **Without an app on the phone** (experimental). This choice shows only after you turn on **Remote access over the internet** in **Settings → Remote access**. Kubri goes on the internet through Tailscale Funnel, and the phone only opens the address. Kubri's sign-in page is then on the internet: anyone who knows the address can open it, and scanners find such addresses within minutes. Only a paired phone with its passkey gets in, every session ends after 10 minutes, and Kubri stops it after 8 hours without a signed-in device. Funnel has to be allowed for your computer in your tailnet's access controls. While Kubri is on the internet, the dialog and the status bar say so in red. Turning the setting off again takes the address down at once.
 
 Click **Start server**, or **Put it on the internet**. Kubri shows its address, such as `https://my-pc.my-tailnet.ts.net/`. If another service already uses port 443 in Tailscale, Kubri uses 8443 or 10000.
 
@@ -66,7 +66,7 @@ To report a way around one of these, see [SECURITY.md](../SECURITY.md).
 - **Tailscale is not installed, does not run or is signed out:** fix it on the computer, then click **Check again**.
 - **HTTPS certificates are off:** turn them on in Tailscale's admin console, then check again.
 - **Kubri may not publish with Tailscale yet** (Linux): run the command Kubri shows once.
-- **Remote access over the internet is off:** turn it on in **Settings → Experimental**, or use **Only my devices**.
+- **Remote access over the internet is off:** turn it on in **Settings → Remote access**, or use **Only my devices**.
 - **Funnel is not allowed for this computer:** allow it in your tailnet's access controls, or use **Only my devices**.
 - **The phone says it cannot use passkeys here:** open the address in Safari, Chrome or Firefox. Some apps that scan QR codes open links in a browser of their own that cannot make passkeys.
 - **The phone cannot reach the address with Only my devices:** turn on Tailscale on the phone, signed in with the same account as the computer.

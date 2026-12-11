@@ -6,7 +6,7 @@ Kubri does what k9s does, with the same keys, and reads your k9s configuration f
 
 1. [Install Kubri](../README.md#install). The desktop app needs nothing else.
 2. Start it. Kubri reads the same kubeconfig as kubectl and k9s (`KUBECONFIG`, or `~/.kube/config`) and starts with your `current-context`.
-3. It also reads your k9s aliases, hotkeys, plugins, skins and per-context settings, from the same folders k9s uses. `:config` shows what it found and what it could not read. Kubri never writes to your k9s files.
+3. It also reads your k9s aliases, hotkeys, plugins, skins and per-context settings, from the same folders k9s uses. `:k9s` shows what it found and what it could not read. Kubri never writes to your k9s files.
 
 Kubri opens on the **Overview** of the cluster, where k9s opens on pods. <kbd>:</kbd> `po` <kbd>Enter</kbd> gets you to the pods, as in k9s.
 
