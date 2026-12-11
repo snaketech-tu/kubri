@@ -5,6 +5,7 @@
 //! credentials, so nothing needs to be exposed or port-forwarded. A URL in the context's
 //! settings takes the place of what was found.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -38,6 +39,16 @@ pub struct IntegrationSettings {
     pub grafana_logs: String,
     /// The label template whose names the logs use, by name; empty for the usual names.
     pub labels: String,
+    /// Grafana dashboards given by their address, for a Grafana whose list Kubri cannot read,
+    /// such as one behind a client certificate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub dashboards: Vec<String>,
+    /// Values every dashboard gets for the variables it has, such as `cluster` in a Grafana
+    /// shared by several clusters.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>", optional)]
+    pub grafana_variables: BTreeMap<String, String>,
 }
 
 impl IntegrationSettings {
@@ -57,7 +68,44 @@ impl IntegrationSettings {
         self.grafana_token = self.grafana_token.trim().to_owned();
         self.grafana_logs = self.grafana_logs.trim().to_owned();
         self.labels = self.labels.trim().to_owned();
+        self.dashboards = self.pasted_dashboards()?;
+        self.grafana_variables = std::mem::take(&mut self.grafana_variables)
+            .into_iter()
+            .map(|(name, value)| {
+                let name = name.trim();
+                (
+                    name.strip_prefix("var-").unwrap_or(name).to_owned(),
+                    value.trim().to_owned(),
+                )
+            })
+            .filter(|(name, _)| !name.is_empty())
+            .collect();
         Ok(self)
+    }
+
+    /// The pasted dashboards, each once, after checking that each is a dashboard's address on
+    /// the Grafana given, so a link never opens somewhere else.
+    fn pasted_dashboards(&self) -> Result<Vec<String>> {
+        let given = self.grafana.starts_with("http").then_some(self.grafana.as_str());
+        let mut kept: Vec<String> = Vec::new();
+        for address in self.dashboards.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
+            if crate::grafana::pasted(address).is_none() {
+                return Err(Error::Unsupported(format!(
+                    "`{address}` is not the address of a Grafana dashboard; copy it from the dashboard in Grafana"
+                )));
+            }
+            if let Some(grafana) = given
+                && !address.starts_with(&format!("{grafana}/"))
+            {
+                return Err(Error::Unsupported(format!(
+                    "`{address}` is not on the Grafana at {grafana}"
+                )));
+            }
+            if !kept.iter().any(|k| k == address) {
+                kept.push(address.to_owned());
+            }
+        }
+        Ok(kept)
     }
 }
 
@@ -1281,16 +1329,21 @@ impl crate::Kubri {
         let mut links: Vec<_> = logs.ok().into_iter().collect();
         let mut note = None;
         if let (Some(subject), Some(listed)) = (subject, listed) {
-            match listed {
-                Ok((dashboards, why)) => {
-                    let listed = grafana::links(&dashboards, &subject);
-                    // Why Grafana's list could not be read matters only when nothing matched.
-                    note = why.filter(|_| listed.is_empty());
-                    links.extend(listed);
-                }
-                // Such as a Grafana behind a client certificate, which the browser can still open.
-                Err(err) => note = Some(err.to_string()),
-            }
+            // Such as a Grafana behind a client certificate, which the browser can still open.
+            let (listed, why) = listed.unwrap_or_else(|err| (Vec::new(), Some(err.to_string())));
+            let settings = self.settings().context(&session.info.context).integrations;
+            // The dashboards given in the settings come first, so they win over listed ones.
+            let mut dashboards: Vec<_> = settings
+                .dashboards
+                .iter()
+                .filter_map(|d| grafana::pasted(d))
+                .collect();
+            dashboards.extend(listed);
+            grafana::fix(&mut dashboards, &settings.grafana_variables);
+            let found = grafana::links(&dashboards, &subject);
+            // Why Grafana's list could not be read matters only when nothing matched.
+            note = why.filter(|_| found.is_empty());
+            links.extend(found);
         }
         links.push(grafana::search_link(&target.name));
         Ok(grafana::Dashboards { links, note })
@@ -1531,6 +1584,46 @@ impl crate::Kubri {
 mod tests {
     use super::*;
     use crate::Locked;
+
+    #[test]
+    fn pasted_dashboards_must_be_dashboards_on_the_grafana_given() {
+        let with = |grafana: &str, dashboards: &[&str]| IntegrationSettings {
+            grafana: grafana.into(),
+            dashboards: dashboards.iter().map(|d| d.to_string()).collect(),
+            grafana_variables: BTreeMap::from([
+                (" var-cluster ".into(), " eu ".into()),
+                (" ".into(), "x".into()),
+            ]),
+            ..Default::default()
+        };
+        let ok = with(
+            "https://grafana.example.com/",
+            &[
+                " https://grafana.example.com/d/a/pods?var-pod=x ",
+                "https://grafana.example.com/d/a/pods?var-pod=x",
+                "",
+            ],
+        )
+        .normalized()
+        .unwrap();
+        assert_eq!(ok.dashboards, ["https://grafana.example.com/d/a/pods?var-pod=x"]);
+        assert_eq!(
+            ok.grafana_variables,
+            BTreeMap::from([("cluster".into(), "eu".into())])
+        );
+        // Where Kubri finds Grafana itself, any Grafana's address will do.
+        assert!(with("", &["https://elsewhere.example/d/a"]).normalized().is_ok());
+        for (grafana, wrong) in [
+            ("https://grafana.example.com", "https://elsewhere.example/d/a"),
+            (
+                "https://grafana.example.com",
+                "https://grafana.example.com.evil/d/a",
+            ),
+            ("", "https://grafana.example.com/dashboards"),
+        ] {
+            assert!(with(grafana, &[wrong]).normalized().is_err(), "{wrong}");
+        }
+    }
 
     fn service(
         namespace: &str,

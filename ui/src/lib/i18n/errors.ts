@@ -73,6 +73,8 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'{0} has no ready pod to answer',
 		'{0} did not answer in time',
 		'{0} did not answer with JSON: {1}',
+		'`{0}` is not the address of a Grafana dashboard; copy it from the dashboard in Grafana',
+		'`{0}` is not on the Grafana at {1}',
 		"On a Kubri shared by a team, Loki answers with the server's access, so Kubri asks it only for the logs of the object you opened, not for a query of your own.",
 		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service."
 	],

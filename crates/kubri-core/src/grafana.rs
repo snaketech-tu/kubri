@@ -27,6 +27,9 @@ pub(crate) struct Dashboard {
     pub title: String,
     pub folder: String,
     pub variables: Vec<String>,
+    /// Query parameters a link keeps where Kubri fills nothing in, such as `var-cluster=eu`
+    /// from a pasted address or the context's settings.
+    pub query: Vec<(String, String)>,
 }
 
 /// The dashboards read, when, and why Grafana's own list could not be.
@@ -92,7 +95,57 @@ fn from_json(dashboard: &Value, folder: &str) -> Option<Dashboard> {
             .to_owned(),
         folder: folder.to_owned(),
         variables: variables(dashboard),
+        query: Vec::new(),
     })
+}
+
+/// A dashboard given by its address in Grafana, like
+/// `https://grafana.example.com/d/uid/pods?var-cluster=eu&var-pod=web-1`, for a Grafana whose
+/// list Kubri cannot read: its variables are the ones the address sets.
+pub(crate) fn pasted(address: &str) -> Option<Dashboard> {
+    let url = reqwest::Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut segments = url.path_segments()?.skip_while(|s| *s != "d").skip(1);
+    let uid = segments.next().filter(|uid| !uid.is_empty())?.to_owned();
+    let title = segments
+        .next()
+        .filter(|slug| !slug.is_empty())
+        .map_or_else(|| uid.clone(), |slug| slug.replace('-', " "));
+    let query: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let mut variables: Vec<String> = Vec::new();
+    for (key, _) in &query {
+        if let Some(name) = key.strip_prefix("var-")
+            && !variables.iter().any(|v| v == name)
+        {
+            variables.push(name.to_owned());
+        }
+    }
+    Some(Dashboard {
+        uid,
+        title,
+        folder: String::new(),
+        variables,
+        query,
+    })
+}
+
+/// Gives each dashboard the `fixed` values of the variables it has, such as the cluster of a
+/// Grafana shared by several clusters.
+pub(crate) fn fix(dashboards: &mut [Dashboard], fixed: &BTreeMap<String, String>) {
+    for d in dashboards {
+        for (name, value) in fixed {
+            if d.variables.contains(name) {
+                let key = format!("var-{name}");
+                d.query.retain(|(k, _)| *k != key);
+                d.query.push((key, value.clone()));
+            }
+        }
+    }
 }
 
 /// Dashboards shipped in ConfigMaps for Grafana's sidecar.
@@ -233,10 +286,19 @@ pub(crate) fn links(dashboards: &[Dashboard], subject: &Subject) -> Vec<Dashboar
             .filter(|v| values.contains_key(*v))
             .cloned()
             .collect();
-        let query: Vec<String> = filled
+        let mut query: Vec<String> = filled
             .iter()
             .map(|v| format!("var-{v}={}", encode(&values[v])))
             .collect();
+        query.extend(
+            d.query
+                .iter()
+                .filter(|(k, _)| {
+                    !k.strip_prefix("var-")
+                        .is_some_and(|v| filled.iter().any(|f| f == v))
+                })
+                .map(|(k, v)| format!("{}={}", encode(k), encode(v))),
+        );
         out.push((
             filled.len(),
             DashboardLink {
@@ -295,6 +357,46 @@ mod tests {
             title: title.into(),
             folder: "Kubernetes".into(),
             variables: vars.iter().map(|v| v.to_string()).collect(),
+            query: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pasted_dashboards_keep_what_kubri_does_not_fill() {
+        let address = "https://example.com/grafana/d/abc/k8s-pods?orgId=1&var-cluster=us&var-namespace=x&var-pod=a&var-pod=b";
+        let mut given = pasted(address).unwrap();
+        assert_eq!((given.uid.as_str(), given.title.as_str()), ("abc", "k8s pods"));
+        assert_eq!(given.variables, ["cluster", "namespace", "pod"]);
+        let fixed = BTreeMap::from([("cluster".to_owned(), "eu west".to_owned())]);
+        fix(std::slice::from_mut(&mut given), &fixed);
+        let pod = Subject::Pod {
+            namespace: "shop".into(),
+            name: "web-1".into(),
+        };
+        let links = links(&[given], &pod);
+        assert_eq!(
+            links[0].path,
+            "/d/abc?var-namespace=shop&var-pod=web-1&orgId=1&var-cluster=eu%20west"
+        );
+        assert_eq!(links[0].filled, ["namespace", "pod"]);
+        // A dashboard Grafana lists gets the fixed values of the variables it has.
+        let mut listed = [
+            dashboard("n", "Nodes", &["node", "cluster"]),
+            dashboard("p", "Pods", &["pod"]),
+        ];
+        fix(&mut listed, &fixed);
+        assert_eq!(
+            listed[0].query,
+            [("var-cluster".to_owned(), "eu west".to_owned())]
+        );
+        assert!(listed[1].query.is_empty());
+        for wrong in [
+            "https://example.com/dashboards",
+            "https://example.com/d/",
+            "ftp://x/d/abc",
+            "not a url",
+        ] {
+            assert!(pasted(wrong).is_none(), "{wrong}");
         }
     }
 
