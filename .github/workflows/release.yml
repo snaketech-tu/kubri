@@ -64,7 +64,8 @@ jobs:
               echo "::error::Releases are made from main; run this on main, not $GITHUB_REF_NAME"
               exit 1
             fi
-            if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/v$version" > /dev/null 2>&1; then
+            # `git/ref` finds only this tag; `git/refs` would also answer for v$version-beta.1.
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
               echo "::error::v$version is already released; set a new version in Cargo.toml first (docs/RELEASING.md)"
               exit 1
             fi
