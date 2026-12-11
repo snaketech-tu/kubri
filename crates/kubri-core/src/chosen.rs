@@ -1,14 +1,16 @@
 //! Kubeconfig files the user chose in Kubri. Unlike added contexts, which are copied into
 //! Kubri's own folder, these are read where they are, every time Kubri reads the kubeconfig:
 //! changes to them show up on the next reload, and paths written relative to them work.
-//! They come after the files in `KUBECONFIG`, so a context there wins over one of the same
-//! name in a chosen file, as an earlier file in `KUBECONFIG` wins over a later one.
+//! They come after the files in `KUBECONFIG`, so a context there keeps its name, and one of the
+//! same name in a chosen file is named after its file, as in [`crate::clashes`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kube::config::Kubeconfig;
 use serde::Serialize;
 
+use crate::clashes::Part;
 use crate::{Error, Result};
 
 const LIST: &str = "kubeconfig-files.json";
@@ -21,9 +23,16 @@ pub struct KubeconfigFile {
     pub path: String,
     /// Chosen in Kubri, so it can be removed there; otherwise from `KUBECONFIG` or the default.
     pub chosen: bool,
+    /// The contexts as Kubri names them.
     pub contexts: Vec<String>,
-    /// Contexts an earlier file already has, so this file's are not used.
+    /// Contexts an earlier file has exactly the same, so this file's are not used.
     pub shadowed: Vec<String>,
+    /// Contexts whose name an earlier file has for another context, so Kubri names them after
+    /// this file: the name in the file, then the one in Kubri.
+    pub renamed: BTreeMap<String, String>,
+    /// Contexts whose cluster or user an earlier file has otherwise under the same name; they
+    /// keep this file's, where kubectl would use the earlier one.
+    pub separated: Vec<String>,
     /// It does not exist, so it is skipped, as kubectl skips it.
     pub missing: bool,
     /// Why Kubri cannot read it.
@@ -133,43 +142,68 @@ fn remove_from(list: &Path, path: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// Every kubeconfig file Kubri reads, own files first, with their contexts.
-pub(crate) fn describe(own: &[PathBuf], chosen: &[PathBuf]) -> Vec<KubeconfigFile> {
-    let mut seen = std::collections::HashSet::new();
-    own.iter()
+/// Every kubeconfig file Kubri reads, own files first, with their contexts. `added` are the
+/// files of the contexts added in Kubri, which come last.
+pub(crate) fn describe(own: &[PathBuf], chosen: &[PathBuf], added: &[PathBuf]) -> Vec<KubeconfigFile> {
+    let listed: Vec<(&PathBuf, bool)> = own
+        .iter()
         .map(|p| (p, false))
         .chain(chosen.iter().filter(|p| !own.contains(p)).map(|p| (p, true)))
-        .map(|(path, chosen)| {
-            let mut missing = false;
-            let (contexts, problem) = if path.is_dir() {
-                (Vec::new(), Some("It is a folder, not a file".to_owned()))
-            } else {
-                match Kubeconfig::read_from(path) {
-                    Ok(k) => (k.contexts.into_iter().map(|c| c.name).collect(), None),
-                    Err(kube::config::KubeconfigError::ReadConfig(err, _))
-                        if err.kind() == std::io::ErrorKind::NotFound =>
-                    {
-                        missing = true;
-                        (Vec::new(), None)
-                    }
-                    Err(err) => (Vec::new(), Some(err.to_string())),
-                }
-            };
-            let shadowed = contexts
-                .iter()
-                .filter(|c| !seen.insert((*c).clone()))
-                .cloned()
-                .collect();
-            KubeconfigFile {
-                path: path.display().to_string(),
-                chosen,
-                contexts,
-                shadowed,
-                missing,
-                problem,
-            }
+        .collect();
+    let mut parts = Vec::new();
+    let mut files = Vec::new();
+    for (path, chosen) in listed {
+        let (kubeconfig, missing, problem) = read_one(path);
+        if let Some(kubeconfig) = kubeconfig {
+            parts.push(Part {
+                path: path.clone(),
+                kubeconfig,
+            });
+        }
+        files.push(KubeconfigFile {
+            path: path.display().to_string(),
+            chosen,
+            contexts: Vec::new(),
+            shadowed: Vec::new(),
+            renamed: BTreeMap::new(),
+            separated: Vec::new(),
+            missing,
+            problem,
+        });
+    }
+    parts.extend(added.iter().filter_map(|path| {
+        let kubeconfig = Kubeconfig::read_from(path).ok()?;
+        Some(Part {
+            path: path.clone(),
+            kubeconfig,
         })
-        .collect()
+    }));
+    for fitted in crate::clashes::fit(parts) {
+        let path = fitted.path.display().to_string();
+        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
+            file.contexts = fitted.kubeconfig.contexts.into_iter().map(|c| c.name).collect();
+            file.shadowed = fitted.shadowed;
+            file.renamed = fitted.renamed;
+            file.separated = fitted.separated;
+        }
+    }
+    files
+}
+
+/// The kubeconfig at `path`, whether it is missing, and why Kubri cannot read it.
+fn read_one(path: &Path) -> (Option<Kubeconfig>, bool, Option<String>) {
+    if path.is_dir() {
+        return (None, false, Some("It is a folder, not a file".to_owned()));
+    }
+    match Kubeconfig::read_from(path) {
+        Ok(k) => (Some(k), false, None),
+        Err(kube::config::KubeconfigError::ReadConfig(err, _))
+            if err.kind() == std::io::ErrorKind::NotFound =>
+        {
+            (None, true, None)
+        }
+        Err(err) => (None, false, Some(err.to_string())),
+    }
 }
 
 #[cfg(test)]
@@ -235,12 +269,57 @@ mod tests {
         let own = kubeconfig(&dir, "own.yaml", &["a", "b"]);
         let missing = dir.join("missing.yaml");
         let extra = kubeconfig(&dir, "extra.yaml", &["b", "c"]);
-        let files = describe(&[own.clone(), missing], &[extra, own]);
+        let files = describe(&[own.clone(), missing], &[extra, own], &[]);
         assert_eq!(files.len(), 3);
         assert!(!files[0].chosen && files[0].contexts == ["a", "b"] && files[0].problem.is_none());
         assert!(files[1].missing && files[1].problem.is_none());
         assert!(files[2].chosen);
         assert_eq!(files[2].shadowed, ["b"]);
+        assert!(
+            files
+                .iter()
+                .all(|f| f.renamed.is_empty() && f.separated.is_empty())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn says_which_contexts_kubri_keeps_apart() {
+        let dir = scratch("apart");
+        let file = |name: &str, contexts: &str| {
+            let path = dir.join(name);
+            let text = format!(
+                "clusters: [{{name: default, cluster: {{server: 'https://{name}'}}}}]\n\
+                 users: [{{name: default, user: {{token: t}}}}]\n\
+                 contexts: [{contexts}]\n"
+            );
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let office = file(
+            "office.yaml",
+            "{name: default, context: {cluster: default, user: default}}",
+        );
+        let lab = file(
+            "lab.yaml",
+            "{name: default, context: {cluster: default, user: default}}, \
+             {name: test, context: {cluster: default, user: default}}",
+        );
+        let added = file(
+            "added.yaml",
+            "{name: lab, context: {cluster: default, user: default}}",
+        );
+        let files = describe(&[office], &[lab], &[added]);
+        assert!(files[0].renamed.is_empty() && files[0].separated.is_empty());
+        // `lab` is taken by an added context, so lab.yaml's `default` is called `lab-2`.
+        assert_eq!(
+            files[1].renamed,
+            BTreeMap::from([("default".into(), "lab-2".into())])
+        );
+        assert_eq!(files[1].separated, ["test"]);
+        assert_eq!(files[1].contexts, ["lab-2", "test"]);
+        assert!(files[1].shadowed.is_empty());
+        assert_eq!(files.len(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -3,6 +3,7 @@
 	import { coreText } from '../i18n/errors';
 	import { lightDismiss } from '../dismiss';
 	import { backend, type NewContext } from '../api';
+	import { nameProblems, suggestNames } from '../context-names';
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
 	import Phrase from './Phrase.svelte';
@@ -15,6 +16,8 @@
 	let source = $state('');
 	let found = $state<NewContext[]>([]);
 	let chosen = $state<string[]>([]);
+	/** The name each context is added under, by its name in the file. */
+	let names = $state<Record<string, string>>({});
 	let busy = $state(false);
 	let dragging = $state(false);
 	let error = $state<string | null>(null);
@@ -31,6 +34,12 @@
 	let pause: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => () => clearTimeout(pause));
 
+	/** The names already there: the contexts, and any the core says are taken. */
+	const existing = $derived(new Set([...app.contexts.map((c) => c.name), ...found.filter((c) => c.taken).map((c) => c.name)]));
+	const problems = $derived(nameProblems(chosen, names, existing));
+	const blocked = $derived(Object.keys(problems).length > 0);
+	const finalName = (name: string) => (names[name] ?? name).trim();
+
 	async function inspect() {
 		clearTimeout(pause);
 		if (text === inspected) return;
@@ -44,6 +53,7 @@
 			const contexts = await backend.call('inspectKubeconfig', { text });
 			if (mine !== reading) return;
 			found = contexts;
+			names = suggestNames(contexts, source, app.contexts.map((c) => c.name));
 			chosen = found.filter((c) => !c.problem).map((c) => c.name);
 			if (!found.length) error = t('This kubeconfig has no contexts.');
 		} catch (err) {
@@ -72,11 +82,13 @@
 	async function add() {
 		busy = true;
 		error = null;
+		const added = chosen.map(finalName);
+		const rename = Object.fromEntries(chosen.filter((name) => finalName(name) !== name).map((name) => [name, finalName(name)]));
 		try {
-			const list = await backend.call('addContexts', { text, names: chosen });
+			const list = await backend.call('addContexts', { text, names: chosen, rename });
 			app.contexts = list.contexts;
-			app.toast(chosen.length === 1 ? t('Added {name}', { name: chosen[0] }) : t('Added {n} contexts', { n: chosen.length }));
-			onclose(chosen);
+			app.toast(added.length === 1 ? t('Added {name}', { name: added[0] }) : t('Added {n} contexts', { n: added.length }));
+			onclose(added);
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {
@@ -138,7 +150,22 @@
 				<label class="context" class:off={!!c.problem}>
 					<input type="checkbox" value={c.name} bind:group={chosen} disabled={!!c.problem} />
 					<span>
-						<strong>{c.name}</strong>
+						{#if c.problem}
+							<strong>{c.name}</strong>
+						{:else}
+							<input
+								class="name"
+								bind:value={names[c.name]}
+								aria-label={t('Name of the context {name} in Kubri', { name: c.name })}
+								aria-invalid={!!problems[c.name]}
+								spellcheck="false"
+								autocomplete="off"
+							/>
+							{#if finalName(c.name) !== c.name}
+								<small class="renamed"><Phrase text={t('Called {name} in the file.')} code={{ name: c.name }} /></small>
+							{/if}
+							{#if problems[c.name]}<small class="problem">{problems[c.name]}</small>{/if}
+						{/if}
 						<small class="mono">{c.server ?? t('no server')}{c.namespace ? ` · ${c.namespace}` : ''}{c.user ? ` · ${c.user}` : ''}</small>
 						{#if c.problem}
 							<small class="problem">{coreText(c.problem)}</small>
@@ -153,7 +180,7 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<div class="buttons">
 		<button type="button" class="secondary" onclick={() => onclose([])} disabled={busy}>{t('Cancel')}</button>
-		<button type="button" class="primary" onclick={add} disabled={busy || !chosen.length}>
+		<button type="button" class="primary" onclick={add} disabled={busy || !chosen.length || blocked}>
 			{busy ? t('Adding…') : chosen.length > 1 ? t('Add {n} contexts', { n: chosen.length }) : t('Add context')}
 		</button>
 	</div>
@@ -253,12 +280,27 @@
 		gap: 2px;
 		min-width: 0;
 	}
+	.name {
+		justify-self: start;
+		width: min(100%, 320px);
+		padding: 3px 6px;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		background: var(--surface-1);
+		color: var(--text);
+		font: inherit;
+		font-weight: 600;
+	}
+	.name[aria-invalid='true'] {
+		border-color: var(--bad);
+	}
 	small {
 		color: var(--text-muted);
 		font-size: 12px;
 		overflow-wrap: anywhere;
 	}
 	.mono,
+	.renamed :global(code),
 	.exec :global(code) {
 		font-family: var(--mono);
 	}

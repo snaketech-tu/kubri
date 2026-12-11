@@ -71,9 +71,10 @@ Nothing is asked while the window is minimized or the browser tab is in the back
 **Add clusters…** on the Clusters page takes a kubeconfig dropped on it, chosen as a file or pasted, and lists its contexts. Pick the ones to add:
 
 - Kubri keeps each one as its own file in `kubeconfigs` in Kubri's config folder, readable only by you. Your kubeconfig files are never changed.
-- Its cluster and user are renamed after the context, so a cluster called `default` in the new file cannot clash with one of the same name in yours.
+- Each context gets a name you can change before adding it. When its name is already taken, or says nothing about the cluster, like `default`, Kubri offers one made from the file's name, or else from the server's address. So files that all name their context, cluster and user `default` can be added one after the other: `acme-office.yaml` becomes `acme-office`.
+- Its cluster and user are renamed after the name it is added under, so a cluster or user called `default` in the new file cannot clash with one of the same name in yours or in another added context.
 - Added contexts come after the files in `KUBECONFIG`, and Kubri hands the same list to helm and to k9s plugins, so they work there too.
-- A context whose name is already taken, whose cluster or user is missing from the file, or that names a certificate or token file by a relative path cannot be added; the dialog says which. Contexts that sign in by running a command, like `aws` or `gke-gcloud-auth-plugin`, say so, since that command must be installed.
+- A context whose cluster or user is missing from the file, or that names a certificate or token file by a relative path cannot be added; the dialog says which. Contexts that sign in by running a command, like `aws` or `gke-gcloud-auth-plugin`, say so, since that command must be installed.
 - In the browser, the command would run on the server and the files would be read there, for whoever added the context. So the server adds such contexts only when it allows the local terminal (`KUBRI_LOCAL_TERMINAL=true`, see [Running Kubri in the browser](WEB.md)). Otherwise put the file's content in the kubeconfig, as `certificate-authority-data`, `client-certificate-data`, `client-key-data` or `token`, or add the context to the server's own kubeconfig.
 
 Added contexts have **Remove** on their card. Contexts from your own kubeconfig cannot be removed in Kubri.
@@ -83,9 +84,15 @@ Added contexts have **Remove** on their card. Contexts from your own kubeconfig 
 **Kubeconfig files…** in the header of the Clusters page and at the bottom of the context switcher (or `:kubeconfig`) lists every file Kubri reads, with its contexts and whatever keeps a file from being read. In the desktop app, **Choose files…** opens the system's file dialog, or type a path such as `~/.kube/lab.yaml` and press **Load**:
 
 - Kubri reads a loaded file where it is, every time it reads the kubeconfig. Changes to the file show up when you reload the context list, and certificate or token files it names by a relative path work.
-- Loaded files stay loaded when Kubri starts again. They are kept as a list of paths in `kubeconfig-files.json` in Kubri's config folder; the files themselves are never copied or changed.
-- They come after the files in `KUBECONFIG`. A context that an earlier file already has keeps the earlier one, as kubectl does, and the dialog says which ones that are.
-- helm and k9s plugins get them in `KUBECONFIG` too.
+- Loaded files stay loaded when Kubri starts again. They are kept as a list of paths in `kubeconfig-files.json` in Kubri's config folder; the files themselves are never changed.
+- They come after the files in `KUBECONFIG`.
+- Files often use the same names, such as when every file a company hands out names its context, cluster and user `default`. kubectl then uses only the first file's `default`. Kubri keeps them apart, in your own files as in loaded ones, and the dialog says what it did:
+  - A context whose name an earlier file has for another cluster or user is named after its file: `default` in `acme-lab.yaml` is called `acme-lab`. When the file's name says nothing, like `config` or `kubeconfig (1).yaml`, it is named after the server's address. A file with several such contexts gives each the file's name and its own, like `acme-lab-admin`.
+  - A context whose cluster or user is named like a different one in an earlier file keeps its name, but uses the cluster and user of its own file. kubectl would use the earlier file's, and so reach another server or sign in as someone else.
+  - A context that an earlier file has exactly the same is listed once.
+  - Nothing is stored: the names are worked out each time Kubri reads the files, so they stay the same as long as the files and their order do.
+  - Under **Same name in several files**, the dialog lists every context that shares a name, the one that kept it as well as those named after their files, each with a field for its display name. Kubri shows the display name in place of the context's name, as the **Display name** in the context's settings does (see [Settings](SETTINGS.md)). kubectl, helm, k9s plugins and AI agents keep using the names.
+- helm and k9s plugins get them in `KUBECONFIG` too. A file that Kubri reads differently from kubectl is passed to them as Kubri reads it, as a copy in `kubeconfigs-for-tools` in Kubri's config folder, readable only by you, so they see the same names. kubectl outside Kubri still reads the files its own way.
 - **Remove** stops reading a loaded file. Your own files, from `KUBECONFIG` or `~/.kube/config`, are listed but stay.
 
 With no kubeconfig at all, or one without contexts, the start page says so and offers **Load kubeconfig file…**, or a cluster of your own or the demo (see [No cluster yet](#no-cluster-yet)). When connecting to a context fails, it says what to try for the usual causes, such as a server that does not answer or credentials the cluster turned down. In the browser, Kubri cannot open files on the server for you; use **Add contexts from a file…** in the same dialog, which copies the contexts as described above.
@@ -121,7 +128,7 @@ For the example above that gives `~/.kube/config:~/.kube/clusters/prod/eks.yaml:
 
 - Put both in `~/.bashrc` or `~/.zshrc`. The desktop app reads the environment of your login shell when it starts, so it gets the list even when started from the menu or dock, and a new file shows up the next time Kubri starts.
 - A file counts when it has a line `kind: Config`, as every file kubectl writes does. The caches and other tools' files are left out. Load a file without that line with **Choose files…**.
-- When two files have a context of the same name, the earlier one wins, as in kubectl. **Kubeconfig files…** says which contexts that hides.
+- When two files have a context of the same name, the later one is named after its file, unless both are the same (see [Loading kubeconfig files](#loading-kubeconfig-files)). **Kubeconfig files…** says which ones that are.
 - A file that is not valid YAML stops kubectl and Kubri from reading the whole list. **Kubeconfig files…** says which file it is.
 - Paths in a file relative to it, such as `certificate-authority: ca.crt`, keep working, since every file is read where it is.
 

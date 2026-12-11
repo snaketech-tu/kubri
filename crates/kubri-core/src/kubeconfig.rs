@@ -12,6 +12,7 @@ use http::{HeaderName, HeaderValue};
 use kube::config::{AuthInfo, Cluster, Kubeconfig, KubeconfigError};
 use secrecy::{ExposeSecret, SecretString};
 
+use crate::clashes::{Fitted, Part};
 use crate::{Error, Result};
 
 const EXEC_V1: &str = "client.authentication.k8s.io/v1";
@@ -20,35 +21,53 @@ const EXEC_V1ALPHA1: &str = "client.authentication.k8s.io/v1alpha1";
 
 /// Loads the files listed in `KUBECONFIG`, merged with the first one winning, or
 /// `~/.kube/config`, then the files chosen in Kubri and the contexts added there. Listed
-/// files that do not exist are skipped, as in kubectl.
+/// files that do not exist are skipped, as in kubectl. Contexts of the same name, and clusters
+/// and users that would mix, are kept apart as in [`crate::clashes`].
 pub(crate) fn read() -> Result<Kubeconfig, String> {
+    merge(crate::clashes::fit(sources()?))
+}
+
+/// Every file Kubri reads, in order, as read.
+pub(crate) fn sources() -> Result<Vec<Part>, String> {
     let own = own_paths();
     let mut result = read_own();
     for path in crate::chosen::files() {
         if !own.contains(&path) {
-            result = merge_extra(
+            result = join(
                 result,
-                read_files(std::slice::from_ref(&path)),
+                read_parts(std::slice::from_ref(&path)),
                 "a file chosen in Kubri",
             );
         }
     }
     let added = crate::added::files();
     if !added.is_empty() {
-        result = merge_extra(result, read_files(&added), "the contexts added in Kubri");
+        result = join(result, read_parts(&added), "the contexts added in Kubri");
     }
     result
 }
 
-/// `base` with `extra` merged after it. Without a kubeconfig of their own, the extra contexts
-/// are all there is; a broken extra file only leaves itself out.
-fn merge_extra(
-    base: Result<Kubeconfig, String>,
-    extra: Result<Kubeconfig, String>,
+/// The files of `fitted` merged in order, the first one winning.
+fn merge(fitted: Vec<Fitted>) -> Result<Kubeconfig, String> {
+    fitted
+        .into_iter()
+        .map(|f| f.kubeconfig)
+        .try_fold(Kubeconfig::default(), Kubeconfig::merge)
+        .map_err(|e| e.to_string())
+}
+
+/// `base` with `extra` after it. Without a kubeconfig of their own, the extra contexts are all
+/// there is; a broken extra file only leaves itself out.
+fn join(
+    base: Result<Vec<Part>, String>,
+    extra: Result<Vec<Part>, String>,
     what: &str,
-) -> Result<Kubeconfig, String> {
+) -> Result<Vec<Part>, String> {
     match (base, extra) {
-        (Ok(base), Ok(extra)) => base.merge(extra).map_err(|e| e.to_string()),
+        (Ok(mut base), Ok(extra)) => {
+            base.extend(extra);
+            Ok(base)
+        }
         (Ok(base), Err(err)) => {
             tracing::warn!("left out {what}: {err}");
             Ok(base)
@@ -78,7 +97,8 @@ pub(crate) fn own_paths() -> Vec<PathBuf> {
 }
 
 /// The value of `KUBECONFIG` for helm and k9s plugins: the user's files, the files chosen in
-/// Kubri, then the contexts added there.
+/// Kubri, then the contexts added there. A file Kubri reads otherwise than kubectl would, as it
+/// has a context or entry of a name an earlier file has, is passed as Kubri reads it.
 pub(crate) fn env_value() -> std::ffi::OsString {
     let mut paths = own_paths();
     for path in crate::chosen::files() {
@@ -87,24 +107,31 @@ pub(crate) fn env_value() -> std::ffi::OsString {
         }
     }
     paths.extend(crate::added::files());
+    let copies = sources()
+        .map(|parts| crate::clashes::write_for_tools(&crate::clashes::fit(parts)))
+        .unwrap_or_default();
+    let paths = paths.into_iter().map(|p| copies.get(&p).cloned().unwrap_or(p));
     std::env::join_paths(paths).unwrap_or_default()
 }
 
 /// The user's own kubeconfig: the files in `KUBECONFIG`, or `~/.kube/config`.
-fn read_own() -> Result<Kubeconfig, String> {
+fn read_own() -> Result<Vec<Part>, String> {
     if std::env::var_os("KUBECONFIG")
         .is_none_or(|v| std::env::split_paths(&v).all(|p| p.as_os_str().is_empty()))
     {
-        if let Some(default) = own_paths().first().filter(|p| !p.exists()) {
-            return Err(format!("there is no kubeconfig at {}", default.display()));
+        let path = own_paths().into_iter().next().unwrap_or_default();
+        if !path.exists() {
+            return Err(format!("there is no kubeconfig at {}", path.display()));
         }
-        return Kubeconfig::read().map_err(|e| e.to_string());
+        let kubeconfig = Kubeconfig::read().map_err(|e| e.to_string())?;
+        return Ok(vec![Part { path, kubeconfig }]);
     }
-    read_files(&own_paths())
+    read_parts(&own_paths())
 }
 
-fn read_files(paths: &[PathBuf]) -> Result<Kubeconfig, String> {
-    let mut merged: Option<Kubeconfig> = None;
+/// Each of `paths` that exists, read; an error if none does or one cannot be read.
+fn read_parts(paths: &[PathBuf]) -> Result<Vec<Part>, String> {
+    let mut parts = Vec::new();
     for path in paths {
         // kubectl fails on a folder too, but only says "is a directory". The usual cause is
         // `docker run -v` with a file that does not exist: Docker mounts an empty folder.
@@ -115,7 +142,7 @@ fn read_files(paths: &[PathBuf]) -> Result<Kubeconfig, String> {
                 path.display()
             ));
         }
-        let next = match Kubeconfig::read_from(path) {
+        let kubeconfig = match Kubeconfig::read_from(path) {
             Ok(next) => next,
             Err(KubeconfigError::ReadConfig(err, _)) if err.kind() == std::io::ErrorKind::NotFound => {
                 continue;
@@ -123,15 +150,19 @@ fn read_files(paths: &[PathBuf]) -> Result<Kubeconfig, String> {
             Err(err @ KubeconfigError::ReadConfig(..)) => return Err(err.to_string()),
             Err(err) => return Err(format!("error loading config file \"{}\": {err}", path.display())),
         };
-        merged = Some(match merged {
-            Some(merged) => merged.merge(next).map_err(|e| e.to_string())?,
-            None => next,
+        parts.push(Part {
+            path: path.clone(),
+            kubeconfig,
         });
     }
-    merged.ok_or_else(|| {
+    if parts.is_empty() {
         let paths: Vec<_> = paths.iter().map(|p| p.display().to_string()).collect();
-        format!("none of the files in KUBECONFIG exist: {}", paths.join(", "))
-    })
+        return Err(format!(
+            "none of the files in KUBECONFIG exist: {}",
+            paths.join(", ")
+        ));
+    }
+    Ok(parts)
 }
 
 /// Checks the cluster and user of `context` the way kubectl does before it connects, and
@@ -804,6 +835,10 @@ users:
         );
     }
 
+    fn read_files(paths: &[PathBuf]) -> Result<Kubeconfig, String> {
+        merge(crate::clashes::fit(read_parts(paths)?))
+    }
+
     #[test]
     fn skips_missing_files_in_kubeconfig_like_kubectl() {
         let dir = scratch("kubeconfig-files");
@@ -823,7 +858,8 @@ users:
             .iter()
             .map(|c| (c.name.as_str(), c.context.as_ref().unwrap().cluster.as_str()))
             .collect();
-        assert_eq!(contexts, [("a", "c"), ("b", "c")]);
+        // The second file's `a` is another context, so it is named after its file.
+        assert_eq!(contexts, [("a", "c"), ("second", "d"), ("b", "c")]);
 
         let err = read_files(std::slice::from_ref(&missing)).unwrap_err();
         assert!(err.starts_with("none of the files in KUBECONFIG exist:"), "{err}");
@@ -846,5 +882,107 @@ users:
             err.starts_with(&format!("error loading config file \"{}\":", broken.display())),
             "{err}"
         );
+    }
+
+    /// A file as a company hands it out: context, cluster and user all `default`, the same
+    /// user with the same token in every file, only the server differs.
+    fn same_user(dir: &Path, name: &str, server: &str) -> PathBuf {
+        let path = dir.join(name);
+        let text = format!(
+            "apiVersion: v1\nkind: Config\n\
+             clusters: [{{name: default, cluster: {{server: '{server}'}}}}]\n\
+             users: [{{name: default, user: {{token: same-token}}}}]\n\
+             contexts: [{{name: default, context: {{cluster: default, user: default}}}}]\n\
+             current-context: default\n"
+        );
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// The server and token Kubri connects to `context` with.
+    async fn connects_to(kubeconfig: &Kubeconfig, context: &str) -> (String, String) {
+        let config = crate::client_config(kubeconfig, context, None).await.unwrap();
+        let token = config
+            .auth_info
+            .token
+            .as_ref()
+            .unwrap()
+            .expose_secret()
+            .to_owned();
+        (config.cluster_url.to_string(), token)
+    }
+
+    #[tokio::test]
+    async fn two_files_with_the_same_default_user_reach_their_own_servers() {
+        let dir = scratch("same-user");
+        let office = same_user(&dir, "acme-office.yaml", "https://office.example:6443");
+        let lab = same_user(&dir, "acme-lab.yaml", "https://lab.example:6443");
+        let merged = read_files(&[office, lab]).unwrap();
+
+        let names: Vec<_> = merged.contexts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["default", "acme-lab"]);
+        // The user is the same in both, so it is kept once and both use it.
+        let users: Vec<_> = merged.auth_infos.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(users, ["default"]);
+        assert_eq!(
+            connects_to(&merged, "default").await,
+            ("https://office.example:6443/".into(), "same-token".into())
+        );
+        assert_eq!(
+            connects_to(&merged, "acme-lab").await,
+            ("https://lab.example:6443/".into(), "same-token".into())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_files_with_the_same_server_and_user_are_one_context() {
+        let dir = scratch("same-everything");
+        let first = same_user(&dir, "acme-office.yaml", "https://office.example:6443");
+        let second = same_user(&dir, "office-copy.yaml", "https://office.example:6443");
+        let merged = read_files(&[first, second]).unwrap();
+        assert_eq!(merged.contexts.len(), 1);
+        assert_eq!(
+            connects_to(&merged, "default").await,
+            ("https://office.example:6443/".into(), "same-token".into())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_context_of_a_shared_name_takes_its_own_display_name() {
+        let dir = scratch("display-names");
+        let office = same_user(&dir, "acme-office.yaml", "https://office.example:6443");
+        let lab = same_user(&dir, "acme-lab.yaml", "https://lab.example:6443");
+        let files = crate::chosen::describe(&[office.clone(), lab.clone()], &[], &[]);
+        assert_eq!(files[1].renamed["default"], "acme-lab");
+        let kubri = crate::Kubri::with_kubeconfig(read_files(&[office, lab]));
+
+        // Both can be named, the one that kept `default` as well as the one named after its file.
+        for (context, shown) in [("default", "ACME Office"), ("acme-lab", "ACME Lab")] {
+            let settings = crate::ContextSettings {
+                display_name: shown.into(),
+                ..Default::default()
+            };
+            kubri.set_context_settings(context, settings).unwrap();
+        }
+        let settings = kubri.settings();
+        assert_eq!(settings.context("default").display_name, "ACME Office");
+        assert_eq!(settings.context("acme-lab").display_name, "ACME Lab");
+
+        // A display name only changes what is shown: each still connects to its own server.
+        let list = kubri.contexts().await.unwrap();
+        let names: Vec<_> = list.contexts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["acme-lab", "default"]);
+        let kubeconfig = kubri.kubeconfig.read().await.clone().unwrap();
+        assert_eq!(
+            connects_to(&kubeconfig, "default").await.0,
+            "https://office.example:6443/"
+        );
+        assert_eq!(
+            connects_to(&kubeconfig, "acme-lab").await.0,
+            "https://lab.example:6443/"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

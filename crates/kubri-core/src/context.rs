@@ -1,4 +1,5 @@
 use crate::Locked;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -172,17 +173,23 @@ impl Kubri {
         self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         let new = added::parse(text)?;
         let local = self.local_terminal.load(Ordering::Relaxed);
-        Ok(added::inspect(&new, &self.context_names().await, local))
+        Ok(added::inspect(&new, &self.taken_names().await, local))
     }
 
-    /// Adds `names` from a kubeconfig the user picked, in Kubri's own folder.
-    pub async fn add_contexts(&self, text: &str, names: &[String]) -> Result<ContextList> {
+    /// Adds `names` from a kubeconfig the user picked, in Kubri's own folder, each under its
+    /// name in `rename` if it has one there.
+    pub async fn add_contexts(
+        &self,
+        text: &str,
+        names: &[String],
+        rename: &BTreeMap<String, String>,
+    ) -> Result<ContextList> {
         self.ensure_local(team::NO_ADDED_CONTEXTS)?;
         let dir = added::dir()
             .ok_or_else(|| Error::Unsupported("Kubri has no config folder to keep contexts in".into()))?;
         let new = added::parse(text)?;
         let local = self.local_terminal.load(Ordering::Relaxed);
-        added::add(&dir, &new, names, &self.context_names().await, local)?;
+        added::add(&dir, &new, names, rename, &self.taken_names().await, local)?;
         self.reload().await
     }
 
@@ -215,7 +222,7 @@ impl Kubri {
     }
 
     fn files_read(&self) -> Vec<KubeconfigFile> {
-        chosen::describe(&kubeconfig::own_paths(), &chosen::files())
+        chosen::describe(&kubeconfig::own_paths(), &chosen::files(), &added::files())
     }
 
     /// Reads the kubeconfig files at `paths` from now on, where they are, after the user's
@@ -247,6 +254,14 @@ impl Kubri {
             }));
         }
         self.reload().await
+    }
+
+    /// The names of the contexts, clusters and users in the kubeconfig.
+    async fn taken_names(&self) -> added::Taken {
+        match &*self.kubeconfig.read().await {
+            Ok(kubeconfig) => added::Taken::of(kubeconfig),
+            Err(_) => Default::default(),
+        }
     }
 
     pub(crate) async fn context_names(&self) -> std::collections::HashSet<String> {

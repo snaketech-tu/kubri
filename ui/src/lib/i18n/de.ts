@@ -2079,8 +2079,23 @@ const de: Record<string, string> = {
 	'Loaded the file: {n} new contexts': 'Datei geladen: {n} neue Kontexte',
 	'Loaded {files} files: {n} new context': '{files} Dateien geladen: {n} neuer Kontext',
 	'Loaded {files} files: {n} new contexts': '{files} Dateien geladen: {n} neue Kontexte',
-	'{names} is also in an earlier file, which wins.': '{names} steht auch in einer früheren Datei, die gewinnt.',
-	'{names} are also in an earlier file, which wins.': '{names} stehen auch in einer früheren Datei, die gewinnt.',
+	'{names} is the same as in an earlier file, so it is listed once.': '{names} steht genauso in einer früheren Datei und wird deshalb einmal aufgeführt.',
+	'{names} are the same as in an earlier file, so they are listed once.': '{names} stehen genauso in einer früheren Datei und werden deshalb einmal aufgeführt.',
+	'Same name in several files': 'Gleicher Name in mehreren Dateien',
+	'Kubri tells these contexts apart by the names in the first column. Give each a display name to show it by in Kubri; kubectl and plugins keep using the names.':
+		'Kubri unterscheidet diese Kontexte an den Namen in der ersten Spalte. Gib jedem einen Anzeigenamen, unter dem Kubri ihn zeigt; kubectl und Plugins nutzen weiter die Namen.',
+	'Display name of {name}': 'Anzeigename von {name}',
+	'{from} is called {to} in Kubri, as an earlier file has another {from}.':
+		'{from} heißt in Kubri {to}, weil eine frühere Datei einen anderen Kontext {from} hat.',
+	'{names} keeps the cluster and user of this file, though an earlier file has others of the same name.':
+		'{names} behält Cluster und Benutzer dieser Datei, obwohl eine frühere Datei andere mit demselben Namen hat.',
+	'{names} keep the clusters and users of this file, though an earlier file has others of the same name.':
+		'{names} behalten Cluster und Benutzer dieser Datei, obwohl eine frühere Datei andere mit demselben Namen hat.',
+	'Name of the context {name} in Kubri': 'Name des Kontexts {name} in Kubri',
+	'Called {name} in the file.': 'Heißt in der Datei {name}.',
+	'Give it a name.': 'Gib ihm einen Namen.',
+	'A context with this name is already there.': 'Ein Kontext mit diesem Namen ist schon da.',
+	'Another context here gets this name too.': 'Ein anderer Kontext hier bekommt denselben Namen.',
 	'Start a cluster on this computer': 'Einen Cluster auf diesem Computer starten',
 	'kind and k3d run a small Kubernetes cluster in containers on this computer. Kubri runs the one you pick, shows what it does, and connects to the new cluster when it is ready. This takes a minute or two the first time.': 'kind und k3d betreiben einen kleinen Kubernetes-Cluster in Containern auf diesem Computer. Kubri startet das gewählte Tool, zeigt, was es tut, und verbindet sich mit dem neuen Cluster, sobald er bereit ist. Beim ersten Mal dauert das ein, zwei Minuten.',
 	'Looking for kind and k3d…': 'Suche kind und k3d…',
