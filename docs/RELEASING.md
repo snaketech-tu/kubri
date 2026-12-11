@@ -4,22 +4,22 @@ A release is built and published in one run of the **Release** workflow.
 
 ## When to release
 
-- **A minor release every two to four weeks** (2.1, 2.2, …), with what is ready on `main`. Not one release per pull request.
+- **A minor release** (2.1, 2.2, …) when what is on `main` is ready and a [beta](#betas) of it has run in production. Not one release per pull request.
 - **A patch release only for a bug** in the latest release that people would notice: a crash, a wrong result, a broken install or update, or a security fix. New features wait for the next minor release.
 - **A major release** only when something people rely on changes in a way that breaks it, such as the web API or a setting. The release notes then say what changes and what to do.
 
 ### Before each minor release
 
-Merge only fixes to `main` for the last week, and work through this list:
+Publish a [beta](#betas) of it and use it in production, in the desktop app and with kubri-server. Then work through this list:
 
-- [ ] Use the release candidate every day for a week, on real clusters, in the desktop app and in the browser.
+- [ ] The last beta needed no fix. A fix goes into another beta.
 - [ ] CI is green on the commit to release, including the end-to-end tests against k3s.
-- [ ] Install the candidate once on each system (macOS, Windows and Linux), from the installers of a Release run without **publish**.
-- [ ] Update from the previous release once in the desktop app, and once with `helm upgrade` for kubri-server.
+- [ ] The beta installed once on each system (macOS, Windows and Linux).
+- [ ] Updating from the previous release to the beta worked once in the desktop app, on the beta channel, and once with `helm upgrade` for kubri-server.
 - [ ] The release notes say what changed in plain words, and anything people must do.
 - [ ] [`ROADMAP.md`](ROADMAP.md) moves what shipped out of "Now".
 
-A patch release skips the week of daily use, but not the CI and the release notes.
+A patch release may skip the beta when it is urgent, but not the CI and the release notes.
 
 ## How to release
 
@@ -33,6 +33,18 @@ Pushing a tag still works too (`git tag v1.6.1 && git push origin v1.6.1`): the 
 To try the installers before releasing, run the Release workflow by hand without **publish**: it builds them without a release and keeps them as workflow artifacts. Pull requests that change the packaging do the same.
 
 The first time an image is published, GitHub makes the package private: make it public under the package's settings (Package settings → Change visibility) so `docker pull` works without signing in.
+
+## Betas
+
+A beta is a build of the next release for trying it in production before everyone gets it.
+
+1. Set the new version and write the release notes, as in step 1 of [How to release](#how-to-release), and merge that to `main`.
+2. Run the **Release** workflow on `main` with **beta** ticked, or `gh workflow run release.yml --ref main -f beta=true`.
+3. The run publishes `vX.Y.Z-beta.N` as a pre-release, where `N` counts the betas of that version: the same downloads as a release, with their signatures and `latest.json`, and the image as `X.Y.Z-beta.N` and `beta`. The latest release, the `latest` and `X.Y` images, the Helm chart, the website and the package managers stay on the last release.
+4. The desktop app offers the beta to those who chose the **Beta** channel under **Updates** in Settings. For kubri-server, run the image `ghcr.io/snaketech-tu/kubri:beta`, or with Helm, `--set image.tag=X.Y.Z-beta.N`.
+5. For a fix, merge it to `main` and run the workflow with **beta** again, which publishes the next beta. When a beta is good, release the version as below. People on the beta channel then get the release as a normal update.
+
+A beta is never offered on the stable channel, and someone who goes back to stable keeps the beta until its release is out: Kubri does not install an older version over a newer one.
 
 ## Helm chart
 

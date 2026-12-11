@@ -182,7 +182,7 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Acp<R, W> {
         let client = json!({
             "protocolVersion": 1,
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-            "clientInfo": { "name": "kubri", "title": "Kubri", "version": env!("CARGO_PKG_VERSION") },
+            "clientInfo": { "name": "kubri", "title": "Kubri", "version": crate::VERSION },
         });
         let started = self
             .call("initialize", client)

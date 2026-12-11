@@ -4,6 +4,11 @@ name: Release
 # builds the desktop app for Windows, macOS and Linux and the Docker image into a draft
 # release, and publishes it, which creates the tag, once everything is attached.
 #
+# Run by hand with "beta" on main, it publishes the next beta of that version instead, like
+# v1.16.0-beta.2, as a pre-release: the desktop app offers it to those on the beta channel and
+# the image gets its version and `beta` as tags. Nothing else moves: the latest release, the
+# `latest` image, the chart, the website and the package managers stay on the last release.
+#
 # Pushing a tag like v0.1.0 builds the installers into a draft release to publish by hand, and
 # the Docker workflow publishes the image for the tag.
 #
@@ -23,11 +28,15 @@ on:
         description: Release the version in Cargo.toml and publish it once everything is built
         type: boolean
         default: false
+      beta:
+        description: Publish the next beta of the version in Cargo.toml instead of releasing it
+        type: boolean
+        default: false
 
 jobs:
   draft:
     name: Draft release
-    if: github.ref_type == 'tag' || inputs.publish
+    if: github.ref_type == 'tag' || inputs.publish || inputs.beta
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -35,8 +44,10 @@ jobs:
       id: ${{ steps.create.outputs.id }}
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
+      beta: ${{ steps.version.outputs.beta }}
     env:
       GH_TOKEN: ${{ github.token }}
+      BETA: ${{ inputs.beta }}
     steps:
       - uses: actions/checkout@v7
       - name: Check the version
@@ -58,6 +69,20 @@ jobs:
               exit 1
             fi
           fi
+          # The next beta's number: that of a draft left by a run that did not finish, or one
+          # more than the last published beta of this version.
+          if [ "$BETA" = true ]; then
+            prefix="v$version-beta."
+            betas=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.tag_name | startswith(\"$prefix\")) | \"\(.draft) \(.tag_name | ltrimstr(\"$prefix\"))\"")
+            beta=$(echo "$betas" | awk '$1 == "true" { print $2 }' | sort -n | head -n 1)
+            if [ -z "$beta" ]; then
+              last=$(echo "$betas" | awk '$1 == "false" { print $2 }' | sort -n | tail -n 1)
+              beta=$((${last:-0} + 1))
+            fi
+            version="$version-beta.$beta"
+            echo "beta=$beta" >> "$GITHUB_OUTPUT"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       # One release for all builds, so parallel jobs do not each create one. A release published
@@ -66,6 +91,7 @@ jobs:
       - id: create
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ inputs.beta == true }}
         run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id 2>/dev/null) || id=
           if [ -z "$id" ] && [ "$GITHUB_REF_TYPE" != tag ]; then
@@ -84,7 +110,7 @@ jobs:
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="Kubri $TAG" \
-              -F draft=true -F body=@.github/release-notes.md --jq .id)
+              -F draft=true -F prerelease="$PRERELEASE" -F body=@.github/release-notes.md --jq .id)
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
@@ -148,18 +174,30 @@ jobs:
         run: pnpm install --frozen-lockfile
       # With the signing key set up (docs/RELEASING.md), the packages are signed for the app's
       # updater and the public key goes into the app; without it, they are built as before.
-      - name: Sign updates
+      # A beta carries its own version, like 1.16.0-beta.2: in the app, for the updater, and in
+      # Kubri itself (KUBRI_VERSION). The MSI only takes numbers, so it is 1.16.0.2 there.
+      - name: Sign updates and set the version
         id: updater
         shell: bash
         env:
           PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          VERSION: ${{ needs.draft.outputs.version }}
+          BETA: ${{ needs.draft.outputs.beta }}
         run: |
+          config='{}'
           if [ -n "$PUBKEY" ] && [ -n "$KEY" ]; then
-            config=$(jq -cn --arg key "$PUBKEY" '{bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $key}}}')
-            echo "args=--config '$config'" >> "$GITHUB_OUTPUT"
+            config=$(jq -c --arg key "$PUBKEY" '. * {bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $key}}}' <<<"$config")
           else
             echo "::notice::No updater signing key: the packages are not signed for the updater"
+          fi
+          if [ -n "$BETA" ]; then
+            config=$(jq -c --arg version "$VERSION" --arg msi "${VERSION%%-*}.$BETA" \
+              '. * {version: $version, bundle: {windows: {wix: {version: $msi}}}}' <<<"$config")
+            echo "KUBRI_VERSION=$VERSION" >> "$GITHUB_ENV"
+          fi
+          if [ "$config" != '{}' ]; then
+            echo "args=--config '$config'" >> "$GITHUB_OUTPUT"
           fi
       # With an Apple Developer ID certificate in the secrets (docs/RELEASING.md#code-signing), the
       # macOS app is signed with it and, with the notarization secrets too, notarized. Without
@@ -269,7 +307,7 @@ jobs:
   docker:
     name: Docker
     needs: draft
-    if: inputs.publish
+    if: inputs.publish || inputs.beta
     permissions:
       contents: read
       packages: write
@@ -279,26 +317,29 @@ jobs:
     with:
       version: ${{ needs.draft.outputs.version }}
 
-  # Publishing the draft creates the tag, on the commit the run was started on.
+  # Publishing the draft creates the tag, on the commit the run was started on. A beta stays a
+  # pre-release, which GitHub never makes the latest release.
   publish:
     name: Publish
     needs: [draft, desktop, updater, docker]
-    if: inputs.publish
+    if: inputs.publish || inputs.beta
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      LATEST: ${{ inputs.beta != true }}
     steps:
       - name: Publish the release
         run: |
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${{ needs.draft.outputs.id }}" \
-            -f tag_name="${{ needs.draft.outputs.tag }}" -F draft=false -f make_latest=true --jq .html_url
+            -f tag_name="${{ needs.draft.outputs.tag }}" -F draft=false -f make_latest="$LATEST" --jq .html_url
 
   # The website and its live demo, from the commit just released.
   website:
     name: Website
     needs: publish
+    if: ${{ !inputs.beta }}
     permissions:
       contents: read
       pages: write
@@ -309,7 +350,7 @@ jobs:
   helm:
     name: Helm chart
     needs: [draft, publish]
-    if: inputs.publish
+    if: inputs.publish && !inputs.beta
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -338,7 +379,7 @@ jobs:
   packages:
     name: Packages
     needs: [draft, desktop, publish]
-    if: ${{ !cancelled() && needs.draft.outputs.id != '' && needs.desktop.result == 'success' && needs.publish.result != 'failure' }}
+    if: ${{ !cancelled() && !inputs.beta && needs.draft.outputs.id != '' && needs.desktop.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -437,7 +478,7 @@ jobs:
   winget:
     name: winget
     needs: [draft, desktop, publish]
-    if: ${{ !cancelled() && needs.draft.outputs.id != '' && needs.desktop.result == 'success' && needs.publish.result != 'failure' }}
+    if: ${{ !cancelled() && !inputs.beta && needs.draft.outputs.id != '' && needs.desktop.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: windows-latest
     env:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

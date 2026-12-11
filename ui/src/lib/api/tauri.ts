@@ -103,7 +103,7 @@ export const tauriBackend: Backend = {
 
 	openTerminal: (target, options, onEvent) => terminalChannel('terminal_open', { target, options }, onEvent),
 
-	checkUpdate: () => invoke('update_check'),
+	checkUpdate: (channel) => invoke('update_check', { channel }),
 	installUpdate(onProgress) {
 		const channel = new Channel<UpdateProgress>();
 		channel.onmessage = onProgress;

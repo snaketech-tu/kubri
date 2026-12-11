@@ -213,7 +213,7 @@ export const httpBackend: Backend = {
 	openTerminal: (target, options, onEvent) =>
 		session.remote ? deviceTerminal(target, options, onEvent) : terminalSocket('/terminal', { target, options }, onEvent),
 
-	checkUpdate: () => caller(send)('latestRelease'),
+	checkUpdate: (channel) => caller(send)('latestRelease', { channel }),
 	installUpdate: () => Promise.reject(new Error('Kubri in the browser is updated where it runs')),
 	openPlugin: (run, onEvent) => terminalSocket('/plugins/terminal', run, onEvent),
 	createLocalCluster: (req, onEvent) => terminalSocket('/local-cluster/create', req, onEvent),

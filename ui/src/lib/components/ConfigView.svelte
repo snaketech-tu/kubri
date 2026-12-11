@@ -11,7 +11,7 @@
 	import { tick } from 'svelte';
 	import { runCommand, runHotkey } from '../actions';
 	import { isTauri } from '@tauri-apps/api/core';
-	import { backend, type KindView } from '../api';
+	import { backend, type Channel, type KindView } from '../api';
 	import { ZOOMS, skinWarning, stepZoom } from '../appearance';
 	import { setKubectlUnits, units } from '../units.svelte';
 	import { kubriUses, parseShortcut, shortcutLabel, skinTheme, type SkinTheme } from '../k9s';
@@ -398,11 +398,27 @@
 						<input type="checkbox" checked={app.releases.checks} onchange={(e) => app.releases.setChecks(e.currentTarget.checked)} />
 						{t('Tell me when a new release is out')}
 					</label>
+					{#if backend.desktop}
+						<label>
+							{t('Channel')}
+							<Select
+								value={app.releases.channel}
+								options={[
+									{ value: 'stable' as Channel, label: t('Stable') },
+									{ value: 'beta' as Channel, label: t('Beta') }
+								]}
+								onchange={(value: Channel) => app.releases.setChannel(value)}
+								aria-label={t('Update channel')}
+								compact
+							/>
+						</label>
+					{/if}
 				</div>
 				<p class="muted small">
 					{t('Kubri asks GitHub for its latest release when it starts, at most every six hours, and shows a notice at the bottom when it is newer than the one running. Nothing else is sent.')}
 					{#if backend.desktop}
 						{t('When Kubri can update itself, it asks whether to: it then downloads the release, checks its signature, installs it and starts again. Installs from Flatpak, the AUR or another package manager are updated there.')}
+						{t('On the beta channel, Kubri also offers the betas that come before a release, to try it early. Going back to stable keeps the beta until its release is out.')}
 					{/if}
 				</p>
 			</div>

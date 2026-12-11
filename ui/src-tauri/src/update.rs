@@ -1,14 +1,15 @@
 //! Updates the desktop app in place with the signed packages the Release workflow publishes.
 //!
-//! Whether a newer release is out comes from kubri-core, as for the notice in the browser. Only
-//! when it is newer, and this copy of Kubri can replace itself, the updater asks the release's
-//! `latest.json` for the package matching this install (AppImage, .deb, .rpm, .msi, setup.exe or
-//! the macOS app) and its signature.
+//! Whether a newer release is out comes from kubri-core, as for the notice in the browser: the
+//! latest release, or on the beta channel the newest beta or release. Only when it is newer, and
+//! this copy of Kubri can replace itself, the updater asks that release's `latest.json` for the
+//! package matching this install (AppImage, .deb, .rpm, .msi, setup.exe or the macOS app) and its
+//! signature.
 
 use kubri_core::Locked;
 use std::sync::{Arc, Mutex};
 
-use kubri_core::LatestRelease;
+use kubri_core::{Channel as ReleaseChannel, LatestRelease};
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Runtime, State};
@@ -101,12 +102,18 @@ fn linux_package_manager() -> Option<String> {
     }
 }
 
-/// The latest release, and whether this Kubri can install it. Asks GitHub at most every six
-/// hours, like [`kubri_core::latest_release`], and the release's `latest.json` only when there is
-/// something newer to install.
+/// The latest release on `channel`, and whether this Kubri can install it. Asks GitHub at most
+/// every six hours, like [`kubri_core::latest_release`], and the release's `latest.json` only when
+/// there is something newer to install.
 #[tauri::command]
-pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> CommandResult<UpdateCheck> {
-    let release = kubri_core::latest_release().await.map_err(|e| e.to_string())?;
+pub async fn update_check(
+    app: AppHandle,
+    pending: State<'_, Pending>,
+    channel: Option<ReleaseChannel>,
+) -> CommandResult<UpdateCheck> {
+    let release = kubri_core::latest_release(channel.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
     if !release.newer {
         return Ok(UpdateCheck {
             release,
@@ -116,7 +123,7 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Comman
     }
     let found = match not_installable(&app) {
         Some(why) => Err(why),
-        None => find(&app).await,
+        None => find(&app, &release).await,
     };
     let (update, manual) = match found {
         Ok(update) => (Some(Arc::new(update)), None),
@@ -134,14 +141,19 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Comman
     })
 }
 
-/// The update package for this install, from the latest release's `latest.json`. The updater's
-/// HTTP client uses the TLS provider [`kubri_core::latest_release`] has installed.
-async fn find(app: &AppHandle) -> Result<Update, String> {
+/// The update package for this install, from the `latest.json` of the release found, a beta or
+/// not. The updater's HTTP client uses the TLS provider [`kubri_core::latest_release`] has
+/// installed.
+async fn find(app: &AppHandle, release: &LatestRelease) -> Result<Update, String> {
     let fail = |e: tauri_plugin_updater::Error| {
         tracing::warn!("cannot look up the update package: {e}");
         "The release has no update package for this install.".to_owned()
     };
-    app.updater()
+    let endpoint = tauri::Url::parse(&release.download("latest.json")).map_err(|e| e.to_string())?;
+    app.updater_builder()
+        .endpoints(vec![endpoint])
+        .map_err(fail)?
+        .build()
         .map_err(fail)?
         .check()
         .await

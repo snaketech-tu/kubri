@@ -141,7 +141,7 @@ impl Mcp {
             "serverInfo": {
                 "name": "kubri",
                 "title": "Kubri",
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": kubri_core::VERSION,
             },
             "instructions": INSTRUCTIONS,
         })
