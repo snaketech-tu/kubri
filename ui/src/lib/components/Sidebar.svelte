@@ -35,8 +35,8 @@
 	let favoriteFilter = $state('');
 	const filtering = $derived(app.favorites.here.length > 10 && !!favoriteFilter.trim());
 	const matching = $derived(filtering ? app.favorites.here.filter((f) => favoriteMatches(f, favoriteFilter)) : app.favorites.here);
-	/** With many favorites, the sidebar lists them by stack, the others by namespace, each folded until opened. */
-	const favoriteGroups = $derived(app.favorites.here.length > 5 && !filtering ? byStack(app.favorites.here) : null);
+	/** The sidebar lists favorites by stack, the others by namespace, each folded until opened and saying how many run. */
+	const favoriteGroups = $derived(filtering ? null : byStack(app.favorites.here));
 	const GROUPS_KEY = 'kubri.favoriteGroups';
 	/** The groups opened, by context and stack or namespace, kept in the browser. */
 	let openGroups = $state<string[]>(storedList<string>(GROUPS_KEY));
