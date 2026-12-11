@@ -192,7 +192,7 @@ describe('k9s aliases in the palette', () => {
 
 	it('opens the config page and switches skins', () => {
 		expect(run('plugins')).toEqual({ type: 'config', section: 'plugins' });
-		expect(run('k9s')).toEqual({ type: 'config' });
+		expect(run('k9s')).toEqual({ type: 'config', section: 'views' });
 		expect(run('skin dra')).toEqual({ type: 'skin', name: 'dracula' });
 		expect(run('skin kubri')).toEqual({ type: 'skin', name: null });
 		expect(suggest('skin', resources, [], [], config).map((s) => s.label)).toEqual(['skin dracula', 'skin nord', 'skin kubri']);

@@ -211,6 +211,8 @@ export class AppState {
 	k9s = $state<K9sConfig | null>(null);
 	/** The section the config page scrolls to. */
 	configSection = $state<ConfigSection | undefined>(undefined);
+	/** Counts the requests for a section, so asking for the same one again scrolls to it again. */
+	configAsked = $state(0);
 	/** The tool whose settings the integrations page opens, until it has. */
 	integrationsTool = $state<ConfigurableTool | undefined>(undefined);
 	/** A foreground plugin, which gets a terminal over the whole window. */
@@ -898,10 +900,11 @@ export class AppState {
 		}
 	}
 
-	/** The k9s configuration: skins, hotkeys, plugins and aliases. */
+	/** Settings, at the page and section given. */
 	showConfig(section?: ConfigSection) {
 		if (!this.#show('config', () => this.showConfig(section))) return;
 		this.configSection = section;
+		this.configAsked++;
 	}
 
 	/** Reads the k9s configuration of the connected context and puts on its skin. */

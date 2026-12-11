@@ -8,13 +8,16 @@ export type ConfigSection =
 	| 'contexts'
 	| 'diffs'
 	| 'changes'
+	| 'start'
+	| 'recent'
+	| 'terminal'
 	| 'remote'
 	| 'agents'
 	| 'explain'
-	| 'experimental'
 	| 'appearance'
 	| 'updates'
 	| 'views'
+	| 'files'
 	| 'skins'
 	| 'hotkeys'
 	| 'plugins'
@@ -103,7 +106,7 @@ const REMOTE_COMMANDS = ['remote', 'phone'];
 const CONFIG_COMMANDS: Record<string, ConfigSection | undefined> = {
 	config: undefined,
 	settings: undefined,
-	k9s: undefined,
+	k9s: 'views',
 	agents: 'agents',
 	mcp: 'agents',
 	explain: 'explain',

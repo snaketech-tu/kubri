@@ -2,6 +2,18 @@
 
 Kubri keeps its own settings in one file. The kubeconfig and the k9s configuration are never written to. Open them with **Settings** in the sidebar, `:settings` in the command palette, or the context settings button beside the context switcher, which holds the settings of the connected context and links to all of them.
 
+Settings has a few pages, listed on the left with the sections of the open one below it (in a narrow window, the pages are a row at the top). Kubri opens the page you had open last, or the one a link or command points to:
+
+| Page | Holds |
+| --- | --- |
+| General | Appearance and language, On start, Recent contexts, Terminal, Updates |
+| Contexts and changes | Contexts with their guard rails, Dry-run diffs, What changed |
+| AI | [Explain](EXPLAIN.md) and [AI agents](AGENTS.md) |
+| Remote access | [Remote access](REMOTE.md), and whether it may go over the internet. Only where Kubri offers it |
+| k9s and views | Views, and the k9s files, skin, hotkeys, plugins and aliases. **Reload k9s files** is here |
+
+Commands open a page at a section, such as `:appearance`, `:explain`, `:agents`, `:views` or `:k9s`, `:skins`, `:hotkeys`, `:plugins` and `:aliases`.
+
 ## Where the file is
 
 | System | Path |
