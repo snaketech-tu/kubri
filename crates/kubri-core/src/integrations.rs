@@ -458,8 +458,8 @@ fn short(text: &str) -> String {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Integration {
-    /// `prometheus`, `grafana`, `loki`, `flux`, `argocd` or `certManager`.
-    #[ts(type = "'prometheus' | 'grafana' | 'loki' | 'flux' | 'argocd' | 'certManager'")]
+    /// `prometheus`, `grafana`, `loki`, `alertmanager`, `flux`, `argocd` or `certManager`.
+    #[ts(type = "'prometheus' | 'grafana' | 'loki' | 'alertmanager' | 'flux' | 'argocd' | 'certManager'")]
     pub id: String,
     pub name: String,
     /// Where Kubri reaches it, for the tools it talks to.
@@ -512,6 +512,8 @@ enum Tool {
     Prometheus,
     Grafana,
     Loki,
+    Alertmanager,
+    ArgoCd,
 }
 
 /// Whether a Service's port speaks TLS, by its name, its app protocol or its number.
@@ -530,121 +532,174 @@ fn speaks_tls(port: &ServicePort) -> bool {
         || matches!(port.port, 443 | 8443)
 }
 
-/// How well a Service fits a tool: higher is better, `None` is not it.
-#[expect(
-    clippy::too_many_lines,
-    reason = "longer than the limit; split it with the next change here"
-)]
-fn score(tool: Tool, service: &Service) -> Option<(i32, ServicePort)> {
-    let name = service.metadata.name.as_deref().unwrap_or_default();
-    let labels = service.metadata.labels.clone().unwrap_or_default();
-    let app = labels
-        .get("app.kubernetes.io/name")
-        .or_else(|| labels.get("app"))
-        .map(String::as_str)
-        .unwrap_or_default();
-    let component = labels
-        .get("app.kubernetes.io/component")
-        .map(String::as_str)
-        .unwrap_or_default();
-    let spec = service.spec.as_ref()?;
-    let ports = spec.ports.as_deref().unwrap_or_default();
-    let headless = spec.cluster_ip.as_deref() == Some("None");
-    let port_named = |names: &[&str], numbers: &[i32]| {
-        ports
+/// What [`score`] reads of a Service.
+struct Candidate<'a> {
+    name: &'a str,
+    /// `app.kubernetes.io/name`, else `app`.
+    app: &'a str,
+    /// `app.kubernetes.io/component`.
+    component: &'a str,
+    ports: &'a [ServicePort],
+    headless: bool,
+}
+
+impl<'a> Candidate<'a> {
+    fn of(service: &'a Service) -> Option<Self> {
+        let label = |key: &str| {
+            service
+                .metadata
+                .labels
+                .as_ref()
+                .and_then(|labels| labels.get(key))
+                .map(String::as_str)
+        };
+        let spec = service.spec.as_ref()?;
+        Some(Self {
+            name: service.metadata.name.as_deref().unwrap_or_default(),
+            app: label("app.kubernetes.io/name")
+                .or_else(|| label("app"))
+                .unwrap_or_default(),
+            component: label("app.kubernetes.io/component").unwrap_or_default(),
+            ports: spec.ports.as_deref().unwrap_or_default(),
+            headless: spec.cluster_ip.as_deref() == Some("None"),
+        })
+    }
+
+    /// The port of one of these names or numbers, else the only one.
+    fn port(&self, names: &[&str], numbers: &[i32]) -> Option<ServicePort> {
+        self.ports
             .iter()
             .find(|p| p.name.as_deref().is_some_and(|n| names.contains(&n)) || numbers.contains(&p.port))
-            .or_else(|| (ports.len() == 1).then(|| &ports[0]))
+            .or_else(|| (self.ports.len() == 1).then(|| &self.ports[0]))
             .filter(|p| u16::try_from(p.port).is_ok())
             .cloned()
-    };
-    match tool {
-        Tool::Prometheus => {
-            let others = [
-                "alertmanager",
-                "operator",
-                "node-exporter",
-                "pushgateway",
-                "adapter",
-                "kube-state",
-                "blackbox",
-                "thanos-sidecar",
-                "config-reloader",
-                // kube-prometheus-stack names all of its Services after itself.
-                "grafana",
-                "kubelet",
-                "coredns",
-                "kube-proxy",
-                "kube-etcd",
-                "kube-scheduler",
-                "kube-controller-manager",
-            ];
-            if others.iter().any(|o| name.contains(o)) {
-                return None;
-            }
-            let named = app == "prometheus" || name.contains("prometheus");
-            if !named {
-                return None;
-            }
-            let port = port_named(&["http-web", "web", "http"], &[9090, 80])?;
-            // kube-prometheus-stack's own Service, then the prometheus chart's, then the
-            // operator's headless one.
-            let mut score = 10;
-            if name.ends_with("-prometheus") || name == "prometheus" || name == "prometheus-k8s" {
-                score += 5;
-            }
-            if name == "prometheus-server" {
-                score += 4;
-            }
-            if headless {
-                score -= 3;
-            }
-            Some((score, port))
-        }
-        Tool::Grafana => {
-            let named = app == "grafana" || name == "grafana" || name.ends_with("-grafana");
-            if !named || name.contains("operator") || name.contains("image-renderer") {
-                return None;
-            }
-            Some((
-                10 - i32::from(headless) * 3,
-                port_named(&["http-web", "service", "http", "grafana"], &[80, 3000])?,
-            ))
-        }
-        Tool::Loki => {
-            let named =
-                app == "loki" || name == "loki" || name.starts_with("loki-") || name.ends_with("-loki");
-            let skip = [
-                "memberlist",
-                "headless",
-                "canary",
-                "cache",
-                "write",
-                "backend",
-                "ingester",
-                "distributor",
-                "compactor",
-                "index-gateway",
-                "ruler",
-                "query-scheduler",
-                "results",
-            ];
-            if !named || name.contains("promtail") || skip.iter().any(|s| name.contains(s)) {
-                return None;
-            }
-            let port = port_named(&["http-metrics", "http", "http-web"], &[3100, 80])?;
-            let mut score = 10;
-            if component == "gateway" || name.ends_with("-gateway") {
-                score += 5;
-            } else if component == "read" || name.ends_with("-read") || name.contains("query-frontend") {
-                score += 3;
-            }
-            if headless {
-                score -= 3;
-            }
-            Some((score, port))
-        }
     }
+
+    /// Three less for a headless Service, as its port reaches only one pod.
+    fn headless_penalty(&self) -> i32 {
+        i32::from(self.headless) * 3
+    }
+}
+
+/// How well a Service fits a tool: higher is better, `None` is not it.
+fn score(tool: Tool, service: &Service) -> Option<(i32, ServicePort)> {
+    let candidate = Candidate::of(service)?;
+    match tool {
+        Tool::Prometheus => prometheus_score(&candidate),
+        Tool::Grafana => grafana_score(&candidate),
+        Tool::Loki => loki_score(&candidate),
+        Tool::Alertmanager => alertmanager_score(&candidate),
+        Tool::ArgoCd => argocd_score(&candidate),
+    }
+}
+
+fn prometheus_score(c: &Candidate) -> Option<(i32, ServicePort)> {
+    let others = [
+        "alertmanager",
+        "operator",
+        "node-exporter",
+        "pushgateway",
+        "adapter",
+        "kube-state",
+        "blackbox",
+        "thanos-sidecar",
+        "config-reloader",
+        // kube-prometheus-stack names all of its Services after itself.
+        "grafana",
+        "kubelet",
+        "coredns",
+        "kube-proxy",
+        "kube-etcd",
+        "kube-scheduler",
+        "kube-controller-manager",
+    ];
+    let name = c.name;
+    if others.iter().any(|o| name.contains(o)) {
+        return None;
+    }
+    if c.app != "prometheus" && !name.contains("prometheus") {
+        return None;
+    }
+    let port = c.port(&["http-web", "web", "http"], &[9090, 80])?;
+    // kube-prometheus-stack's own Service, then the prometheus chart's, then the operator's
+    // headless one.
+    let mut score = 10 - c.headless_penalty();
+    if name.ends_with("-prometheus") || name == "prometheus" || name == "prometheus-k8s" {
+        score += 5;
+    }
+    if name == "prometheus-server" {
+        score += 4;
+    }
+    Some((score, port))
+}
+
+fn grafana_score(c: &Candidate) -> Option<(i32, ServicePort)> {
+    let name = c.name;
+    let named = c.app == "grafana" || name == "grafana" || name.ends_with("-grafana");
+    if !named || name.contains("operator") || name.contains("image-renderer") {
+        return None;
+    }
+    let port = c.port(&["http-web", "service", "http", "grafana"], &[80, 3000])?;
+    Some((10 - c.headless_penalty(), port))
+}
+
+fn loki_score(c: &Candidate) -> Option<(i32, ServicePort)> {
+    let name = c.name;
+    let named = c.app == "loki" || name == "loki" || name.starts_with("loki-") || name.ends_with("-loki");
+    let skip = [
+        "memberlist",
+        "headless",
+        "canary",
+        "cache",
+        "write",
+        "backend",
+        "ingester",
+        "distributor",
+        "compactor",
+        "index-gateway",
+        "ruler",
+        "query-scheduler",
+        "results",
+    ];
+    if !named || name.contains("promtail") || skip.iter().any(|s| name.contains(s)) {
+        return None;
+    }
+    let port = c.port(&["http-metrics", "http", "http-web"], &[3100, 80])?;
+    let mut score = 10 - c.headless_penalty();
+    if c.component == "gateway" || name.ends_with("-gateway") {
+        score += 5;
+    } else if c.component == "read" || name.ends_with("-read") || name.contains("query-frontend") {
+        score += 3;
+    }
+    Some((score, port))
+}
+
+/// kube-prometheus-stack's `…-alertmanager`, the prometheus chart's, or the operator's headless
+/// `alertmanager-operated`.
+fn alertmanager_score(c: &Candidate) -> Option<(i32, ServicePort)> {
+    let name = c.name;
+    let named = c.app == "alertmanager" || name.contains("alertmanager");
+    if !named || name.contains("operator") || name.contains("snmp") || name.contains("webhook") {
+        return None;
+    }
+    let port = c.port(&["http-web", "web", "http"], &[9093])?;
+    let mut score = 10 - c.headless_penalty();
+    if name.ends_with("-alertmanager") || name == "alertmanager" {
+        score += 5;
+    }
+    Some((score, port))
+}
+
+/// The API server and UI of Argo CD, `argocd-server` or a chart's `…-argocd-server`, over HTTPS
+/// when it offers it: it redirects plain HTTP there.
+fn argocd_score(c: &Candidate) -> Option<(i32, ServicePort)> {
+    let name = c.name;
+    let named = c.app == "argocd-server" || name == "argocd-server" || name.ends_with("-argocd-server");
+    if !named || name.contains("metrics") {
+        return None;
+    }
+    let port = c.port(&["https"], &[443]).or_else(|| c.port(&["http"], &[80]))?;
+    Some((10 - c.headless_penalty(), port))
 }
 
 /// The best Service for `tool`, if any.
@@ -815,29 +870,54 @@ pub(crate) async fn detect(
             logs_source: None,
         });
     }
+    items.extend(other_tools(resources, &services));
+    Integrations { items }
+}
+
+/// The tools Kubri does not ask for data: those of an API group, which are there when it is
+/// served, and those it only opens in the browser, found by their Service.
+fn other_tools(resources: &[ResourceInfo], services: &[Service]) -> Vec<Integration> {
+    let mut items = Vec::new();
     let served = |group: &str, plural: &str| {
         resources
             .iter()
             .any(|r| r.reference.group == group && r.reference.plural == plural)
     };
-    for (id, name, present) in [
+    // Found by their Service only, to open in the browser; Argo CD also by its API group, as
+    // Kubri may not be allowed to read its Service.
+    let alertmanager = best(Tool::Alertmanager, services);
+    let argocd = best(Tool::ArgoCd, services);
+    for (id, name, present, endpoint) in [
+        (
+            "alertmanager",
+            "Alertmanager",
+            alertmanager.is_some(),
+            alertmanager,
+        ),
         (
             "flux",
             "Flux",
             served("kustomize.toolkit.fluxcd.io", "kustomizations")
                 || served("helm.toolkit.fluxcd.io", "helmreleases"),
+            None,
         ),
-        ("argocd", "Argo CD", served("argoproj.io", "applications")),
+        (
+            "argocd",
+            "Argo CD",
+            served("argoproj.io", "applications") || argocd.is_some(),
+            argocd,
+        ),
         (
             "certManager",
             "cert-manager",
             served("cert-manager.io", "certificates"),
+            None,
         ),
     ] {
         items.push(Integration {
             id: id.into(),
             name: name.into(),
-            endpoint: None,
+            endpoint,
             source: if present { "found" } else { "missing" }.into(),
             version: None,
             error: None,
@@ -845,7 +925,7 @@ pub(crate) async fn detect(
             logs_source: None,
         });
     }
-    Integrations { items }
+    items
 }
 
 /// Where a tool tells its version, which also shows that it answers.
@@ -854,6 +934,8 @@ fn version_path(id: &str) -> Option<&'static str> {
         "prometheus" => Some("/api/v1/status/buildinfo"),
         "grafana" => Some("/api/health"),
         "loki" => Some("/loki/api/v1/status/buildinfo"),
+        "alertmanager" => Some("/api/v2/status"),
+        "argocd" => Some("/api/version"),
         _ => None,
     }
 }
@@ -871,9 +953,12 @@ pub(crate) async fn probe(client: &Client, integrations: &mut Integrations, graf
             Some(match endpoint.fetch(client, path, token).await {
                 Ok((text, scheme)) => {
                     let answer: Value = serde_json::from_str(&text).unwrap_or_default();
+                    // Prometheus and Loki, Grafana, Alertmanager, Argo CD.
                     let version = answer
                         .pointer("/data/version")
                         .or_else(|| answer.get("version"))
+                        .or_else(|| answer.pointer("/versionInfo/version"))
+                        .or_else(|| answer.get("Version"))
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     Ok((version, scheme))
@@ -1911,6 +1996,68 @@ mod tests {
         .unwrap();
         assert_eq!(settings.prometheus, OFF);
         assert_eq!(settings.grafana, "https://g.example.com");
+    }
+
+    #[test]
+    fn finds_alertmanager_and_argocd() {
+        let services = vec![
+            // kube-prometheus-stack: its own Service, and the operator's headless one.
+            service(
+                "monitoring",
+                "alertmanager-operated",
+                &[("app.kubernetes.io/name", "alertmanager")],
+                &[("http-web", 9093), ("tcp-mesh", 9094)],
+                true,
+            ),
+            service(
+                "monitoring",
+                "kps-alertmanager",
+                &[("app", "kube-prometheus-stack-alertmanager")],
+                &[("http-web", 9093), ("reloader-web", 8080)],
+                false,
+            ),
+            service("monitoring", "kps-operator", &[], &[("https", 443)], false),
+            // Argo CD's chart: the server, and its metrics beside it.
+            service(
+                "argocd",
+                "argo-argocd-server-metrics",
+                &[("app.kubernetes.io/name", "argocd-server-metrics")],
+                &[("http-metrics", 8083)],
+                false,
+            ),
+            service(
+                "argocd",
+                "argo-argocd-server",
+                &[("app.kubernetes.io/name", "argocd-server")],
+                &[("http", 80), ("https", 443)],
+                false,
+            ),
+        ];
+        let at = |namespace: &str, name: &str, port, https| Endpoint::Service {
+            namespace: namespace.into(),
+            name: name.into(),
+            port,
+            https,
+        };
+        assert_eq!(
+            best(Tool::Alertmanager, &services),
+            Some(at("monitoring", "kps-alertmanager", 9093, false))
+        );
+        assert_eq!(
+            best(Tool::Alertmanager, &services[..1]),
+            Some(at("monitoring", "alertmanager-operated", 9093, false))
+        );
+        assert_eq!(
+            best(Tool::ArgoCd, &services),
+            Some(at("argocd", "argo-argocd-server", 443, true))
+        );
+        // Neither is taken for Prometheus.
+        assert_eq!(best(Tool::Prometheus, &services), None);
+        let insecure = service("argocd", "argocd-server", &[], &[("http", 80)], false);
+        assert_eq!(
+            best(Tool::ArgoCd, &[insecure]),
+            Some(at("argocd", "argocd-server", 80, false))
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@ This update keeps port-forwards running through rollouts, shows what fails right
 - The Clusters page finds, sorts and filters clusters, and acts on them from a menu.
 - Contexts with the same name in different kubeconfig files all show, each named after its file.
 - Grafana dashboards can be pasted, with fixed values per context.
-- The Overview opens Grafana, Prometheus and Loki in the browser.
+- The Overview opens Grafana, Prometheus, Alertmanager, Loki and Argo CD in the browser.
 - Explain can use Antigravity.
 - AI agents can connect without turning anything on first.
 - The settings are on five pages.
