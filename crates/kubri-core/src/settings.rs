@@ -366,7 +366,8 @@ impl Default for DiffSettings {
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct AgentSettings {
-    /// Serve MCP over HTTP on localhost, from the running app. Over stdio it is always there.
+    /// Serve MCP over HTTP on localhost, from the running app; on unless turned off. Over stdio
+    /// it is always there.
     pub http: bool,
     /// The port of that endpoint in the desktop app; the web server uses its own port.
     pub port: u16,
@@ -377,7 +378,7 @@ pub struct AgentSettings {
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
-            http: false,
+            http: true,
             port: 7879,
             secrets: false,
         }

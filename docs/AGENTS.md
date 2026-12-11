@@ -8,7 +8,7 @@ This page is about agents using Kubri. For the other way round, where Kubri asks
 
 | | The agent starts Kubri (stdio) | Through the running Kubri (HTTP) |
 | --- | --- | --- |
-| Set up | The agent runs Kubri's program with `--mcp`: `kubri --mcp` for the desktop app, `kubri-server --mcp` for the server. | Turn on **Serve MCP on this computer**. The desktop app listens on `http://127.0.0.1:7879/mcp` (the port, shown once it is on, can be changed), the web server on its own address at `/mcp`. |
+| Set up | The agent runs Kubri's program with `--mcp`: `kubri --mcp` for the desktop app, `kubri-server --mcp` for the server. | Nothing: **Serve MCP on this computer** is on unless you turn it off. The desktop app listens on `http://127.0.0.1:7879/mcp` (the port can be changed), the web server on its own address at `/mcp`. |
 | Sign-in | None: it runs as you, on your computer. | A token, sent as `Authorization: Bearer …`. **New token** makes another and locks out the old one. |
 | Changes | Never: no Kubri window can confirm them. | Only on contexts that allow them, each one confirmed in the Kubri window. |
 
