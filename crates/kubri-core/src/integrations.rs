@@ -307,6 +307,10 @@ async fn direct(url: &str, path: &str, token: Option<&str>) -> Result<String> {
         if wants_certificate(&text) {
             return Err(Error::Integration(no_certificate(url)));
         }
+        // A sign-in Kubri cannot give: the browser has its own.
+        if matches!(status.as_u16(), 401 | 403) && token.is_none_or(str::is_empty) {
+            return Err(Error::Integration(no_sign_in(url)));
+        }
         return Err(Error::Integration(format!(
             "{url} answered {}: {}",
             status.as_u16(),
@@ -325,11 +329,40 @@ fn wants_certificate(text: &str) -> bool {
         || text.contains("certificate required")
 }
 
+/// How the messages of a tool only the browser can reach end.
+const BROWSER_STILL_OPENS: &str = "; your browser can still open it";
+
 /// Why a tool behind a client certificate does not answer Kubri.
 fn no_certificate(label: &str) -> String {
-    format!(
-        "{label} asks for a client certificate, which Kubri does not send; your browser can still open it"
-    )
+    format!("{label} asks for a client certificate, which Kubri does not send{BROWSER_STILL_OPENS}")
+}
+
+/// Why a tool that wants a sign-in does not answer Kubri, which has no token for it.
+fn no_sign_in(label: &str) -> String {
+    format!("{label} asks for a sign-in, which Kubri does not have{BROWSER_STILL_OPENS}")
+}
+
+/// Why only the browser reaches a tool, which is up: it has what Kubri lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BrowserOnly {
+    /// The tool wants a client certificate, which Kubri does not send.
+    Certificate,
+    /// The tool wants a sign-in; a token in the settings lets Kubri in.
+    SignIn,
+}
+
+/// Whether `error` says that only the browser reaches the tool, and why, rather than that the
+/// tool is down.
+fn browser_only(error: &str) -> Option<BrowserOnly> {
+    if error.ends_with(&no_certificate("")) {
+        Some(BrowserOnly::Certificate)
+    } else if error.ends_with(&no_sign_in("")) {
+        Some(BrowserOnly::SignIn)
+    } else {
+        None
+    }
 }
 
 /// Why a GET through the API server's service proxy failed.
@@ -395,6 +428,16 @@ pub struct Integration {
     pub version: Option<String>,
     /// Why it cannot be used, when it was found but did not answer.
     pub error: Option<String>,
+    /// Why it did not answer Kubri when it wants a client certificate or a sign-in, which the
+    /// browser has: links to it still work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub browser_only: Option<BrowserOnly>,
+    /// For Grafana, the Loki data source its logs in Explore come from, by name, as found in
+    /// Grafana when the settings name none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub logs_source: Option<String>,
 }
 
 /// What the cluster runs, as the integrations page shows it.
@@ -726,6 +769,8 @@ pub(crate) async fn detect(
             source: source.into(),
             version: None,
             error: None,
+            browser_only: None,
+            logs_source: None,
         });
     }
     let served = |group: &str, plural: &str| {
@@ -754,6 +799,8 @@ pub(crate) async fn detect(
             source: if present { "found" } else { "missing" }.into(),
             version: None,
             error: None,
+            browser_only: None,
+            logs_source: None,
         });
     }
     Integrations { items }
@@ -802,7 +849,10 @@ pub(crate) async fn probe(client: &Client, integrations: &mut Integrations, graf
                     *https = tls;
                 }
             }
-            Some(Err(err)) => item.error = Some(err),
+            Some(Err(err)) => {
+                item.browser_only = browser_only(&err);
+                item.error = Some(err);
+            }
             None => {}
         }
     }
@@ -868,6 +918,18 @@ fn restart_markers(pod: &Value) -> Vec<Marker> {
         .collect()
 }
 
+/// Grafana's frontend settings, with its data sources, or `None` when it does not answer in a few
+/// seconds: a Grafana that needs a login or a client certificate answers no one but the browser.
+async fn grafana_settings(client: &Client, endpoint: &Endpoint, token: Option<&str>) -> Option<Value> {
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        endpoint.get_json(client, "/api/frontend/settings", token),
+    )
+    .await
+    .ok()?
+    .ok()
+}
+
 /// Why a member of a team cannot give a tool's URL.
 pub(crate) const NO_TEAM_URL: &str = "On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.";
 
@@ -889,6 +951,15 @@ impl crate::Kubri {
         if fresh {
             let token = Some(settings.grafana_token.as_str()).filter(|t| !t.is_empty());
             probe(&session.proxy_client, &mut found, token).await;
+            if settings.grafana_logs.is_empty()
+                && let Some(grafana) = found.items.iter_mut().find(|i| i.id == "grafana")
+                && grafana.error.is_none()
+                && let Some(endpoint) = &grafana.endpoint
+            {
+                grafana.logs_source = grafana_settings(&session.proxy_client, endpoint, token)
+                    .await
+                    .and_then(|settings| grafana::loki_source_name(&settings));
+            }
         }
         *cached = Some((settings, found.clone()));
         Ok(found)
@@ -1357,15 +1428,9 @@ impl crate::Kubri {
             return found.clone();
         }
         let token = Some(settings.grafana_token.as_str()).filter(|t| !t.is_empty());
-        // A Grafana that needs a login or a client certificate answers no one but the browser.
-        let found = tokio::time::timeout(
-            Duration::from_secs(5),
-            endpoint.get_json(&session.proxy_client, "/api/frontend/settings", token),
-        )
-        .await
-        .ok()
-        .and_then(|answer| answer.ok())
-        .and_then(|settings| grafana::loki_source(&settings));
+        let found = grafana_settings(&session.proxy_client, endpoint, token)
+            .await
+            .and_then(|settings| grafana::loki_source(&settings));
         *cached = Some((endpoint.clone(), settings.grafana_token.clone(), found.clone()));
         found
     }
@@ -1863,6 +1928,8 @@ mod tests {
                 source: "found".into(),
                 version: None,
                 error: None,
+                browser_only: None,
+                logs_source: None,
             }],
         };
         probe(&client, &mut found, None).await;
@@ -1906,6 +1973,8 @@ mod tests {
                 source: "found".into(),
                 version: None,
                 error: None,
+                browser_only: None,
+                logs_source: None,
             }],
         };
         probe(&client, &mut found, None).await;
@@ -1971,6 +2040,15 @@ mod tests {
 
     /// A server that answers every request as nginx does without a client certificate.
     async fn nginx_wanting_a_certificate() -> String {
+        answering(
+            "400 Bad Request",
+            "<html><head><title>400 No required SSL certificate was sent</title></head></html>",
+        )
+        .await
+    }
+
+    /// A server that answers every request with `status` and `body`.
+    async fn answering(status: &'static str, body: &'static str) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -1979,10 +2057,8 @@ mod tests {
                 tokio::spawn(async move {
                     let mut buffer = [0u8; 4096];
                     let _ = socket.read(&mut buffer).await;
-                    let body =
-                        "<html><head><title>400 No required SSL certificate was sent</title></head></html>";
                     let answer = format!(
-                        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = socket.write_all(answer.as_bytes()).await;
@@ -2025,5 +2101,49 @@ mod tests {
         let text = behind.get(&client, "/api/health", None).await.unwrap();
         assert!(text.contains("11.3.0"));
         assert_eq!(log.locked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_grafana_only_the_browser_reaches_is_not_called_down() {
+        let (client, _) = crate::testing::client(|_| (500, String::new()));
+        let grafana = |url: String| Integrations {
+            items: vec![Integration {
+                id: "grafana".into(),
+                name: "Grafana".into(),
+                endpoint: Some(Endpoint::Url { url, behind: None }),
+                source: "settings".into(),
+                version: None,
+                error: None,
+                browser_only: None,
+                logs_source: None,
+            }],
+        };
+        let mut found = grafana(nginx_wanting_a_certificate().await);
+        probe(&client, &mut found, None).await;
+        assert_eq!(
+            found.items[0].browser_only,
+            Some(BrowserOnly::Certificate),
+            "{:?}",
+            found.items[0].error
+        );
+
+        let sign_in = answering("401 Unauthorized", r#"{"message":"Unauthorized"}"#).await;
+        let mut found = grafana(sign_in.clone());
+        probe(&client, &mut found, None).await;
+        assert_eq!(found.items[0].browser_only, Some(BrowserOnly::SignIn));
+        assert_eq!(
+            found.items[0].error.as_deref(),
+            Some(
+                format!(
+                    "{sign_in} asks for a sign-in, which Kubri does not have; your browser can still open it"
+                )
+                .as_str()
+            )
+        );
+        // A token it refuses is a mistake to fix, not a sign-in only the browser has.
+        let mut found = grafana(sign_in);
+        probe(&client, &mut found, Some("glsa_wrong")).await;
+        assert_eq!(found.items[0].browser_only, None);
+        assert!(found.items[0].error.as_deref().unwrap().contains("answered 401"));
     }
 }

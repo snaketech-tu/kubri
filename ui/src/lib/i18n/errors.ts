@@ -69,6 +69,7 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		'Revision {0}',
 		// Why Prometheus, Grafana or Loki does not answer.
 		'{0} asks for a client certificate, which Kubri does not send; your browser can still open it',
+		'{0} asks for a sign-in, which Kubri does not have; your browser can still open it',
 		'{0} answered {1} through the API server: {2}',
 		'{0} has no ready pod to answer',
 		'{0} did not answer in time',

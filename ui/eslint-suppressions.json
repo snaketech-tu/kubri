@@ -531,26 +531,6 @@
       "count": 2
     }
   },
-  "src/lib/components/IntegrationsView.svelte": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
-    "svelte/no-navigation-without-resolve": {
-      "count": 1
-    },
-    "svelte/prefer-writable-derived": {
-      "count": 1
-    }
-  },
   "src/lib/components/KindsView.svelte": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -1193,7 +1173,7 @@
   },
   "src/lib/objects.ts": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2

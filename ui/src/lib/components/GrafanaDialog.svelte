@@ -23,7 +23,7 @@
 
 	function setUp() {
 		close();
-		app.showIntegrations();
+		app.showIntegrations('grafana');
 	}
 </script>
 
