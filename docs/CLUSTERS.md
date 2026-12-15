@@ -146,7 +146,7 @@ Without a kubeconfig Kubri can use, the start page offers these ways on:
 - **Open the demo** opens a snapshot of a small shop that comes with Kubri: Deployments, a StatefulSet, a CronJob, an Ingress, a Helm release, a pod in a crash loop, one that cannot pull its image, logs and events. Like every [snapshot](SNAPSHOTS.md), it is read-only.
 - **Try again** reads the kubeconfig files again, for when you made one meanwhile.
 
-The demo also runs in the browser, with nothing to install: [snaketech-tu.github.io/kubri/demo](https://snaketech-tu.github.io/kubri/demo/).
+The demo also runs in the browser, with nothing to install: [kubri.snaketech.eu/demo](https://kubri.snaketech.eu/demo/).
 
 ## Limiting namespaces
 

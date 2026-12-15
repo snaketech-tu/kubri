@@ -83,6 +83,9 @@ jobs:
           cp -r site/. _site/
           cp -r ui/build _site/demo
           cp "$RUNNER_TEMP/demo-recording.json" _site/demo/
+          # Search engines list the landing page, not the app behind it.
+          sed -i 's#<head>#<head>\n\t\t<meta name="robots" content="noindex" />#' _site/demo/index.html
+          grep -q 'content="noindex"' _site/demo/index.html
           cp docs/assets/kubri-logo.svg docs/assets/kubri-logo-dark.svg docs/assets/kubri-link.svg _site/assets/
           cp docs/assets/screenshots/{overview,logs,xray,palette}.png _site/assets/
           cp docs/assets/kubri-tour-light.gif docs/assets/kubri-tour-dark.gif _site/assets/

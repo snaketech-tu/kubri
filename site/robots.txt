@@ -1,0 +1,4 @@
+User-agent: *
+Disallow:
+
+Sitemap: https://kubri.snaketech.eu/sitemap.xml
