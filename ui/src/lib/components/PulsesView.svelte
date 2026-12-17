@@ -356,6 +356,8 @@
 					<span class="tag warn" role="status"><Icon name="warning" size={14} />{plural(attention.length, '{n} needs attention', '{n} need attention')}</span>
 				{:else if health?.health}
 					<span class="health" role="status"><HealthIcon health={health.health} size={11} />{health.summary}</span>
+				{:else if health?.limited}
+					<span class="health" role="status"><Icon name="lock" size={12} />{health.summary}</span>
 				{/if}
 				{#if updated}
 					<span class="live" title={t('Refreshes every {seconds} seconds', { seconds: REFRESH_MS / 1000 })}>

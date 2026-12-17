@@ -4,7 +4,7 @@ import { t } from './i18n';
 import { store, stored } from './storage';
 
 /** Where a context stands on the Clusters page; the pills above the cards filter by it. */
-export type FleetCategory = 'ok' | 'warning' | 'failed' | 'unreachable' | 'signIn' | 'notChecked' | 'checking';
+export type FleetCategory = 'ok' | 'limited' | 'warning' | 'failed' | 'unreachable' | 'signIn' | 'notChecked' | 'checking';
 export type FleetFilter = 'all' | Exclude<FleetCategory, 'checking'>;
 
 export const FLEET_SORTS = ['name', 'problems', 'production', 'cpu', 'memory'] as const;
@@ -36,7 +36,9 @@ export function categoryOf(entry: FleetEntry): FleetCategory {
 	if (entry.failed) return 'unreachable';
 	if (!c) return entry.checking ? 'checking' : 'notChecked';
 	if (!c.version) return c.problem === 'signIn' ? 'signIn' : 'unreachable';
-	return fleetState(c).health ?? 'checking';
+	const state = fleetState(c);
+	if (state.limited) return 'limited';
+	return state.health ?? 'checking';
 }
 
 /** The health icon for a category; null while it is not known yet. */
@@ -49,6 +51,7 @@ export function healthOf(category: FleetCategory): Health | null {
 		case 'unreachable':
 		case 'signIn':
 			return 'failed';
+		case 'limited':
 		case 'notChecked':
 		case 'checking':
 			return null;
@@ -87,8 +90,17 @@ export function shareOf(cluster: FleetCluster | null, resource: 'cpu' | 'memory'
 	return capacity > 0 ? reserved / capacity : null;
 }
 
-/** Problems first: failing workloads, then clusters that do not answer, then warnings. */
-const RANK: Record<FleetCategory, number> = { failed: 0, signIn: 1, unreachable: 1, warning: 2, checking: 3, notChecked: 3, ok: 4 };
+/** Problems first: failing workloads, then clusters that do not answer, then warnings, then limited access. */
+const RANK: Record<FleetCategory, number> = {
+	failed: 0,
+	signIn: 1,
+	unreachable: 1,
+	warning: 2,
+	limited: 3,
+	checking: 4,
+	notChecked: 4,
+	ok: 5
+};
 
 const byTitle = (a: FleetEntry, b: FleetEntry) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
 const byRank = (a: FleetEntry, b: FleetEntry) => RANK[categoryOf(a)] - RANK[categoryOf(b)];
@@ -124,7 +136,7 @@ export function filterEntries(entries: FleetEntry[], filter: FleetFilter, query:
 
 /** How many contexts stand where, for the pills. */
 export function tallyOf(entries: FleetEntry[]): Record<FleetCategory, number> {
-	const tally: Record<FleetCategory, number> = { ok: 0, warning: 0, failed: 0, unreachable: 0, signIn: 0, notChecked: 0, checking: 0 };
+	const tally: Record<FleetCategory, number> = { ok: 0, limited: 0, warning: 0, failed: 0, unreachable: 0, signIn: 0, notChecked: 0, checking: 0 };
 	for (const entry of entries) tally[categoryOf(entry)]++;
 	return tally;
 }

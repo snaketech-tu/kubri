@@ -79,10 +79,10 @@ describe('categoryOf and summaryOf', () => {
 		expect(summaryOf(skipped)).toBe('Not checked');
 	});
 
-	it('says when pods may not be listed across the cluster', () => {
+	it('marks clusters with restricted listing permissions as limited access', () => {
 		const forbidden = entry('rbac', { cluster: cluster({ forbidden: true, kinds: [kind('Node', 1), kind('Pod', 0, 0, 'forbidden')] }) });
-		expect(summaryOf(forbidden)).toBe('Reachable, but pods may not be listed across the cluster');
-		expect(categoryOf(forbidden)).toBe('warning');
+		expect(summaryOf(forbidden)).toBe('Limited access');
+		expect(categoryOf(forbidden)).toBe('limited');
 	});
 
 	it('counts a context that could not be asked as unreachable', () => {
@@ -107,7 +107,18 @@ describe('filterEntries', () => {
 
 describe('sortEntries', () => {
 	it('puts problems first, then names', () => {
-		expect(names(sortEntries(all, 'problems'))).toEqual(['c-failing', 'a-down', 'd-signed-out', 'e-vpn', 'b-healthy', 'f-prod']);
+		const limited = entry('g-limited', { cluster: cluster({ kinds: [kind('Node', 0, 0, 'forbidden'), kind('Pod', 10)] }) });
+		const warned = entry('h-warned', { cluster: cluster({ kinds: [kind('Node', 3), { ...kind('Pod', 9), warning: 1, total: 10 }] }) });
+		expect(names(sortEntries([...all, limited, warned], 'problems'))).toEqual([
+			'c-failing',
+			'a-down',
+			'd-signed-out',
+			'h-warned',
+			'g-limited',
+			'e-vpn',
+			'b-healthy',
+			'f-prod'
+		]);
 	});
 
 	it('puts production first', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FleetCluster, KindPulse } from './api';
-import { connectError, eachLimited, fleetState, serverHost, workloads } from './fleet';
+import { connectError, eachLimited, fleetState, isForbidden, listingIssues, listingTooltip, serverHost, workloads } from './fleet';
 
 const kind = (k: string, ok: number, warning = 0, failed = 0, error: string | null = null): KindPulse => ({
 	kind: k,
@@ -33,28 +33,53 @@ describe('fleetState', () => {
 		expect(fleetState(cluster([kind('Node', 3), kind('Pod', 39, 1)]))).toEqual({ health: 'warning', summary: '1 pod not ready' });
 	});
 
-	it('warns when reachable but not listable', () => {
-		expect(fleetState(cluster([kind('Node', 0, 0, 0, 'forbidden'), kind('Pod', 0, 0, 0, 'forbidden')])).health).toBe('warning');
+	it('marks permission restrictions as limited access, and other listing errors as warnings', () => {
+		expect(fleetState(cluster([kind('Node', 0, 0, 0, 'forbidden'), kind('Pod', 0, 0, 0, 'forbidden')]))).toEqual({
+			health: null,
+			limited: true,
+			summary: 'Limited access'
+		});
 		expect(fleetState(cluster([], { error: 'timed out while listing nodes and pods' })).health).toBe('warning');
+		expect(fleetState(cluster([kind('Node', 0, 0, 0, 'internal server error'), kind('Pod', 4)])).health).toBe('warning');
 	});
 
 	it('does not hold nodes it may not list against someone limited to namespaces', () => {
 		const kinds = [kind('Node', 0, 0, 0, 'forbidden'), kind('Pod', 4), kind('Deployment', 2)];
 		expect(fleetState(cluster(kinds, { namespaces: ['shop'] }))).toEqual({ health: 'ok', summary: 'Healthy' });
-		expect(fleetState(cluster(kinds)).health).toBe('warning');
+		expect(fleetState(cluster(kinds))).toEqual({ health: null, limited: true, summary: 'Limited access' });
 	});
 
 	it('does not call a cluster healthy when its pods could not all be counted', () => {
 		const refused = kind('Pod', 0, 0, 0, 'pods is forbidden');
 		expect(fleetState(cluster([kind('Node', 3), refused], { forbidden: true }))).toEqual({
-			health: 'warning',
-			summary: 'Reachable, but pods may not be listed across the cluster'
+			health: null,
+			limited: true,
+			summary: 'Limited access'
 		});
 		// One namespace of the settings refused, the others counted.
 		expect(fleetState(cluster([kind('Node', 3), refused, kind('Deployment', 2)]))).toEqual({
-			health: 'warning',
-			summary: 'Reachable, but not everything could be listed'
+			health: null,
+			limited: true,
+			summary: 'Limited access'
 		});
+	});
+});
+
+describe('listingIssues', () => {
+	it('collects restricted kinds and omits node errors when namespaces are set', () => {
+		const kinds = [
+			kind('Node', 0, 0, 0, 'nodes is forbidden'),
+			kind('Pod', 0, 0, 0, 'pods is forbidden'),
+			kind('Deployment', 2)
+		];
+		expect(listingIssues(cluster(kinds, { forbidden: true }))).toEqual([
+			{ label: 'Nodes', error: 'nodes is forbidden', forbidden: true },
+			{ label: 'Pods', error: 'pods is forbidden', forbidden: true }
+		]);
+		expect(listingIssues(cluster([kind('Node', 0, 0, 0, 'nodes is forbidden'), kind('Pod', 4)], { namespaces: ['shop'] }))).toEqual([]);
+		expect(listingTooltip(cluster(kinds, { forbidden: true }))).toBe('Nodes: nodes is forbidden\nPods: pods is forbidden');
+		expect(isForbidden('HTTP 403')).toBe(true);
+		expect(isForbidden('timed out')).toBe(false);
 	});
 });
 

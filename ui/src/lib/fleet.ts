@@ -4,12 +4,29 @@ import type { FleetCluster, Health, KindPulse } from './api';
 
 /** How a context is doing on the fleet page, and the words for it. */
 export interface FleetState {
-	/** Null while it is being checked. */
+	/** Null while it is being checked, or when reachable with limited permissions. */
 	health: Health | null;
-	/** `Unreachable`, `2 pods failing`, `Healthy`. */
+	/** `Unreachable`, `2 pods failing`, `Healthy`, `Limited access`. */
 	summary: string;
 	/** The API server did not answer: a different problem from failing workloads. */
 	unreachable?: boolean;
+	/** Reachable and nothing listed fails or warns, but permissions kept some or all kinds from being listed. */
+	limited?: boolean;
+}
+
+/** One resource kind (or the check itself) that could not be listed for a reachable cluster. */
+export interface ListingIssue {
+	/** Display label for the kind (`Nodes`, `Pods`, `Workloads`), or null for a check-level error. */
+	label: string | null;
+	/** Cleaned error message from the cluster. */
+	error: string;
+	/** Whether RBAC refused the request (HTTP 403 / forbidden). */
+	forbidden: boolean;
+}
+
+/** Whether an API error message says the user lacks RBAC permissions. */
+export function isForbidden(error: string): boolean {
+	return /\b403\b|forbidden/i.test(error);
 }
 
 const WORKLOADS = ['Deployment', 'StatefulSet', 'DaemonSet'];
@@ -57,16 +74,51 @@ export function fleetState(cluster: FleetCluster | null): FleetState {
 }
 
 /**
- * A cluster where nothing fails: healthy when everything could be counted. Counts that could
- * not be had may hide what fails, so then it needs a look.
+ * A cluster where nothing fails: healthy when everything could be counted. Permission errors
+ * show as limited access rather than warning every card; other listing failures still warn.
  */
 function listedState(cluster: FleetCluster, counted: (KindPulse | null | undefined)[]): FleetState {
 	const partly = t('Reachable, but not everything could be listed');
-	if (cluster.forbidden) return { health: 'warning', summary: t('Reachable, but pods may not be listed across the cluster') };
 	if (cluster.error) return { health: 'warning', summary: partly };
-	if (cluster.kinds.every((k) => k.error)) return { health: 'warning', summary: t('Reachable, nothing may be listed') };
-	if (counted.some((k) => k?.error)) return { health: 'warning', summary: partly };
-	return { health: 'ok', summary: t('Healthy') };
+	const errors = counted.filter((k): k is KindPulse => !!k?.error);
+	if (!cluster.forbidden && !errors.length) return { health: 'ok', summary: t('Healthy') };
+	if (errors.every((k) => isForbidden(k.error ?? ''))) {
+		return { health: null, limited: true, summary: t('Limited access') };
+	}
+	return { health: 'warning', summary: partly };
+}
+
+/**
+ * What could not be listed for a reachable cluster, for the card's quiet details and table tooltips.
+ * When namespaces are configured for the context, cluster-scoped node errors are omitted here
+ * (hovering the Nodes count still shows the error).
+ */
+export function listingIssues(cluster: FleetCluster | null): ListingIssue[] {
+	if (!cluster?.version) return [];
+	const issues: ListingIssue[] = [];
+	const nodes = cluster.namespaces?.length ? null : cluster.kinds.find((k) => k.kind === 'Node');
+	const pods = cluster.kinds.find((k) => k.kind === 'Pod');
+	const work = workloads(cluster.kinds);
+	const pairs: [string, KindPulse | null | undefined, boolean][] = [
+		[t('Nodes'), nodes, false],
+		[t('Pods'), pods, !!cluster.forbidden],
+		[t('Workloads'), work, false]
+	];
+	for (const [label, kind, denied] of pairs) {
+		if (!kind?.error) continue;
+		issues.push({ label, error: connectError(kind.error), forbidden: denied || isForbidden(kind.error) });
+	}
+	if (cluster.error) {
+		issues.push({ label: null, error: connectError(cluster.error), forbidden: isForbidden(cluster.error) });
+	}
+	return issues;
+}
+
+/** Multi-line tooltip text for a reachable cluster's listing issues, or undefined when none. */
+export function listingTooltip(cluster: FleetCluster | null): string | undefined {
+	const issues = listingIssues(cluster);
+	if (!issues.length) return undefined;
+	return issues.map((i) => (i.label ? `${i.label}: ${i.error}` : i.error)).join('\n');
 }
 
 /** A connection error without the layers of the HTTP client it went through. */

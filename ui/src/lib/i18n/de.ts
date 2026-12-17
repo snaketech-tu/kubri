@@ -358,7 +358,7 @@ const de: Record<string, string> = {
 	'{n} pod not ready': '{n} Pod nicht bereit',
 	'{n} pods not ready': '{n} Pods nicht bereit',
 	'Reachable, but not everything could be listed': 'Erreichbar, aber nicht alles ließ sich auflisten',
-	'Reachable, nothing may be listed': 'Erreichbar, aber nichts darf aufgelistet werden',
+	'Limited access': 'Eingeschränkter Zugriff',
 	'Healthy': 'Gesund',
 
 	// Overview helpers
@@ -2300,6 +2300,7 @@ const de: Record<string, string> = {
 	'Add clusters…': 'Cluster hinzufügen…',
 	'No contexts in your kubeconfig.': 'Keine Kontexte in deiner kubeconfig.',
 	'{ok} healthy': '{ok} gesund',
+	'{limited} with limited access': '{limited} mit eingeschränktem Zugriff',
 	'{warning} need a look': '{warning} brauchen einen Blick',
 	'{failed} with failing workloads': '{failed} mit fehlschlagenden Workloads',
 	'{unreachable} unreachable': '{unreachable} nicht erreichbar',
@@ -2343,7 +2344,8 @@ const de: Record<string, string> = {
 	'Timed out': 'Zeitüberschreitung',
 	'Kubeconfig problem': 'Problem mit der kubeconfig',
 	'Not checked automatically': 'Nicht automatisch geprüft',
-	'Reachable, but pods may not be listed across the cluster': 'Erreichbar, aber Pods dürfen nicht im ganzen Cluster aufgelistet werden',
+	'{kinds} not listed': '{kinds} nicht aufgelistet',
+	'Could not list all resources': 'Nicht alle Ressourcen aufgelistet',
 	'{kind} {name} is not there': '{kind} {name} gibt es nicht',
 	'How the objects in {namespace} connect, from Ingresses to the nodes their pods run on': 'Wie die Objekte in {namespace} zusammenhängen, von Ingresses bis zu den Nodes, auf denen ihre Pods laufen',
 	'How the objects in all namespaces connect, from Ingresses to the nodes their pods run on': 'Wie die Objekte in allen Namespaces zusammenhängen, von Ingresses bis zu den Nodes, auf denen ihre Pods laufen',

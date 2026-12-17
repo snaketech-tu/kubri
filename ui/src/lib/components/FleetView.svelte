@@ -4,7 +4,7 @@
 	import { plural, t } from '../i18n';
 	import { every } from '../poll';
 	import { backend, type ContextSettings, type FleetCluster, type KindPulse, type ResourceRef } from '../api';
-	import { eachLimited, workloads } from '../fleet';
+	import { eachLimited, listingTooltip, workloads } from '../fleet';
 	import {
 		categoryOf,
 		filterEntries,
@@ -116,6 +116,7 @@
 	/** The pills, in the order they show. */
 	const PILLS: { key: Exclude<FleetFilter, 'all'>; text: (n: number) => string }[] = [
 		{ key: 'ok', text: (n) => t('{ok} healthy', { ok: n }) },
+		{ key: 'limited', text: (n) => t('{limited} with limited access', { limited: n }) },
 		{ key: 'warning', text: (n) => t('{warning} need a look', { warning: n }) },
 		{ key: 'failed', text: (n) => t('{failed} with failing workloads', { failed: n }) },
 		{ key: 'unreachable', text: (n) => t('{unreachable} unreachable', { unreachable: n }) },
@@ -461,7 +462,9 @@
 				{#if tally[pill.key] || filter === pill.key}
 					{@const health = pillHealth(pill.key)}
 					<button class="pill" data-pill={pill.key} aria-pressed={filter === pill.key} onclick={() => pick(pill.key)}>
-						{#if health}<HealthIcon {health} />{:else}<Icon name="pending" size={13} />{/if}
+						{#if health}<HealthIcon {health} />
+						{:else if pill.key === 'limited'}<Icon name="lock" size={12} />
+						{:else}<Icon name="pending" size={13} />{/if}
 						{pill.text(tally[pill.key])}
 					</button>
 				{/if}
@@ -517,7 +520,9 @@
 								{@const nodes = c?.kinds.find((k) => k.kind === 'Node')}
 								{@const pods = c?.kinds.find((k) => k.kind === 'Pod')}
 								{@const work = c ? workloads(c.kinds) : null}
-								{@const health = healthOf(categoryOf(entry))}
+								{@const category = categoryOf(entry)}
+								{@const health = healthOf(category)}
+								{@const stateTip = c?.error ?? entry.failed ?? listingTooltip(c)}
 								{@const color = app.prefs.contextSettingsOf(entry.name).color}
 								<tr
 									data-card={entry.name}
@@ -536,14 +541,18 @@
 										{#if entry.label}<span class="tag" class:prod={entry.production}>{entry.label}</span>{/if}
 										</span>
 									</td>
-									<td class="state {health ?? ''}" title={c?.error ?? entry.failed ?? undefined}>
-										{#if health}<HealthIcon {health} size={11} />{:else}<Icon name="pending" size={13} />{/if}
-										{summaryOf(entry)}
+									<td class="state {category === 'limited' ? 'limited' : (health ?? '')}" title={stateTip}>
+										<span class="state-cell">
+											{#if health}<HealthIcon {health} size={11} />
+											{:else if category === 'limited'}<Icon name="lock" size={12} />
+											{:else}<Icon name="pending" size={13} />{/if}
+											{summaryOf(entry)}
+										</span>
 									</td>
 									<td class="mono">{c?.version ?? '—'}</td>
-									<td class="num" title={nodes?.error ?? undefined}>{counted(nodes)}</td>
-									<td class="num" title={pods?.error ?? undefined}>{counted(pods)}</td>
-									<td class="num" title={work?.error ?? undefined}>{counted(work)}</td>
+									<td class="num" class:missing={!!nodes?.error} title={nodes?.error ?? undefined}>{counted(nodes)}</td>
+									<td class="num" class:missing={!!pods?.error} title={pods?.error ?? undefined}>{counted(pods)}</td>
+									<td class="num" class:missing={!!work?.error} title={work?.error ?? undefined}>{counted(work)}</td>
 									<td class="num">{shareText(shareOf(c, 'cpu'))}</td>
 									<td class="num">{shareText(shareOf(c, 'memory'))}</td>
 									<td class="num">{c?.version ? `${c.millis} ms` : '—'}</td>
@@ -651,6 +660,12 @@
 		background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
 		color: var(--accent-strong);
 	}
+	.pill :global(svg.icon) {
+		color: var(--text-muted);
+	}
+	.pill[aria-pressed='true'] :global(svg.icon) {
+		color: inherit;
+	}
 	.pill.clear {
 		border-style: dashed;
 		color: var(--text-muted);
@@ -713,6 +728,9 @@
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}
+	.num.missing {
+		color: var(--text-muted);
+	}
 	.title {
 		display: flex;
 		align-items: center;
@@ -755,11 +773,19 @@
 		background: color-mix(in srgb, var(--bad) 12%, var(--surface-1));
 		color: var(--bad);
 	}
+	.state-cell {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
 	.state.failed {
 		color: var(--bad);
 	}
 	.state.warning {
 		color: var(--warn);
+	}
+	.state.limited {
+		color: var(--text-muted);
 	}
 	.end {
 		width: 1%;
