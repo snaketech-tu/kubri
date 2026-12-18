@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1 — 2026-12-18
+
+- **Calmer limited-access clusters.** On the Clusters page, contexts where permissions keep some or all kinds from being listed now show as **Limited access** with a muted lock instead of a yellow warning on every card and row. Clicking the quiet note below the counts opens the details and, when pods cannot be listed across the cluster, links to **Context settings…**. A **with limited access** filter pill sits above the list, real workload warnings sort ahead of limited-access clusters, and contexts limited to specific namespaces no longer show a node-permission error on healthy cards. See [Clusters](docs/CLUSTERS.md).
+- **Updated dependencies**, among them kube 5.3, rusqlite 0.44, serde-saphyr 3.0, Svelte 5.60 and Vite 8.4.
+
 ## 1.15.0 — 2026-12-11
 
 - **Port-forwards keep working through rollouts.** A forward to a Service or workload uses the newest ready pod and moves to another as soon as its pod goes away or stops being ready. Without a ready pod it starts anyway and waits for one. Each forward shows its pod, where it moved from, its connections and the bytes it sent, and has **Reconnect**. **Stop all** stops every forward. See [Create and change](docs/CREATE.md).
