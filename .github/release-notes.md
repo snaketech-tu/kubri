@@ -1,21 +1,13 @@
 ## What's new
 
-This update keeps port-forwards running through rollouts, shows what fails right now, and makes many clusters easier to handle.
+This update makes clusters with restricted permissions calmer on the Clusters page and updates dependencies.
 
-- Port-forwards move to a new pod when theirs goes away, and wait for one when none is ready.
-- Port-forward groups start together and can be shared with a team as a file kept in git.
-- Lists, the Describe tab and the status bar show the port-forwards that run.
-- Needs attention lists what fails right now, not only warnings.
-- The Clusters page finds, sorts and filters clusters, and acts on them from a menu.
-- Contexts with the same name in different kubeconfig files all show, each named after its file.
-- Grafana dashboards can be pasted, with fixed values per context.
-- The Overview opens Grafana, Prometheus, Alertmanager, Loki and Argo CD in the browser.
-- Explain can use Antigravity.
-- AI agents can connect without turning anything on first.
-- The settings are on five pages.
-- The desktop app can offer betas of the next release, under **Updates** in the settings.
+- Clusters where permissions keep some or all resources from being listed now show as **Limited access** with expandable details instead of yellow warning text on every card and table row.
+- Real workload warnings stand out on their own, sort ahead of limited-access clusters, and have their own filter pill separate from **with limited access**.
+- Contexts limited to specific namespaces no longer show a node-permission error on healthy cards.
+- Updated Rust and UI dependencies, including kube 5.3, rusqlite 0.44 and Svelte 5.60.
 
-Nothing needs doing when you update. The Grafana token moves to its own file, so if you go back to 1.14.1, type it again.
+Nothing needs doing when you update.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 
