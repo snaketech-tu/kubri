@@ -1,22 +1,34 @@
 //! Settings that stay with their cluster when its context's name changes. Settings are kept by
 //! context name, but a name can move to another cluster: Kubri names a context after its file
 //! when an earlier kubeconfig file has one of the same name for another server, so adding,
-//! removing or reordering files can give a name to a different cluster. Each context's
-//! settings remember the server they were made for; when that server is now reached under
-//! another name, they move there. Where that is not clear, the context now using the name keeps
-//! them, and the protections (production, read-only, locked, production namespaces) of
-//! settings that could not move are added to the context that reaches their server, so a
-//! guard rail is never lost on the way.
+//! removing or reordering files can give a name to a different cluster.
+//!
+//! So each context's settings note the cluster they were made for: its server, and the
+//! context's name in its file. Whenever settings are read, each context gets, in this order:
+//!
+//! 1. the settings under its name, if they were made for the server it reaches (or note none);
+//! 2. otherwise settings made for its server under its name in its file, kept under another
+//!    name, as when the context was renamed;
+//! 3. otherwise the settings under its name if no context reaches the server they were made
+//!    for, as when the cluster's address changed, so its guard rails are not lost;
+//! 4. otherwise none.
+//!
+//! Nothing is moved when the files change: every Kubri, also one serving an AI agent that read
+//! the files earlier, finds the settings for the names it knows. A change to a context's
+//! settings is kept under its name where that is free, noted for the cluster it reaches now.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kube::config::Kubeconfig;
 
 use crate::Kubri;
-use crate::settings::{ContextSettings, Settings};
+use crate::settings::Settings;
 
-/// The server each context of `kubeconfig` reaches.
-pub(crate) fn servers(kubeconfig: &Kubeconfig) -> HashMap<String, String> {
+/// What each context is: the server it reaches and its name in its kubeconfig file.
+pub(crate) type Identities = BTreeMap<String, (String, String)>;
+
+/// The identity of each context of `kubeconfig` that reaches a server.
+pub(crate) fn identities(kubeconfig: &Kubeconfig) -> Identities {
     kubeconfig
         .contexts
         .iter()
@@ -24,201 +36,184 @@ pub(crate) fn servers(kubeconfig: &Kubeconfig) -> HashMap<String, String> {
             let cluster = &named.context.as_ref()?.cluster;
             let found = kubeconfig.clusters.iter().find(|c| &c.name == cluster)?;
             let server = found.cluster.as_ref()?.server.clone()?;
-            Some((named.name.clone(), server))
+            let in_file = crate::clashes::name_in_file(named).to_owned();
+            Some((named.name.clone(), (server, in_file)))
         })
         .collect()
 }
 
-/// Notes the server of each context's settings that has none yet, from `servers`. Returns
-/// whether anything changed.
-pub(crate) fn stamp(settings: &mut Settings, servers: &HashMap<String, String>) -> bool {
-    let mut changed = false;
-    for (name, context) in &mut settings.contexts {
-        if context.server.is_empty()
-            && let Some(server) = servers.get(name)
+/// For each context of `identities`, the name its settings are kept under in `raw`, as the
+/// module says.
+fn claims(raw: &Settings, identities: &Identities) -> HashMap<String, String> {
+    let mut keys: HashMap<String, String> = HashMap::new();
+    for (name, (server, _)) in identities {
+        if raw
+            .contexts
+            .get(name)
+            .is_some_and(|own| own.server.is_empty() || own.server == *server)
         {
-            context.server.clone_from(server);
+            keys.insert(name.clone(), name.clone());
+        }
+    }
+    for (name, (server, in_file)) in identities {
+        if keys.contains_key(name) {
+            continue;
+        }
+        let mut found = raw.contexts.iter().filter(|(key, kept)| {
+            !keys.values().any(|k| k == *key)
+                && !kept.server.is_empty()
+                && kept.server == *server
+                && kept.name_in_file == *in_file
+        });
+        if let (Some((key, _)), None) = (found.next(), found.next()) {
+            let key = key.clone();
+            keys.insert(name.clone(), key);
+        }
+    }
+    let reached: HashSet<&String> = identities.values().map(|(server, _)| server).collect();
+    for name in identities.keys() {
+        if !keys.contains_key(name)
+            && !keys.values().any(|k| k == name)
+            && raw
+                .contexts
+                .get(name)
+                .is_some_and(|kept| !reached.contains(&kept.server))
+        {
+            keys.insert(name.clone(), name.clone());
+        }
+    }
+    keys
+}
+
+/// The settings as each context of `identities` reads them, and for each the name its settings
+/// are kept under. Settings kept under a name no context has stay under it; with no identities
+/// at all, the settings are as kept.
+pub(crate) fn resolve(raw: &Settings, identities: &Identities) -> (Settings, HashMap<String, String>) {
+    let mut keys = claims(raw, identities);
+    let mut settings = raw.clone();
+    settings.contexts = keys
+        .iter()
+        .map(|(name, key)| (name.clone(), raw.contexts[key].clone()))
+        .collect();
+    // Settings under a name no context has are shown as they are; those under a context's
+    // name that were made for another cluster are not that context's.
+    for (key, kept) in &raw.contexts {
+        if !identities.contains_key(key) && !keys.values().any(|k| k == key) {
+            settings.contexts.insert(key.clone(), kept.clone());
+            keys.insert(key.clone(), key.clone());
+        }
+    }
+    (settings, keys)
+}
+
+/// `raw` with the settings of each context as `resolved` now has them, kept under the name
+/// `keys` gave them, or under the context's name where that is free. Each is noted for the
+/// cluster its context reaches now.
+pub(crate) fn unresolve(
+    raw: &Settings,
+    resolved: &Settings,
+    keys: &HashMap<String, String>,
+    identities: &Identities,
+) -> Settings {
+    let mut kept = resolved.clone();
+    kept.contexts = raw.contexts.clone();
+    for key in keys.values() {
+        kept.contexts.remove(key);
+    }
+    for (name, settings) in &resolved.contexts {
+        let mut settings = settings.clone();
+        if let Some((server, in_file)) = identities.get(name) {
+            settings.server.clone_from(server);
+            settings.name_in_file.clone_from(in_file);
+        }
+        if settings.is_default() {
+            continue;
+        }
+        let key = if !kept.contexts.contains_key(name) {
+            name.clone()
+        } else if let Some(key) = keys.get(name).filter(|k| !kept.contexts.contains_key(*k)) {
+            key.clone()
+        } else {
+            // The context's name holds settings made for another cluster.
+            format!("{name} @ {}", settings.server)
+        };
+        kept.contexts.insert(key, settings);
+    }
+    kept
+}
+
+/// Notes the cluster of each context's settings that note none yet, from `identities`.
+/// Returns whether anything changed.
+pub(crate) fn stamp(raw: &mut Settings, identities: &Identities) -> bool {
+    let mut changed = false;
+    for (name, settings) in &mut raw.contexts {
+        if settings.server.is_empty()
+            && let Some((server, in_file)) = identities.get(name)
+        {
+            settings.server.clone_from(server);
+            settings.name_in_file.clone_from(in_file);
             changed = true;
         }
     }
     changed
 }
 
-/// Moves each context's settings to the context that now reaches the server they were made for,
-/// as [`crate::follow`] says. Returns the moves made, from the old name to the new one.
-pub(crate) fn follow(settings: &mut Settings, servers: &HashMap<String, String>) -> Vec<(String, String)> {
-    let reaches = |name: &str, server: &str| servers.get(name).is_some_and(|s| s == server);
-    // Settings whose name no longer reaches their server.
-    let astray: Vec<String> = settings
-        .contexts
-        .iter()
-        .filter(|(name, c)| !c.server.is_empty() && !reaches(name, &c.server))
-        .map(|(name, _)| name.clone())
-        .collect();
-    let mut wanted: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for name in &astray {
-        let server = &settings.contexts[name].server;
-        let mut found = servers.iter().filter(|(_, s)| *s == server).map(|(n, _)| n);
-        if let (Some(target), None) = (found.next(), found.next()) {
-            wanted.entry(target.clone()).or_default().push(name.clone());
-        }
-    }
-    // A move is made only to a context wanted by these settings alone, and whose own settings
-    // are moving away too, so a move never replaces settings that stay.
-    let mut moves: BTreeMap<String, String> = wanted
-        .into_iter()
-        .filter_map(|(target, from)| match from.as_slice() {
-            [from] => Some((from.clone(), target)),
-            _ => None,
-        })
-        .collect();
-    loop {
-        let before = moves.len();
-        let leaving: Vec<String> = moves.keys().cloned().collect();
-        moves.retain(|_, target| !settings.contexts.contains_key(target) || leaving.contains(target));
-        if moves.len() == before {
-            break;
-        }
-    }
-    let moves: Vec<(String, String)> = moves.into_iter().collect();
-    apply(settings, servers, &moves);
-    moves
-}
-
-/// Makes `moves`, then adds the protections of settings left astray to the context that
-/// reaches their server.
-fn apply(settings: &mut Settings, servers: &HashMap<String, String>, moves: &[(String, String)]) {
-    let mut taken: Vec<(String, ContextSettings)> = moves
-        .iter()
-        .filter_map(|(from, to)| Some((to.clone(), settings.contexts.remove(from)?)))
-        .collect();
-    for (to, context) in taken.drain(..) {
-        settings.contexts.insert(to, context);
-    }
-    let left: Vec<(String, ContextSettings)> = settings
-        .contexts
-        .iter()
-        .filter(|(name, c)| !c.server.is_empty() && servers.get(*name) != Some(&c.server))
-        .map(|(n, c)| (n.clone(), c.clone()))
-        .collect();
-    for (_, astray) in left {
-        for (name, server) in servers {
-            if *server == astray.server {
-                let context = settings
-                    .contexts
-                    .entry(name.clone())
-                    .or_insert_with(|| ContextSettings {
-                        server: server.clone(),
-                        ..Default::default()
-                    });
-                protect(context, &astray);
-            }
-        }
-    }
-}
-
-/// Adds the protections of `from` to `to`.
-fn protect(to: &mut ContextSettings, from: &ContextSettings) {
-    to.production |= from.production;
-    to.read_only |= from.read_only;
-    to.locked |= from.locked;
-    for namespace in &from.production_namespaces {
-        if !to.production_namespaces.contains(namespace) {
-            to.production_namespaces.push(namespace.clone());
-        }
-    }
-    for selector in &from.production_labels {
-        if !to.production_labels.contains(selector) {
-            to.production_labels.push(selector.clone());
-        }
-    }
-    to.agent_writes &= from.agent_writes;
-}
-
 impl Kubri {
-    /// Notes the servers of settings made since the kubeconfig was last read, then lets them
-    /// follow their clusters in `fresh`; `old` is the kubeconfig before, if there was one.
-    pub(crate) fn follow_clusters(&self, old: Option<&Kubeconfig>, fresh: Option<&Kubeconfig>) {
+    /// The identities of the contexts in the kubeconfig read now; none while it is being read
+    /// again, or when it could not be read.
+    pub(crate) fn identities(&self) -> Identities {
+        self.kubeconfig
+            .try_read()
+            .ok()
+            .and_then(|k| k.as_ref().ok().map(identities))
+            .unwrap_or_default()
+    }
+
+    /// Notes the cluster of settings made before Kubri noted them, with the contexts of
+    /// `kubeconfig`, the kubeconfig those settings were made with.
+    pub(crate) fn note_clusters(&self, kubeconfig: &Kubeconfig) {
         let mut file = self.settings_file();
         if file.error.is_some() {
             return;
         }
         let mut settings = file.settings.clone();
-        let mut changed = old.is_some_and(|old| stamp(&mut settings, &servers(old)));
-        if let Some(fresh) = fresh {
-            let servers = servers(fresh);
-            for (from, to) in follow(&mut settings, &servers) {
-                tracing::info!("the settings of {from} moved to {to}, which now reaches their cluster");
-            }
-            changed |= settings != file.settings;
-            changed |= stamp(&mut settings, &servers);
-        }
-        if !changed {
+        if !stamp(&mut settings, &identities(kubeconfig)) {
             return;
         }
         if let Some(path) = &file.path
             && let Err(err) = crate::settings::write(path, &settings)
         {
-            tracing::warn!("cannot keep settings with their clusters: {err}");
+            tracing::warn!("cannot note the clusters of the settings: {err}");
             return;
         }
         file.settings = settings;
-    }
-
-    /// The settings of `context` as guard rails read them: its own, with the protections of any
-    /// settings made for the cluster it reaches that are kept under a name this Kubri knows for
-    /// another cluster, or not at all. That is the case when another Kubri sharing the settings
-    /// file, such as the window while this one serves an AI agent, read the kubeconfig files
-    /// later and moved them.
-    pub(crate) fn guarded_settings(&self, context: &str) -> ContextSettings {
-        let settings = self.settings();
-        let mut own = settings.context(context);
-        let Ok(kubeconfig) = self.kubeconfig.try_read() else {
-            return own;
-        };
-        let Ok(kubeconfig) = kubeconfig.as_ref() else {
-            return own;
-        };
-        let servers = servers(kubeconfig);
-        let Some(mine) = servers.get(context) else {
-            return own;
-        };
-        for (name, other) in &settings.contexts {
-            if name != context && other.server == *mine && servers.get(name) != Some(mine) {
-                protect(&mut own, other);
-            }
-        }
-        own
-    }
-
-    /// The server `context` reaches in the kubeconfig read now, if known; `None` too while the
-    /// kubeconfig is being read again.
-    pub(crate) fn server_of(&self, context: &str) -> Option<String> {
-        let kubeconfig = self.kubeconfig.try_read().ok()?;
-        servers(kubeconfig.as_ref().ok()?).remove(context)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::ContextSettings;
 
-    fn servers(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs
+    /// Contexts as `(name, server, name in file)`.
+    fn ids(contexts: &[(&str, &str, &str)]) -> Identities {
+        contexts
             .iter()
-            .map(|(n, s)| ((*n).to_owned(), (*s).to_owned()))
+            .map(|(n, s, f)| ((*n).to_owned(), ((*s).to_owned(), (*f).to_owned())))
             .collect()
     }
 
-    fn with(entries: &[(&str, &str, bool)]) -> Settings {
+    /// Settings as `(key, server, name in file, production)`, labeled with their key.
+    fn kept(entries: &[(&str, &str, &str, bool)]) -> Settings {
         let mut settings = Settings::default();
-        for (name, server, production) in entries {
+        for (key, server, in_file, production) in entries {
             settings.contexts.insert(
-                (*name).to_owned(),
+                (*key).to_owned(),
                 ContextSettings {
                     server: (*server).to_owned(),
+                    name_in_file: (*in_file).to_owned(),
                     production: *production,
-                    label: (*name).to_owned(),
+                    label: (*key).to_owned(),
                     ..Default::default()
                 },
             );
@@ -227,126 +222,121 @@ mod tests {
     }
 
     #[test]
-    fn settings_move_to_the_context_that_now_reaches_their_cluster() {
+    fn settings_stay_with_a_renamed_context() {
         // `default` was the office, marked production. A new file earlier in KUBECONFIG names
-        // its lab `default`, so the office is now `office-default`.
-        let mut settings = with(&[("default", "https://office", true)]);
-        let now = servers(&[("default", "https://lab"), ("office-default", "https://office")]);
-        let moves = follow(&mut settings, &now);
-        assert_eq!(moves, [("default".to_owned(), "office-default".to_owned())]);
-        assert!(settings.context("office-default").production);
+        // its lab `default`, so the office is now `office`.
+        let raw = kept(&[("default", "https://office", "default", true)]);
+        let now = ids(&[
+            ("default", "https://lab", "default"),
+            ("office", "https://office", "default"),
+        ]);
+        let (settings, _) = resolve(&raw, &now);
+        assert!(settings.context("office").production);
         assert!(!settings.context("default").production);
-        // Once moved, they stay.
-        assert!(follow(&mut settings, &now).is_empty());
+        // With the office file first again, it is `default` again.
+        let before = ids(&[("default", "https://office", "default")]);
+        assert!(resolve(&raw, &before).0.context("default").production);
     }
 
     #[test]
-    fn two_contexts_swapping_names_swap_settings() {
-        let mut settings = with(&[("a", "https://one", true), ("b", "https://two", false)]);
-        let now = servers(&[("a", "https://two"), ("b", "https://one")]);
-        follow(&mut settings, &now);
-        assert!(settings.context("b").production);
-        assert_eq!(settings.context("b").label, "a");
-        assert!(!settings.context("a").production);
-        assert_eq!(settings.context("a").label, "b");
-    }
-
-    #[test]
-    fn protections_are_never_lost_where_moving_is_not_clear() {
-        // The office's settings were under `default`. The office file is gone, and the lab, whose
-        // production settings were under `lab-default`, is now `default`.
-        let mut settings = with(&[
-            ("default", "https://office", false),
-            ("lab-default", "https://lab", true),
+    fn a_context_named_back_gets_its_own_settings() {
+        // The office file is gone, and the lab, renamed `lab` while it was there, is
+        // `default` again: it gets the lab's settings, not the office's.
+        let raw = kept(&[
+            ("default", "https://office", "default", false),
+            ("lab", "https://lab", "default", true),
         ]);
-        let now = servers(&[("default", "https://lab")]);
-        assert!(follow(&mut settings, &now).is_empty());
-        assert!(settings.context("default").production, "the lab stays production");
-        // Two contexts reach the office: which one the settings were for is not clear, so both
-        // keep the protections.
-        let mut settings = with(&[("default", "https://office", true)]);
-        let now = servers(&[
-            ("default", "https://lab"),
-            ("admin", "https://office"),
-            ("viewer", "https://office"),
-        ]);
-        assert!(follow(&mut settings, &now).is_empty());
+        let now = ids(&[("default", "https://lab", "default")]);
+        let (settings, _) = resolve(&raw, &now);
         assert!(settings.context("default").production);
-        assert!(settings.context("admin").production);
-        assert!(settings.context("viewer").production);
+        assert_eq!(settings.context("default").label, "lab");
     }
 
     #[test]
-    fn a_move_never_replaces_settings_that_cannot_move() {
-        // a's settings want b, but b's own settings (production, for s3) cannot move to c, which
-        // has settings of its own that stay. Nothing moves, and s3's protection stays on c.
-        let mut settings = with(&[("a", "s2", false), ("b", "s3", true), ("c", "s4", false)]);
-        let now = servers(&[("a", "s1"), ("b", "s2"), ("c", "s3")]);
-        assert!(follow(&mut settings, &now).is_empty());
-        assert_eq!(settings.context("b").label, "b");
-        assert!(settings.context("c").production);
-        // Two settings for one server: neither moves, and the target keeps its own.
-        let mut settings = with(&[("a", "s2", false), ("x", "s2", true), ("b", "s9", false)]);
-        let now = servers(&[("a", "s1"), ("b", "s2"), ("x", "s8")]);
-        assert!(follow(&mut settings, &now).is_empty());
-        assert_eq!(settings.context("b").label, "b");
-        assert!(settings.context("b").production);
+    fn another_context_of_the_cluster_takes_nothing() {
+        // `prod-admin` is gone; `prod-view` reaches the same cluster but is another context.
+        let raw = kept(&[("prod-admin", "https://prod", "prod-admin", true)]);
+        let now = ids(&[("prod-view", "https://prod", "prod-view")]);
+        assert!(!resolve(&raw, &now).0.context("prod-view").production);
     }
 
     #[test]
-    fn a_kubri_that_read_the_files_earlier_keeps_the_guard_rails() {
-        // This Kubri still knows the office as `default`; another one, which read the files after
-        // a new one came first, moved its production settings to `office-default`.
-        let kubeconfig = Kubeconfig::from_yaml(
-            "clusters: [{name: o, cluster: {server: 'https://office'}}, {name: s, cluster: {server: 'https://staging'}}]\n\
-             contexts: [{name: default, context: {cluster: o}}, {name: staging, context: {cluster: s}}]\n",
-        )
-        .unwrap();
-        let kubri = Kubri::from_kubeconfig(kubeconfig);
-        kubri.settings_file().settings = with(&[
-            ("office-default", "https://office", true),
-            ("staging", "https://staging", false),
+    fn settings_stay_when_a_clusters_address_changes() {
+        let raw = kept(&[("kind", "https://127.0.0.1:41000", "kind", true)]);
+        let now = ids(&[("kind", "https://127.0.0.1:42000", "kind")]);
+        let (settings, keys) = resolve(&raw, &now);
+        assert!(settings.context("kind").production);
+        // A change notes the new address.
+        let mut changed = settings.clone();
+        changed.contexts.get_mut("kind").unwrap().label = "Kind".into();
+        let raw = unresolve(&raw, &changed, &keys, &now);
+        assert_eq!(raw.contexts["kind"].server, "https://127.0.0.1:42000");
+    }
+
+    #[test]
+    fn a_context_whose_cluster_is_gone_keeps_its_guard_rails() {
+        // The office file is gone and the lab is `default` now: which cluster the settings were
+        // for cannot be told from a cluster whose address changed, so they stay on the safe side.
+        let raw = kept(&[("default", "https://office", "default", true)]);
+        let lab = ids(&[("default", "https://lab", "default")]);
+        assert!(resolve(&raw, &lab).0.context("default").production);
+    }
+
+    #[test]
+    fn changes_are_kept_without_touching_another_clusters_settings() {
+        // The settings under `default` are for the office, which another context reaches but
+        // does not claim. The lab's settings, now `default`, are kept apart from them.
+        let raw = kept(&[("default", "https://office", "old", true)]);
+        let now = ids(&[
+            ("default", "https://lab", "default"),
+            ("office", "https://office", "office"),
         ]);
-        assert!(kubri.guarded_settings("default").production);
-        assert!(!kubri.guarded_settings("staging").production);
-        // Another context of the same cluster, known as such here, does not take them.
-        let kubeconfig = Kubeconfig::from_yaml(
-            "clusters: [{name: o, cluster: {server: 'https://office'}}]\n\
-             contexts: [{name: admin, context: {cluster: o}}, {name: viewer, context: {cluster: o}}]\n",
-        )
-        .unwrap();
-        let kubri = Kubri::from_kubeconfig(kubeconfig);
-        kubri.settings_file().settings = with(&[("admin", "https://office", true)]);
-        assert!(!kubri.guarded_settings("viewer").production);
+        let (mut settings, keys) = resolve(&raw, &now);
+        assert!(
+            !settings.context("default").production,
+            "the office's guard rails are not the lab's"
+        );
+        settings.contexts.insert(
+            "default".into(),
+            ContextSettings {
+                label: "Lab".into(),
+                ..Default::default()
+            },
+        );
+        let raw = unresolve(&raw, &settings, &keys, &now);
+        assert!(raw.contexts["default"].production, "the office's settings stay");
+        assert_eq!(raw.contexts["default @ https://lab"].label, "Lab");
+        assert_eq!(resolve(&raw, &now).0.context("default").label, "Lab");
     }
 
     #[test]
-    fn editing_settings_kept_for_another_cluster_keeps_them_for_it() {
-        let kubeconfig = Kubeconfig::from_yaml(
-            "clusters: [{name: l, cluster: {server: 'https://lab'}}]\n\
-             contexts: [{name: default, context: {cluster: l}}, {name: new, context: {cluster: l}}]\n",
-        )
-        .unwrap();
-        let kubri = Kubri::from_kubeconfig(kubeconfig);
-        kubri.settings_file().settings = with(&[("default", "https://office", true)]);
-        let edited = ContextSettings {
-            label: "Lab".into(),
-            production: true,
-            ..Default::default()
-        };
-        let saved = kubri.set_context_settings("default", edited.clone()).unwrap();
-        assert_eq!(saved.context("default").server, "https://office");
-        let saved = kubri.set_context_settings("new", edited).unwrap();
-        assert_eq!(saved.context("new").server, "https://lab");
+    fn a_renamed_contexts_change_moves_its_settings_to_its_name() {
+        let raw = kept(&[("default", "https://office", "default", true)]);
+        let now = ids(&[
+            ("default", "https://lab", "default"),
+            ("office", "https://office", "default"),
+        ]);
+        let (mut settings, keys) = resolve(&raw, &now);
+        settings.contexts.get_mut("office").unwrap().label = "Office".into();
+        let raw = unresolve(&raw, &settings, &keys, &now);
+        assert_eq!(raw.contexts.keys().collect::<Vec<_>>(), ["office"]);
+        assert!(raw.contexts["office"].production);
     }
 
     #[test]
-    fn settings_without_a_server_are_noted_and_left_alone() {
-        let mut settings = with(&[("old", "", true)]);
-        let now = servers(&[("old", "https://office")]);
-        assert!(follow(&mut settings, &now).is_empty());
-        assert!(stamp(&mut settings, &now));
-        assert_eq!(settings.context("old").server, "https://office");
-        assert!(!stamp(&mut settings, &now));
+    fn settings_without_a_cluster_noted_are_read_by_name_and_then_noted() {
+        let mut raw = kept(&[("old", "", "", true), ("elsewhere", "", "", false)]);
+        let now = ids(&[("old", "https://office", "old")]);
+        let (settings, _) = resolve(&raw, &now);
+        assert!(settings.context("old").production);
+        assert!(
+            settings.contexts.contains_key("elsewhere"),
+            "settings of unknown names stay"
+        );
+        assert!(stamp(&mut raw, &now));
+        assert_eq!(raw.contexts["old"].server, "https://office");
+        assert!(!stamp(&mut raw, &now));
+        // Without any contexts known, the settings are as kept.
+        assert_eq!(resolve(&raw, &Identities::new()).0, raw);
     }
 }

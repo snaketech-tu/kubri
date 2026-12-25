@@ -330,7 +330,11 @@ impl Kubri {
         if let Some(path) = settings::path() {
             kubri.settings_file().path = Some(path);
             kubri.reload_settings();
-            kubri.follow_clusters(None, fresh.as_ref());
+            // Settings made before Kubri noted the cluster of each are noted for the contexts
+            // as they are now.
+            if let Some(fresh) = &fresh {
+                kubri.note_clusters(fresh);
+            }
         }
         kubri
     }

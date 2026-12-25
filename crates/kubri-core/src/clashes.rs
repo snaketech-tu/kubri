@@ -18,6 +18,21 @@ use std::path::{Path, PathBuf};
 use kube::config::{Kubeconfig, NamedAuthInfo, NamedCluster};
 use serde_json::{Value, json};
 
+/// The extension a renamed context carries with its name in its file, so Kubri can tell it is
+/// the same context when its name changes (see `follow.rs`). kubectl keeps extensions as they are.
+pub(crate) const NAME_IN_FILE: &str = "kubri.snaketech.eu/name-in-file";
+
+/// The name `context` has in its kubeconfig file.
+pub(crate) fn name_in_file(context: &kube::config::NamedContext) -> &str {
+    context
+        .context
+        .as_ref()
+        .and_then(|c| c.extensions.as_ref())
+        .and_then(|e| e.iter().find(|e| e.name == NAME_IN_FILE))
+        .and_then(|e| e.extension.as_str())
+        .unwrap_or(&context.name)
+}
+
 /// A kubeconfig file as it was read.
 pub(crate) struct Part {
     pub path: PathBuf,
@@ -142,6 +157,15 @@ fn fit_one(part: Part, earlier: &mut Earlier) -> Fitted {
     }
     for named in &mut kubeconfig.contexts {
         if let Some(name) = renamed.get(&named.name) {
+            if let Some(context) = named.context.as_mut() {
+                context
+                    .extensions
+                    .get_or_insert_with(Vec::new)
+                    .push(kube::config::NamedExtension {
+                        name: NAME_IN_FILE.to_owned(),
+                        extension: Value::String(named.name.clone()),
+                    });
+            }
             named.name.clone_from(name);
         }
     }

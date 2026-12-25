@@ -76,4 +76,8 @@ integrations: IntegrationSettings,
  * The API server these settings were made for, noted by Kubri, so they stay with that
  * cluster when its context gets another name (see `follow.rs`).
  */
-server?: string, };
+server?: string, 
+/**
+ * The context's name in its kubeconfig file, noted with `server`.
+ */
+nameInFile?: string, };
