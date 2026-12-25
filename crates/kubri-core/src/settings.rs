@@ -56,6 +56,11 @@ pub struct ContextSettings {
     pub forwards: Vec<FavoriteForward>,
     /// Where Prometheus, Grafana and Loki are, when not found on their own.
     pub integrations: crate::IntegrationSettings,
+    /// The API server these settings were made for, noted by Kubri, so they stay with that
+    /// cluster when its context gets another name (see `follow.rs`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub server: String,
 }
 
 /// A port-forward kept to start again on the same local port, with one click or whenever Kubri
@@ -139,8 +144,12 @@ impl ContextSettings {
             .map(String::as_str)
     }
 
+    /// Whether these are the defaults, whichever server they were made for.
     fn is_default(&self) -> bool {
-        self == &Self::default()
+        self == &Self {
+            server: self.server.clone(),
+            ..Self::default()
+        }
     }
 
     /// Trims what was typed and refuses colors the UI could not use.
@@ -760,6 +769,8 @@ impl Kubri {
         if self.act_as().is_some() && *token != old.integrations.grafana_token {
             return Err(Error::Unsupported(crate::integrations::NO_TEAM_TOKEN.into()));
         }
+        // Made for the cluster the context reaches now, whatever the UI sent.
+        value.server = self.server_of(context).unwrap_or(old.server);
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
             self.unlocks_map().remove(context);

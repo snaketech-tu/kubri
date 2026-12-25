@@ -136,6 +136,11 @@ impl Kubri {
     pub async fn reload(&self) -> Result<ContextList> {
         let fresh = kubeconfig::read();
         let old = std::mem::replace(&mut *self.kubeconfig.write().await, fresh.clone());
+        // Settings made since the last read are noted for the clusters they were made for, then
+        // follow them to their names now. A Kubri for a person or device shares the server's.
+        if self.ensure_local("").is_ok() {
+            self.follow_clusters(old.as_ref().ok(), fresh.as_ref().ok());
+        }
         // Kept connections stay only for contexts whose entries did not change.
         let same = |context: &str| match (&old, &fresh) {
             (Ok(old), Ok(fresh)) => {

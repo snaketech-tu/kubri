@@ -25,6 +25,7 @@ mod explain_cli;
 mod favorites;
 mod fixes;
 mod fleet;
+mod follow;
 mod gitops;
 mod grafana;
 mod graph;
@@ -323,10 +324,13 @@ impl Kubri {
     /// or `~/.kube/config`, as kubectl does.
     /// A missing or broken kubeconfig is not fatal: it is reported by [`Kubri::contexts`].
     pub fn load() -> Self {
-        let kubri = Self::with_kubeconfig(kubeconfig::read());
+        let read = kubeconfig::read();
+        let fresh = read.as_ref().ok().cloned();
+        let kubri = Self::with_kubeconfig(read);
         if let Some(path) = settings::path() {
             kubri.settings_file().path = Some(path);
             kubri.reload_settings();
+            kubri.follow_clusters(None, fresh.as_ref());
         }
         kubri
     }
