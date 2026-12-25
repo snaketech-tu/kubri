@@ -157,10 +157,6 @@ struct Args {
     mcp: bool,
 }
 
-#[expect(
-    clippy::cognitive_complexity,
-    reason = "longer than the limit; split it with the next change here"
-)]
 fn main() -> ExitCode {
     let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
     // `kubri-server lint …` and `kubri-server snapshot …` run without the web UI.
@@ -364,10 +360,6 @@ async fn cache_control(request: Request, next: Next) -> Response {
 }
 
 /// Decides whether people sign in, and with which password or provider.
-#[expect(
-    clippy::cognitive_complexity,
-    reason = "longer than the limit; split it with the next change here"
-)]
 fn auth(args: &Args) -> Result<Auth, String> {
     let ttl = Duration::from_secs(args.session_hours.saturating_mul(3600));
     if let Some(issuer) = &args.oidc_issuer {

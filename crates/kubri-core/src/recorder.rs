@@ -257,10 +257,6 @@ impl Watching {
     }
 
     /// Keeps the claim on the context and the watched span up to date, and prunes old changes.
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "longer than the limit; split it with the next change here"
-    )]
     async fn beat(self: Arc<Self>) {
         let mut pruned = std::time::Instant::now();
         loop {
