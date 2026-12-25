@@ -13,8 +13,14 @@ use kubri_mcp::http::HttpState;
 use kubri_mcp::{CallRecord, ConfirmRequest, Connection, Hub, Mcp, Transport};
 use serde::Deserialize;
 
+/// Why agents cannot connect to a server not started with `--agents`.
+const NOT_ALLOWED: &str =
+    "AI agents can connect only when the server is started with --agents or KUBRI_AGENTS=true";
+
 pub struct Agents {
     kubri: Arc<Kubri>,
+    /// Started with `--agents`: without it the endpoint stays off whatever the settings say.
+    allowed: bool,
     hub: Arc<Hub>,
     http: Arc<HttpState>,
     url: String,
@@ -22,8 +28,9 @@ pub struct Agents {
 }
 
 impl Agents {
-    /// The MCP server of this web server: a Kubri of its own, read-only when `read_only`.
-    pub fn new(kubri: Arc<Kubri>, addr: SocketAddr, read_only: bool) -> Arc<Self> {
+    /// The MCP server of this web server: a Kubri of its own, read-only when `read_only`, on
+    /// only when `allowed`.
+    pub fn new(kubri: Arc<Kubri>, addr: SocketAddr, read_only: bool, allowed: bool) -> Arc<Self> {
         let hub = Arc::new(Hub::for_this_computer());
         let agent = Arc::new(Kubri::load());
         if read_only {
@@ -37,7 +44,7 @@ impl Agents {
         let http = Arc::new(HttpState {
             mcp: Arc::new(Mcp::new(agent, Transport::Http, hub.clone())),
             token: std::sync::RwLock::new(token),
-            enabled: Box::new(move || settings.settings().agents.http),
+            enabled: Box::new(move || allowed && settings.settings().agents.http),
         });
         let host = if addr.ip().is_unspecified() {
             SocketAddr::from(([127, 0, 0, 1], addr.port()))
@@ -46,6 +53,7 @@ impl Agents {
         };
         Arc::new(Self {
             kubri,
+            allowed,
             hub,
             http,
             url: format!("http://{host}/mcp"),
@@ -72,9 +80,16 @@ impl Agents {
     fn connection(&self) -> Connection {
         let on = self.kubri.settings().agents.http;
         let token = self.http.token.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let error = if !self.allowed {
+            Some(NOT_ALLOWED.to_owned())
+        } else if on {
+            self.token_error.clone()
+        } else {
+            None
+        };
         Connection {
-            url: (on && self.token_error.is_none()).then(|| self.url.clone()),
-            error: if on { self.token_error.clone() } else { None },
+            url: (self.allowed && on && self.token_error.is_none()).then(|| self.url.clone()),
+            error,
             token: (!token.is_empty()).then_some(token),
             command: kubri_mcp::stdio_command(),
         }

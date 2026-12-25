@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { t } from '../i18n';
+	import { coreText } from '../i18n/errors';
 	import { roving } from '../roving';
 	import { isTauri } from '@tauri-apps/api/core';
 	import {
@@ -150,7 +151,7 @@
 			</label>
 		{/if}
 		{#if connection?.error}
-			<p class="error">{connection.error}</p>
+			<p class="error">{coreText(connection.error)}</p>
 		{/if}
 		{#if agents.http && connection?.url}
 			<div class="endpoint">

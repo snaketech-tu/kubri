@@ -41,6 +41,7 @@ export const NOTICE_FORMATS = [
 
 /** Whole texts the core sends, such as why a context is read-only. */
 export const CORE_TEXTS = [
+	'AI agents can connect only when the server is started with --agents or KUBRI_AGENTS=true',
 	'this is a snapshot: it shows what was saved and cannot change anything',
 	'it was started with --read-only or KUBRI_READ_ONLY',
 	'readOnly is set in the k9s configuration',

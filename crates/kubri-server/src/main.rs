@@ -70,6 +70,15 @@ struct Args {
     /// to sign in or read certificate and token files on this server. Off by default.
     #[arg(long, env = "KUBRI_LOCAL_TERMINAL", value_parser = clap::builder::BoolishValueParser::new())]
     local_terminal: bool,
+    /// Let AI agents connect over MCP at `/mcp`, with the server's own credentials, when the
+    /// settings serve MCP too. Off by default; refused with OpenID Connect.
+    #[arg(
+        long,
+        env = "KUBRI_AGENTS",
+        value_parser = clap::builder::BoolishValueParser::new(),
+        conflicts_with = "oidc_issuer"
+    )]
+    agents: bool,
     /// How long signing in lasts, in hours (up to ten years).
     #[arg(
         long,
@@ -290,7 +299,7 @@ async fn serve(args: Args) -> ExitCode {
         let api = Router::new().fallback(team::dispatch).with_state(team);
         (api.merge(agents::off()), Router::new())
     } else {
-        let agents = agents::Agents::new(kubri.clone(), args.addr, args.read_only);
+        let agents = agents::Agents::new(kubri.clone(), args.addr, args.read_only, args.agents);
         let record = audit::Audit {
             log: audit,
             kubri: kubri.clone(),

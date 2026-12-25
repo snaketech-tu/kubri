@@ -264,6 +264,7 @@ const de: Record<string, string> = {
 	'Explain: {0}': 'Erklären: {0}',
 	'the cluster did not accept the credentials in the kubeconfig ({0})': 'der Cluster hat die Zugangsdaten aus der kubeconfig nicht angenommen ({0})',
 	'this is a snapshot: it shows what was saved and cannot change anything': 'das ist ein Snapshot: er zeigt, was gespeichert wurde, und kann nichts ändern',
+	'AI agents can connect only when the server is started with --agents or KUBRI_AGENTS=true': 'KI-Agenten können sich nur verbinden, wenn der Server mit --agents oder KUBRI_AGENTS=true gestartet wurde',
 	'it was started with --read-only or KUBRI_READ_ONLY': 'es wurde mit --read-only oder KUBRI_READ_ONLY gestartet',
 	'readOnly is set in the k9s configuration': 'readOnly ist in der k9s-Konfiguration gesetzt',
 	'this context is set read-only in Kubri': 'dieser Kontext ist in Kubri schreibgeschützt',
