@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ObjectRef } from './api';
-import { helmCommand, kubectlCommand, shellQuote } from './kubectl';
+import { helmCommand, kubectlCommand, kubectlNoteKind, shellQuote } from './kubectl';
 
 const deploy: ObjectRef = { resource: { group: 'apps', version: 'v1', plural: 'deployments' }, namespace: 'shop', name: 'web' };
 const pod: ObjectRef = { resource: { group: '', version: 'v1', plural: 'pods' }, namespace: 'shop', name: 'web-1' };
@@ -16,8 +16,8 @@ describe('kubectlCommand', () => {
 	});
 
 	it('names the kubeconfig file a context needs, so kubectl reaches the same cluster', () => {
-		expect(kubectlCommand('lab', deploy, { op: 'restart' }, '/home/me/.config/kubri/kubeconfigs-for-tools/lab-1.yaml')).toBe(
-			'kubectl --kubeconfig /home/me/.config/kubri/kubeconfigs-for-tools/lab-1.yaml --context lab -n shop rollout restart deployments.apps/web'
+		expect(kubectlCommand('lab', deploy, { op: 'restart' }, '/home/me/.config/kubri/kubeconfigs-for-kubectl/lab-1.yaml')).toBe(
+			'kubectl --kubeconfig /home/me/.config/kubri/kubeconfigs-for-kubectl/lab-1.yaml --context lab -n shop rollout restart deployments.apps/web'
 		);
 		expect(
 			kubectlCommand('lab', deploy, { op: 'delete', targets: [deploy, { ...pod, namespace: 'other' }] }, 'C:\\Users\\me\\lab.yaml')
@@ -116,5 +116,14 @@ describe('helmCommand', () => {
 		expect(helmCommand('prod', { name: 'shop', namespace: 'apps' }, { op: 'rollback', revision: 3 })).toBe(
 			'helm rollback shop 3 -n apps --kube-context prod'
 		);
+	});
+});
+
+describe('kubectlNoteKind', () => {
+	it('notes a kept-apart context, by whether its own file is here', () => {
+		expect(kubectlNoteKind(undefined, null)).toBeNull();
+		expect(kubectlNoteKind(false, '/k/lab.yaml')).toBeNull();
+		expect(kubectlNoteKind(true, '/k/lab.yaml')).toBe('file');
+		expect(kubectlNoteKind(true, null)).toBe('check');
 	});
 });

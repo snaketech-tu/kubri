@@ -34,8 +34,19 @@ export function shellQuote(word: string): string {
 
 /**
  * Quotes a file path. A Windows path is put in double quotes, which cmd.exe, PowerShell and a
- * POSIX shell all take, unless it holds a character one of them would read otherwise.
+ * POSIX shell all take, unless it holds a character one of them would read otherwise; such a rare
+ * path gets POSIX single quotes, which cmd.exe does not take.
  */
+/**
+ * Which note goes with the kubectl commands for a context: `file` when they read it from
+ * `kubeconfig`, a file of its own, and `check` when kubectl reads it otherwise and there is no
+ * such file here; null when plain `--context` reaches it.
+ */
+export function kubectlNoteKind(keptApart: boolean | undefined, kubeconfig: string | null): 'file' | 'check' | null {
+	if (!keptApart) return null;
+	return kubeconfig ? 'file' : 'check';
+}
+
 export function pathQuote(path: string): string {
 	if (path.includes('\\') && !/["$`%!]/.test(path)) return `"${path}"`;
 	return shellQuote(path);
