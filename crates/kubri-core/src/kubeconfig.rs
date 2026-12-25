@@ -119,34 +119,50 @@ fn alone(merged: &Kubeconfig, name: &str) -> Option<Kubeconfig> {
 }
 
 /// Writes a kubeconfig of its own for each of `names`, as [`alone`] makes it, in
-/// `kubeconfigs-for-kubectl` in Kubri's config folder, readable only by the user, and removes
-/// those no longer needed. Returns the file of each context written.
+/// `kubeconfigs-for-kubectl` in Kubri's config folder, readable only by the user. Returns the
+/// file of each context written.
 pub(crate) fn write_for_kubectl(merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
     crate::config_dir()
         .map(|d| write_alone(&d.join("kubeconfigs-for-kubectl"), merged, names))
         .unwrap_or_default()
 }
 
-/// [`write_for_kubectl`] into `dir`.
+/// How long a file another Kubri may still hand out is kept after it was last written or
+/// handed out.
+const KEEP_FOR_KUBECTL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// [`write_for_kubectl`] into `dir`. Each file is named after its context and what it holds, so
+/// Kubris that read other files never write over each other's. A file is marked as handed out
+/// each time, and files no Kubri handed out for a day go, with any temporary file left behind.
 fn write_alone(dir: &Path, merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
     let mut written = HashMap::new();
     for name in names {
         let Some(kubeconfig) = alone(merged, name) else {
             continue;
         };
-        let path = dir.join(crate::clashes::copy_name(Path::new(name)));
-        match crate::clashes::write_copy(&path, &kubeconfig) {
-            Ok(()) => {
-                written.insert(name.clone(), path);
-            }
-            Err(err) => tracing::warn!("could not write {}: {err}", path.display()),
+        let Ok(text) = serde_json::to_string(&kubeconfig) else {
+            continue;
+        };
+        let path = dir.join(crate::clashes::copy_name(Path::new(&format!("{name}\n{text}"))));
+        if let Err(err) = crate::clashes::write_copy(&path, &kubeconfig) {
+            tracing::warn!("could not write {}: {err}", path.display());
+            continue;
         }
+        // Marks it as handed out, so another Kubri does not remove it.
+        if let Ok(file) = std::fs::File::options().append(true).open(&path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+        written.insert(name.clone(), path);
     }
     let kept: HashSet<&PathBuf> = written.values().collect();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if !kept.contains(&path) && path.extension().is_some_and(|e| e == "yaml") {
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > KEEP_FOR_KUBECTL));
+            if old && !kept.contains(&path) {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -1205,8 +1221,18 @@ users:
         std::fs::create_dir_all(&dir).unwrap();
         let stale = dir.join("gone.yaml");
         std::fs::write(&stale, "{}").unwrap();
+        let recent = dir.join("another-kubri.yaml");
+        std::fs::write(&recent, "{}").unwrap();
+        let day_ago = std::time::SystemTime::now() - KEEP_FOR_KUBECTL - std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .append(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(day_ago)
+            .unwrap();
         let files = write_alone(&dir, &merged, &names);
-        assert!(!stale.exists(), "files no longer needed go");
+        assert!(!stale.exists(), "files no Kubri handed out for a day go");
+        assert!(recent.exists(), "files another Kubri may still hand out stay");
         let reaches = |name: &str| {
             let alone = Kubeconfig::read_from(&files[name]).unwrap();
             assert_eq!(alone.contexts.len(), 1);
