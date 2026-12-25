@@ -890,6 +890,7 @@ const de: Record<string, string> = {
 
 	// Copy as kubectl
 	'Copy as kubectl': 'Als kubectl kopieren',
+	'With your own kubeconfig, kubectl would not find this context or would reach another cluster, so the commands read it from {file}.': 'Mit deiner eigenen kubeconfig fände kubectl diesen Context nicht oder erreichte einen anderen Cluster, darum lesen die Befehle ihn aus {file}.',
 	'What Kubri does on {name}, as commands for a terminal or a runbook. Values you choose in a dialog, like the number of replicas, show in capitals.': 'Was Kubri mit {name} tut, als Befehle für ein Terminal oder ein Runbook. Werte, die du in einem Dialog wählst, etwa die Zahl der Replicas, stehen in Großbuchstaben.',
 
 	// Unsaved YAML

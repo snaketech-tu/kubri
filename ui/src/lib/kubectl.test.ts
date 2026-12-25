@@ -15,6 +15,21 @@ describe('kubectlCommand', () => {
 		expect(kubectlCommand('prod', node, { op: 'cordon' })).toBe('kubectl --context prod cordon worker-1');
 	});
 
+	it('names the kubeconfig file a context needs, so kubectl reaches the same cluster', () => {
+		expect(kubectlCommand('lab', deploy, { op: 'restart' }, '/home/me/.config/kubri/kubeconfigs-for-tools/lab-1.yaml')).toBe(
+			'kubectl --kubeconfig /home/me/.config/kubri/kubeconfigs-for-tools/lab-1.yaml --context lab -n shop rollout restart deployments.apps/web'
+		);
+		expect(
+			kubectlCommand('lab', deploy, { op: 'delete', targets: [deploy, { ...pod, namespace: 'other' }] }, 'C:\\Users\\me\\lab.yaml')
+		).toBe(
+			"kubectl --kubeconfig 'C:\\Users\\me\\lab.yaml' --context lab -n shop delete deployments.apps/web\nkubectl --kubeconfig 'C:\\Users\\me\\lab.yaml' --context lab -n other delete pods/web-1"
+		);
+		expect(kubectlCommand('prod', deploy, { op: 'restart' }, null)).toBe('kubectl --context prod -n shop rollout restart deployments.apps/web');
+		expect(helmCommand('lab', { name: 'shop', namespace: 'web' }, { op: 'uninstall' }, '/k/lab.yaml')).toBe(
+			'helm uninstall shop -n web --kubeconfig /k/lab.yaml --kube-context lab'
+		);
+	});
+
 	it('writes placeholders for values not chosen yet', () => {
 		expect(kubectlCommand('c', deploy, { op: 'scale' })).toContain('--replicas=REPLICAS');
 		expect(kubectlCommand('c', deploy, { op: 'image' })).toContain('CONTAINER=IMAGE');

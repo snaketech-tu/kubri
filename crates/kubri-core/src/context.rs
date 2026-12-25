@@ -33,6 +33,12 @@ pub struct ContextInfo {
     pub is_default: bool,
     /// Added in Kubri rather than in the user's kubeconfig, so Kubri can remove it.
     pub added: bool,
+    /// The file to give kubectl and helm with `--kubeconfig`, when the user's own kubeconfig
+    /// would not find this context or would reach another cluster with it, as when Kubri keeps
+    /// apart contexts of the same name. Only at this computer, whose paths these are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kubeconfig: Option<String>,
 }
 
 /// Inside a pod without a kubeconfig, writes one for the pod's service account, with the
@@ -124,6 +130,7 @@ pub(crate) fn list_contexts(
                 namespace: ctx.and_then(|c| c.namespace.clone()),
                 is_default: Some(named.name.as_str()) == default,
                 added: added.contains(&named.name),
+                kubeconfig: None,
             }
         })
         .collect();
@@ -153,10 +160,23 @@ impl Kubri {
     pub async fn contexts(&self) -> Result<ContextList> {
         let cluster = self.cluster().await;
         let contexts = match &*self.kubeconfig.read().await {
-            Ok(kubeconfig) => list_contexts(kubeconfig, &kubeconfig::added_contexts().into_keys().collect())
-                .into_iter()
-                .filter(|context| self.sees_context(&context.name))
-                .collect(),
+            Ok(kubeconfig) => {
+                let mut files = if self.ensure_local("").is_ok() {
+                    kubeconfig::kubectl_files()
+                } else {
+                    Default::default()
+                };
+                list_contexts(kubeconfig, &kubeconfig::added_contexts().into_keys().collect())
+                    .into_iter()
+                    .filter(|context| self.sees_context(&context.name))
+                    .map(|context| ContextInfo {
+                        kubeconfig: files
+                            .remove(&context.name)
+                            .map(|p| p.to_string_lossy().into_owned()),
+                        ..context
+                    })
+                    .collect()
+            }
             // A snapshot opened at start needs no kubeconfig: it shows with no context to switch to.
             Err(_) if cluster.as_ref().is_some_and(|c| c.snapshot.is_some()) => Vec::new(),
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),

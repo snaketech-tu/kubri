@@ -1,8 +1,8 @@
 /** What the action dialog says and asks, worked out without rendering it. */
-import type { Change, ContainerImage, ContainerResources, DeleteOptions, DiffSettings, DrainOptions, DrainReport, Reference } from './api';
+import type { Change, ContainerImage, ContainerResources, DeleteOptions, DiffSettings, DrainOptions, DrainReport, ObjectRef, Reference } from './api';
 import { validReplicas } from './forms';
 import { t } from './i18n';
-import { helmCommand, kubectlCommand } from './kubectl';
+import { helmCommand, kubectlCommand, type KubectlOp } from './kubectl';
 import { summarizeUsers } from './references';
 import type { Dialog } from './state.svelte';
 
@@ -249,40 +249,48 @@ export function previewChange(dialog: ActionDialogSpec, wanted: DiffSettings, f:
 }
 
 /** The same as a kubectl or helm command, as the fields now say; null for actions without one. */
-export function actionCommand(dialog: ActionDialogSpec, context: string | undefined, f: ActionFields): string | null {
+export function actionCommand(
+	dialog: ActionDialogSpec,
+	context: string | undefined,
+	f: ActionFields,
+	kubeconfig?: string | null
+): string | null {
+	const k = (target: ObjectRef, op: KubectlOp) => kubectlCommand(context, target, op, kubeconfig);
+	const h = (release: { name: string; namespace: string }, op: Parameters<typeof helmCommand>[2]) =>
+		helmCommand(context, release, op, kubeconfig);
 	switch (dialog.kind) {
 		case 'delete':
-			return kubectlCommand(context, dialog.targets[0], { op: 'delete', targets: dialog.targets, options: f.deleteOptions });
+			return k(dialog.targets[0], { op: 'delete', targets: dialog.targets, options: f.deleteOptions });
 		case 'scale':
-			return kubectlCommand(context, dialog.target, { op: 'scale', replicas: f.replicas });
+			return k(dialog.target, { op: 'scale', replicas: f.replicas });
 		case 'restart':
-			return kubectlCommand(context, dialog.target, { op: 'restart' });
+			return k(dialog.target, { op: 'restart' });
 		case 'labels':
-			return kubectlCommand(context, dialog.target, { op: 'labels', ...(f.metadata ?? {}) });
+			return k(dialog.target, { op: 'labels', ...(f.metadata ?? {}) });
 		case 'portforward':
-			return kubectlCommand(context, dialog.target, { op: 'portForward', ...f.forward });
+			return k(dialog.target, { op: 'portForward', ...f.forward });
 		case 'drain':
-			return kubectlCommand(context, dialog.target, { op: 'drain', options: f.drain });
+			return k(dialog.target, { op: 'drain', options: f.drain });
 		case 'trigger':
-			return kubectlCommand(context, dialog.target, { op: 'trigger' });
+			return k(dialog.target, { op: 'trigger' });
 		case 'suspend':
-			return kubectlCommand(context, dialog.target, { op: 'suspend', suspend: dialog.suspend });
+			return k(dialog.target, { op: 'suspend', suspend: dialog.suspend });
 		case 'image':
-			return kubectlCommand(context, dialog.target, { op: 'image', images: f.images });
+			return k(dialog.target, { op: 'image', images: f.images });
 		case 'rollback':
-			return kubectlCommand(context, dialog.target, {
+			return k(dialog.target, {
 				op: 'rollback',
 				owner: dialog.owner ? `${dialog.owner.plural}.apps/${dialog.owner.name}` : null,
 				revision: dialog.revision ? String(dialog.revision) : null
 			});
 		case 'memory':
-			return kubectlCommand(context, dialog.target, { op: 'memory', container: dialog.fix.container, memory: f.memory });
+			return k(dialog.target, { op: 'memory', container: dialog.fix.container, memory: f.memory });
 		case 'resources':
-			return kubectlCommand(context, dialog.target, { op: 'resources', containers: f.resources });
+			return k(dialog.target, { op: 'resources', containers: f.resources });
 		case 'helmRollback':
-			return helmCommand(context, dialog.release, { op: 'rollback', revision: dialog.revision });
+			return h(dialog.release, { op: 'rollback', revision: dialog.revision });
 		case 'helmUninstall':
-			return helmCommand(context, dialog.release, { op: 'uninstall' });
+			return h(dialog.release, { op: 'uninstall' });
 		default:
 			return null;
 	}

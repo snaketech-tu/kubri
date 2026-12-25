@@ -15,4 +15,10 @@ isDefault: boolean,
 /**
  * Added in Kubri rather than in the user's kubeconfig, so Kubri can remove it.
  */
-added: boolean, };
+added: boolean, 
+/**
+ * The file to give kubectl and helm with `--kubeconfig`, when the user's own kubeconfig
+ * would not find this context or would reach another cluster with it, as when Kubri keeps
+ * apart contexts of the same name. Only at this computer, whose paths these are.
+ */
+kubeconfig?: string, };

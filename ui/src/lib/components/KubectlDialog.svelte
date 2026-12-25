@@ -9,6 +9,8 @@
 	let { dialog }: { dialog: Extract<Dialog, { kind: 'kubectl' }> } = $props();
 	// Read once: the dialog closes by clearing it.
 	const { title, commands } = untrack(() => dialog);
+	/** The file the commands give kubectl, as the user's own kubeconfig would not reach this context as Kubri does. */
+	const kubeconfig = untrack(() => app.kubeconfigOf(app.cluster?.context));
 
 	let box = $state<HTMLDialogElement>();
 
@@ -40,6 +42,14 @@
 			strong={{ name: title }}
 		/>
 	</p>
+	{#if kubeconfig}
+		<p class="muted">
+			<Phrase
+				text={t('With your own kubeconfig, kubectl would not find this context or would reach another cluster, so the commands read it from {file}.')}
+				code={{ file: kubeconfig }}
+			/>
+		</p>
+	{/if}
 	<ul>
 		{#each commands as { label, command } (label)}
 			<li>

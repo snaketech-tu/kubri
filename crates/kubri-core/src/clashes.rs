@@ -327,14 +327,23 @@ fn own_entries(kubeconfig: &mut Kubeconfig, context: &str, name: &str, earlier: 
     }
 }
 
+/// The folder in Kubri's config folder that holds the copies for tools.
+const TOOLS_DIR: &str = "kubeconfigs-for-tools";
+
 /// Writes the files Kubri reads otherwise than kubectl would, as Kubri reads them, for helm and
 /// k9s plugins. Returns, for each such file, the copy to pass in its place, or `None` when there
 /// is none, so the file is left out rather than passed as kubectl would read it. Copies of files
 /// that no longer need one are removed.
 pub(crate) fn write_for_tools(fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBuf>> {
     crate::config_dir()
-        .map(|d| write_copies(&d.join("kubeconfigs-for-tools"), fitted))
+        .map(|d| write_copies(&d.join(TOOLS_DIR), fitted))
         .unwrap_or_default()
+}
+
+/// The copy [`write_for_tools`] keeps of the file at `path`, if it is there.
+pub(crate) fn copy_for_tools(path: &Path) -> Option<PathBuf> {
+    let copy = crate::config_dir()?.join(TOOLS_DIR).join(copy_name(path));
+    copy.is_file().then_some(copy)
 }
 
 /// [`write_for_tools`] into `dir`. Each copy is named after its file's path, so it keeps its

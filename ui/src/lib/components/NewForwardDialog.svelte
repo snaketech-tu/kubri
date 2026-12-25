@@ -200,7 +200,9 @@
 
 	/** The same as kubectl, as the fields now say. */
 	const commandLine = $derived(
-		target ? kubectlCommand(context, target, { op: 'portForward', local: localPort, remote: remotePort, address: address.trim() }) : null
+		target
+			? kubectlCommand(context, target, { op: 'portForward', local: localPort, remote: remotePort, address: address.trim() }, app.kubeconfigOf(context))
+			: null
 	);
 
 	const placeholder = $derived(

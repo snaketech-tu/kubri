@@ -904,6 +904,7 @@ mod tests {
             namespace: None,
             is_default: true,
             added: false,
+            kubeconfig: None,
         };
         let pods = resource("", "pods", "Pod", &["po"]);
         let run = PluginRun {

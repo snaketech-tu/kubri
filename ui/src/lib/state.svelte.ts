@@ -310,6 +310,11 @@ export class AppState {
 	}
 
 	/** Whether changes in `namespace` get production's care: the context, or the namespace, is marked. */
+	/** The file kubectl and helm need with `--kubeconfig` to reach `context` as Kubri does, if any. */
+	kubeconfigOf(context: string | null | undefined): string | null {
+		return this.contexts.find((c) => c.name === context)?.kubeconfig ?? null;
+	}
+
 	productionIn(namespace: string | null | undefined): boolean {
 		return this.production || !!this.productionRuleOf(namespace);
 	}

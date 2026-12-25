@@ -37,9 +37,17 @@ function kubectlResource(resource: Pick<ResourceRef, 'group' | 'plural'>): strin
 	return resource.group ? `${resource.plural}.${resource.group}` : resource.plural;
 }
 
-function command(context: string | null | undefined, namespace: string | null | undefined, args: string[]): string {
-	const scope = [...(context ? ['--context', context] : []), ...(namespace ? ['-n', namespace] : [])];
-	return ['kubectl', ...scope, ...args].map(shellQuote).join(' ');
+/**
+ * The flags that pick the context: `--context`, and `--kubeconfig` with the file kubectl needs
+ * when the user's own kubeconfig would not find the context or would reach another cluster
+ * with it (`ContextInfo.kubeconfig`).
+ */
+function contextFlags(context: string | null | undefined, kubeconfig: string | null | undefined, flag: string): string[] {
+	return [...(kubeconfig ? ['--kubeconfig', kubeconfig] : []), ...(context ? [flag, context] : [])];
+}
+
+function command(scope: string[], namespace: string | null | undefined, args: string[]): string {
+	return ['kubectl', ...scope, ...(namespace ? ['-n', namespace] : []), ...args].map(shellQuote).join(' ');
 }
 
 /** Keys to set as `key=value` and to remove as `key-`, as `kubectl label` takes them. */
@@ -48,13 +56,20 @@ function keyArgs(map: Record<string, string | null>): string[] {
 }
 
 /**
- * The `kubectl` command that does what Kubri does for `op` on `target`, in `context`.
+ * The `kubectl` command that does what Kubri does for `op` on `target`, in `context`, read
+ * from `kubeconfig` when the context needs a file of its own.
  * Values not known yet appear as placeholders in capitals, such as `REPLICAS`.
  */
-export function kubectlCommand(context: string | null | undefined, target: ObjectRef, op: KubectlOp): string {
+export function kubectlCommand(
+	context: string | null | undefined,
+	target: ObjectRef,
+	op: KubectlOp,
+	kubeconfig?: string | null
+): string {
 	const ns = target.namespace ?? null;
 	const ref = `${kubectlResource(target.resource)}/${target.name}`;
-	const run = (...args: string[]) => command(context, ns, args);
+	const scope = contextFlags(context, kubeconfig, '--context');
+	const run = (...args: string[]) => command(scope, ns, args);
 	const container = (c?: string | null) => (c ? ['-c', c] : []);
 	switch (op.op) {
 		case 'describe':
@@ -98,7 +113,7 @@ export function kubectlCommand(context: string | null | undefined, target: Objec
 			return run('patch', ref, '--type=strategic', '-p', JSON.stringify(patch));
 		}
 		case 'nodeShell':
-			return command(context, null, ['debug', `node/${target.name}`, '-it', '--profile=sysadmin', `--image=${op.image || 'busybox'}`, '--', 'chroot', '/host', 'sh']);
+			return command(scope, null, ['debug', `node/${target.name}`, '-it', '--profile=sysadmin', `--image=${op.image || 'busybox'}`, '--', 'chroot', '/host', 'sh']);
 		case 'portForward': {
 			// Without a local port both pick any free one: kubectl takes `:80` for that, and `80` for 80:80.
 			const ports = `${op.local || ''}:${op.remote ?? 'PORT'}`;
@@ -107,10 +122,10 @@ export function kubectlCommand(context: string | null | undefined, target: Objec
 		}
 		case 'cordon':
 		case 'uncordon':
-			return command(context, null, [op.op, target.name]);
+			return command(scope, null, [op.op, target.name]);
 		case 'drain': {
 			const o = op.options ?? {};
-			return command(context, null, [
+			return command(scope, null, [
 				'drain',
 				target.name,
 				...(o.ignoreDaemonsets ? ['--ignore-daemonsets'] : []),
@@ -152,7 +167,7 @@ export function kubectlCommand(context: string | null | undefined, target: Objec
 			for (const t of targets) byNamespace.set(t.namespace ?? null, [...(byNamespace.get(t.namespace ?? null) ?? []), t]);
 			return [...byNamespace]
 				.map(([namespace, list]) =>
-					command(context, namespace, ['delete', ...list.map((t) => `${kubectlResource(t.resource)}/${t.name}`), ...flags])
+					command(scope, namespace, ['delete', ...list.map((t) => `${kubectlResource(t.resource)}/${t.name}`), ...flags])
 				)
 				.join('\n');
 		}
@@ -165,9 +180,10 @@ export function kubectlCommand(context: string | null | undefined, target: Objec
 export function helmCommand(
 	context: string | null | undefined,
 	release: { name: string; namespace: string },
-	op: { op: 'rollback'; revision: number } | { op: 'uninstall' }
+	op: { op: 'rollback'; revision: number } | { op: 'uninstall' },
+	kubeconfig?: string | null
 ): string {
 	const args =
 		op.op === 'rollback' ? ['helm', 'rollback', release.name, String(op.revision)] : ['helm', 'uninstall', release.name];
-	return [...args, '-n', release.namespace, ...(context ? ['--kube-context', context] : [])].map(shellQuote).join(' ');
+	return [...args, '-n', release.namespace, ...contextFlags(context, kubeconfig, '--kube-context')].map(shellQuote).join(' ');
 }

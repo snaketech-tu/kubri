@@ -471,7 +471,7 @@
 	);
 
 	/** The same as a kubectl or helm command, as the fields now say. */
-	const commandLine = $derived(actionCommand(dialog, context, fields));
+	const commandLine = $derived(actionCommand(dialog, context, fields, app.kubeconfigOf(context)));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
