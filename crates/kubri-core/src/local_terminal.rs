@@ -434,7 +434,7 @@ impl Kubri {
             Err(err) => return Err(Error::NoKubeconfig(err.clone())),
         };
         let settings = self.settings();
-        let warning = settings.context(&cluster.context).production.then(|| {
+        let warning = self.guarded_settings(&cluster.context).production.then(|| {
             format!(
                 "Production: commands here run against {} without Kubri's checks.",
                 cluster.context

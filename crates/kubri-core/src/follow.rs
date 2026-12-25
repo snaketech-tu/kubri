@@ -63,30 +63,26 @@ pub(crate) fn follow(settings: &mut Settings, servers: &HashMap<String, String>)
             wanted.entry(target.clone()).or_default().push(name.clone());
         }
     }
-    let mut moves = Vec::new();
-    for (target, from) in wanted {
-        // The target's own settings stay where they are, unless they are moving away too.
-        let free = settings
-            .contexts
-            .get(&target)
-            .is_none_or(|c| !reaches(&target, &c.server) && moving_away(&target, settings, servers));
-        if let ([from], true) = (from.as_slice(), free) {
-            moves.push((from.clone(), target));
+    // A move is made only to a context wanted by these settings alone, and whose own settings
+    // are moving away too, so a move never replaces settings that stay.
+    let mut moves: BTreeMap<String, String> = wanted
+        .into_iter()
+        .filter_map(|(target, from)| match from.as_slice() {
+            [from] => Some((from.clone(), target)),
+            _ => None,
+        })
+        .collect();
+    loop {
+        let before = moves.len();
+        let leaving: Vec<String> = moves.keys().cloned().collect();
+        moves.retain(|_, target| !settings.contexts.contains_key(target) || leaving.contains(target));
+        if moves.len() == before {
+            break;
         }
     }
+    let moves: Vec<(String, String)> = moves.into_iter().collect();
     apply(settings, servers, &moves);
     moves
-}
-
-/// Whether the settings under `name`, made for another server, will move to the one context
-/// that reaches it, which has no settings of its own made for it.
-fn moving_away(name: &str, settings: &Settings, servers: &HashMap<String, String>) -> bool {
-    let server = &settings.contexts[name].server;
-    let mut found = servers.iter().filter(|(_, s)| *s == server).map(|(n, _)| n);
-    match (found.next(), found.next()) {
-        (Some(target), None) => settings.contexts.get(target).is_none_or(|c| c.server != *server),
-        _ => false,
-    }
 }
 
 /// Makes `moves`, then adds the protections of settings left astray to the context that
@@ -167,6 +163,32 @@ impl Kubri {
             return;
         }
         file.settings = settings;
+    }
+
+    /// The settings of `context` as guard rails read them: its own, with the protections of any
+    /// settings made for the cluster it reaches that are kept under a name this Kubri knows for
+    /// another cluster, or not at all. That is the case when another Kubri sharing the settings
+    /// file, such as the window while this one serves an AI agent, read the kubeconfig files
+    /// later and moved them.
+    pub(crate) fn guarded_settings(&self, context: &str) -> ContextSettings {
+        let settings = self.settings();
+        let mut own = settings.context(context);
+        let Ok(kubeconfig) = self.kubeconfig.try_read() else {
+            return own;
+        };
+        let Ok(kubeconfig) = kubeconfig.as_ref() else {
+            return own;
+        };
+        let servers = servers(kubeconfig);
+        let Some(mine) = servers.get(context) else {
+            return own;
+        };
+        for (name, other) in &settings.contexts {
+            if name != context && other.server == *mine && servers.get(name) != Some(mine) {
+                protect(&mut own, other);
+            }
+        }
+        own
     }
 
     /// The server `context` reaches in the kubeconfig read now, if known; `None` too while the
@@ -252,6 +274,70 @@ mod tests {
         assert!(settings.context("default").production);
         assert!(settings.context("admin").production);
         assert!(settings.context("viewer").production);
+    }
+
+    #[test]
+    fn a_move_never_replaces_settings_that_cannot_move() {
+        // a's settings want b, but b's own settings (production, for s3) cannot move to c, which
+        // has settings of its own that stay. Nothing moves, and s3's protection stays on c.
+        let mut settings = with(&[("a", "s2", false), ("b", "s3", true), ("c", "s4", false)]);
+        let now = servers(&[("a", "s1"), ("b", "s2"), ("c", "s3")]);
+        assert!(follow(&mut settings, &now).is_empty());
+        assert_eq!(settings.context("b").label, "b");
+        assert!(settings.context("c").production);
+        // Two settings for one server: neither moves, and the target keeps its own.
+        let mut settings = with(&[("a", "s2", false), ("x", "s2", true), ("b", "s9", false)]);
+        let now = servers(&[("a", "s1"), ("b", "s2"), ("x", "s8")]);
+        assert!(follow(&mut settings, &now).is_empty());
+        assert_eq!(settings.context("b").label, "b");
+        assert!(settings.context("b").production);
+    }
+
+    #[test]
+    fn a_kubri_that_read_the_files_earlier_keeps_the_guard_rails() {
+        // This Kubri still knows the office as `default`; another one, which read the files after
+        // a new one came first, moved its production settings to `office-default`.
+        let kubeconfig = Kubeconfig::from_yaml(
+            "clusters: [{name: o, cluster: {server: 'https://office'}}, {name: s, cluster: {server: 'https://staging'}}]\n\
+             contexts: [{name: default, context: {cluster: o}}, {name: staging, context: {cluster: s}}]\n",
+        )
+        .unwrap();
+        let kubri = Kubri::from_kubeconfig(kubeconfig);
+        kubri.settings_file().settings = with(&[
+            ("office-default", "https://office", true),
+            ("staging", "https://staging", false),
+        ]);
+        assert!(kubri.guarded_settings("default").production);
+        assert!(!kubri.guarded_settings("staging").production);
+        // Another context of the same cluster, known as such here, does not take them.
+        let kubeconfig = Kubeconfig::from_yaml(
+            "clusters: [{name: o, cluster: {server: 'https://office'}}]\n\
+             contexts: [{name: admin, context: {cluster: o}}, {name: viewer, context: {cluster: o}}]\n",
+        )
+        .unwrap();
+        let kubri = Kubri::from_kubeconfig(kubeconfig);
+        kubri.settings_file().settings = with(&[("admin", "https://office", true)]);
+        assert!(!kubri.guarded_settings("viewer").production);
+    }
+
+    #[test]
+    fn editing_settings_kept_for_another_cluster_keeps_them_for_it() {
+        let kubeconfig = Kubeconfig::from_yaml(
+            "clusters: [{name: l, cluster: {server: 'https://lab'}}]\n\
+             contexts: [{name: default, context: {cluster: l}}, {name: new, context: {cluster: l}}]\n",
+        )
+        .unwrap();
+        let kubri = Kubri::from_kubeconfig(kubeconfig);
+        kubri.settings_file().settings = with(&[("default", "https://office", true)]);
+        let edited = ContextSettings {
+            label: "Lab".into(),
+            production: true,
+            ..Default::default()
+        };
+        let saved = kubri.set_context_settings("default", edited.clone()).unwrap();
+        assert_eq!(saved.context("default").server, "https://office");
+        let saved = kubri.set_context_settings("new", edited).unwrap();
+        assert_eq!(saved.context("new").server, "https://lab");
     }
 
     #[test]

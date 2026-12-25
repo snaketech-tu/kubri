@@ -769,8 +769,13 @@ impl Kubri {
         if self.act_as().is_some() && *token != old.integrations.grafana_token {
             return Err(Error::Unsupported(crate::integrations::NO_TEAM_TOKEN.into()));
         }
-        // Made for the cluster the context reaches now, whatever the UI sent.
-        value.server = self.server_of(context).unwrap_or(old.server);
+        // Made for the cluster the context reaches now, whatever the UI sent. Settings kept
+        // for another cluster, which could not follow it yet, stay noted for that cluster.
+        value.server = if old.server.is_empty() {
+            self.server_of(context).unwrap_or_default()
+        } else {
+            old.server
+        };
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
             self.unlocks_map().remove(context);

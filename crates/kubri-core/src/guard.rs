@@ -68,7 +68,7 @@ impl Kubri {
         } else {
             None
         };
-        let settings = context.map(|c| self.settings().context(c)).unwrap_or_default();
+        let settings = context.map(|c| self.guarded_settings(c)).unwrap_or_default();
         if let Some(reason) = fixed {
             return Guard {
                 read_only: true,
@@ -192,7 +192,7 @@ impl Kubri {
     /// the connected one.
     pub(crate) async fn production_namespace_in(&self, session: &Session, namespace: Option<&str>) -> bool {
         let Some(namespace) = namespace else { return false };
-        let settings = self.settings().context(&session.info.context);
+        let settings = self.guarded_settings(&session.info.context);
         if settings.production_by_name(namespace).is_some() {
             return true;
         }

@@ -280,7 +280,7 @@ impl Kubri {
         let Some(cluster) = self.cluster().await else {
             return Ok(());
         };
-        let settings = self.settings().context(&cluster.context);
+        let settings = self.guarded_settings(&cluster.context);
         if settings.production_namespaces.is_empty() && settings.production_labels.is_empty() {
             return Ok(());
         }
