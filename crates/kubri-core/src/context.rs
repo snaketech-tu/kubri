@@ -132,7 +132,8 @@ pub(crate) fn list_contexts(
 }
 
 impl Kubri {
-    /// Re-reads the kubeconfig from disk, keeping the current connection.
+    /// Re-reads the kubeconfig from disk, keeping the current connection unless its context's
+    /// name now reaches another cluster.
     pub async fn reload(&self) -> Result<ContextList> {
         let fresh = kubeconfig::read();
         // Settings not noted yet were made for the contexts as they were until now.
@@ -148,6 +149,22 @@ impl Kubri {
             }
             _ => false,
         };
+        // A connection whose context's name now reaches another cluster ends: its settings and
+        // guard rails are found by that name, which is another cluster's now.
+        let moved = |context: &str| match (&old, &fresh) {
+            (Ok(old), Ok(fresh)) => {
+                let server =
+                    |k: &kube::config::Kubeconfig| crate::follow::identities(k).remove(context).map(|i| i.0);
+                server(old).is_some_and(|was| server(fresh) != Some(was))
+            }
+            _ => false,
+        };
+        {
+            let mut session = self.session.write().await;
+            if session.as_ref().is_some_and(|s| moved(&s.info.context)) {
+                *session = None;
+            }
+        }
         self.others.lock().await.retain(|context, _| same(context));
         self.warm.lock().await.retain(|(_, s)| same(&s.info.context));
         self.fleet.locked().retain(|context, _| same(context));

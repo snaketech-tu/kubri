@@ -106,9 +106,9 @@ pub(crate) fn resolve(raw: &Settings, identities: &Identities) -> (Settings, Has
     (settings, keys)
 }
 
-/// `raw` with the settings of each context as `resolved` now has them, kept under the name
-/// `keys` gave them, or under the context's name where that is free. Each is noted for the
-/// cluster its context reaches now.
+/// `raw` with the settings of each context as `resolved` now has them. Unchanged settings stay
+/// as they were kept; changed ones are kept under the context's name where that is free, or
+/// else the name `keys` gave them, noted for the cluster the context reaches now.
 pub(crate) fn unresolve(
     raw: &Settings,
     resolved: &Settings,
@@ -121,6 +121,14 @@ pub(crate) fn unresolve(
         kept.contexts.remove(key);
     }
     for (name, settings) in &resolved.contexts {
+        let prior = keys.get(name).and_then(|key| Some((key, raw.contexts.get(key)?)));
+        if let Some((key, prior)) = prior
+            && prior == settings
+        {
+            // Unchanged settings stay as they were kept, noted for the cluster they were made for.
+            kept.contexts.insert(key.clone(), prior.clone());
+            continue;
+        }
         let mut settings = settings.clone();
         if let Some((server, in_file)) = identities.get(name) {
             settings.server.clone_from(server);
@@ -307,6 +315,31 @@ mod tests {
         assert!(raw.contexts["default"].production, "the office's settings stay");
         assert_eq!(raw.contexts["default @ https://lab"].label, "Lab");
         assert_eq!(resolve(&raw, &now).0.context("default").label, "Lab");
+    }
+
+    #[test]
+    fn another_change_leaves_settings_kept_for_a_cluster_that_is_gone() {
+        // The office is gone, so the lab, `default` now, shows its settings to stay on the safe
+        // side. A change elsewhere keeps them noted for the office, which finds them when back.
+        let raw = kept(&[
+            ("default", "https://office", "default", true),
+            ("staging", "https://staging", "staging", false),
+        ]);
+        let lab = ids(&[
+            ("default", "https://lab", "default"),
+            ("staging", "https://staging", "staging"),
+        ]);
+        let (mut settings, keys) = resolve(&raw, &lab);
+        settings.contexts.get_mut("staging").unwrap().label = "Staging".into();
+        let raw = unresolve(&raw, &settings, &keys, &lab);
+        assert_eq!(raw.contexts["default"].server, "https://office");
+        let back = ids(&[
+            ("default", "https://office", "default"),
+            ("lab", "https://lab", "default"),
+        ]);
+        let (settings, _) = resolve(&raw, &back);
+        assert!(settings.context("default").production);
+        assert!(!settings.context("lab").production);
     }
 
     #[test]
