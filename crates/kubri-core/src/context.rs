@@ -39,6 +39,12 @@ pub struct ContextInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub kubeconfig: Option<String>,
+    /// Plain `kubectl --context` with the user's own kubeconfig would not find this context or
+    /// would reach another cluster with it. `kubeconfig` names the file that avoids that, where
+    /// the files are on the user's computer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub kept_apart: bool,
 }
 
 /// Inside a pod without a kubeconfig, writes one for the pod's service account, with the
@@ -131,6 +137,7 @@ pub(crate) fn list_contexts(
                 is_default: Some(named.name.as_str()) == default,
                 added: added.contains(&named.name),
                 kubeconfig: None,
+                kept_apart: false,
             }
         })
         .collect();
@@ -175,6 +182,7 @@ impl Kubri {
                         kubeconfig: files
                             .remove(&context.name)
                             .map(|p| p.to_string_lossy().into_owned()),
+                        kept_apart: own_file.contains(&context.name),
                         ..context
                     })
                     .collect()

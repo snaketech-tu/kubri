@@ -378,8 +378,13 @@ fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBu
 /// The name of the copy of the file at `path`: its name, and a hash of the whole path, which is
 /// the same in every Kubri.
 pub(crate) fn copy_name(path: &Path) -> String {
-    let stem: String = file_stem(path)
-        .unwrap_or_else(|| "kubeconfig".into())
+    let stem = file_stem(path).unwrap_or_else(|| "kubeconfig".into());
+    file_name(&stem, &path.to_string_lossy())
+}
+
+/// A file name made of `label`, with only letters, digits, `-` and `_`, and a hash of `hashed`.
+pub(crate) fn file_name(label: &str, hashed: &str) -> String {
+    let stem: String = label
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
@@ -391,12 +396,9 @@ pub(crate) fn copy_name(path: &Path) -> String {
         .take(60)
         .collect();
     // FNV-1a.
-    let hash = path
-        .to_string_lossy()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash = hashed.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
     format!("{stem}-{hash:016x}.yaml")
 }
 

@@ -143,7 +143,8 @@ fn write_alone(dir: &Path, merged: &Kubeconfig, names: &HashSet<String>) -> Hash
         let Ok(text) = serde_json::to_string(&kubeconfig) else {
             continue;
         };
-        let path = dir.join(crate::clashes::copy_name(Path::new(&format!("{name}\n{text}"))));
+        // Named after the context only: what it holds goes into the hash, never into the name.
+        let path = dir.join(crate::clashes::file_name(name, &format!("{name}\n{text}")));
         if let Err(err) = crate::clashes::write_copy(&path, &kubeconfig) {
             tracing::warn!("could not write {}: {err}", path.display());
             continue;
@@ -1233,6 +1234,12 @@ users:
         let files = write_alone(&dir, &merged, &names);
         assert!(!stale.exists(), "files no Kubri handed out for a day go");
         assert!(recent.exists(), "files another Kubri may still hand out stay");
+        // Named after the context alone, never after what the file holds.
+        for (name, path) in &files {
+            let file = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(file.len(), name.len() + "-0123456789abcdef.yaml".len(), "{file}");
+            assert!(file.starts_with(&format!("{name}-")), "{file}");
+        }
         let reaches = |name: &str| {
             let alone = Kubeconfig::read_from(&files[name]).unwrap();
             assert_eq!(alone.contexts.len(), 1);
