@@ -32,6 +32,15 @@ export function shellQuote(word: string): string {
 	return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
+/**
+ * Quotes a file path. A Windows path is put in double quotes, which cmd.exe, PowerShell and a
+ * POSIX shell all take, unless it holds a character one of them would read otherwise.
+ */
+export function pathQuote(path: string): string {
+	if (path.includes('\\') && !/["$`%!]/.test(path)) return `"${path}"`;
+	return shellQuote(path);
+}
+
 /** The resource as kubectl names it unambiguously: `pods`, `deployments.apps`. */
 function kubectlResource(resource: Pick<ResourceRef, 'group' | 'plural'>): string {
 	return resource.group ? `${resource.plural}.${resource.group}` : resource.plural;
@@ -43,11 +52,12 @@ function kubectlResource(resource: Pick<ResourceRef, 'group' | 'plural'>): strin
  * with it (`ContextInfo.kubeconfig`).
  */
 function contextFlags(context: string | null | undefined, kubeconfig: string | null | undefined, flag: string): string[] {
-	return [...(kubeconfig ? ['--kubeconfig', kubeconfig] : []), ...(context ? [flag, context] : [])];
+	return [...(kubeconfig ? ['--kubeconfig', pathQuote(kubeconfig)] : []), ...(context ? [flag, shellQuote(context)] : [])];
 }
 
+/** `kubectl` with `scope`, already quoted, then the namespace and `args`. */
 function command(scope: string[], namespace: string | null | undefined, args: string[]): string {
-	return ['kubectl', ...scope, ...(namespace ? ['-n', namespace] : []), ...args].map(shellQuote).join(' ');
+	return ['kubectl', ...scope, ...[...(namespace ? ['-n', namespace] : []), ...args].map(shellQuote)].join(' ');
 }
 
 /** Keys to set as `key=value` and to remove as `key-`, as `kubectl label` takes them. */
@@ -185,5 +195,5 @@ export function helmCommand(
 ): string {
 	const args =
 		op.op === 'rollback' ? ['helm', 'rollback', release.name, String(op.revision)] : ['helm', 'uninstall', release.name];
-	return [...args, '-n', release.namespace, ...contextFlags(context, kubeconfig, '--kube-context')].map(shellQuote).join(' ');
+	return [...[...args, '-n', release.namespace].map(shellQuote), ...contextFlags(context, kubeconfig, '--kube-context')].join(' ');
 }

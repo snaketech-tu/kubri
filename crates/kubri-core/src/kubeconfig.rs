@@ -6,7 +6,7 @@
 //! and its transport, with kubectl's messages, so that a context works in Kubri when it works
 //! in kubectl and fails when kubectl fails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use http::{HeaderName, HeaderValue};
@@ -58,47 +58,100 @@ fn added_in(fitted: Vec<Fitted>, added: &[PathBuf]) -> HashMap<String, PathBuf> 
     found
 }
 
-/// For each context that plain `kubectl --context <name>` would not find, or would read with
-/// another file's cluster or user, the one file to give kubectl with `--kubeconfig`: the copy
-/// of its file as Kubri reads it, or a file chosen or added in Kubri that kubectl does not read.
-/// Contexts kubectl reads as Kubri does are left out, and so is a context whose copy is missing,
-/// since no file then makes kubectl read it as Kubri does.
-pub(crate) fn kubectl_files() -> HashMap<String, PathBuf> {
+/// The contexts added in Kubri, as [`added_contexts`] gives them, and the contexts that need a
+/// file of their own for kubectl, as [`needs_own_file`] says, from one reading of the files.
+pub(crate) fn context_sources() -> (HashMap<String, PathBuf>, HashSet<String>) {
     let Ok(parts) = sources() else {
-        return HashMap::new();
+        return Default::default();
     };
-    let own = own_paths();
-    kubectl_files_in(&crate::clashes::fit(parts), &own, crate::clashes::copy_for_tools)
+    let fitted = crate::clashes::fit(parts);
+    let own_file = needs_own_file(&fitted, &own_paths());
+    let added = crate::added::files();
+    (added_in(fitted, &added), own_file)
 }
 
-/// [`kubectl_files`] for `fitted`, with `own` the files kubectl reads and `copy` finding the
-/// copy of a file Kubri reads otherwise.
-fn kubectl_files_in(
-    fitted: &[Fitted],
-    own: &[PathBuf],
-    copy: impl Fn(&Path) -> Option<PathBuf>,
-) -> HashMap<String, PathBuf> {
-    let mut found = HashMap::new();
+/// The contexts that plain `kubectl --context <name>`, with the user's own kubeconfig, would not
+/// find or would read with another file's cluster or user: those Kubri renamed or gave a cluster
+/// or user of their own, and those in files chosen or added in Kubri, which kubectl does not
+/// read. A shadowed context is the earlier file's, which kubectl finds by its name.
+fn needs_own_file(fitted: &[Fitted], own: &[PathBuf]) -> HashSet<String> {
+    let mut found = HashSet::new();
     for file in fitted {
         let unknown_to_kubectl = !own.contains(&file.path);
         for context in &file.kubeconfig.contexts {
             let name = &context.name;
             let read_otherwise = file.renamed.values().any(|n| n == name) || file.separated.contains(name);
-            // A shadowed context is the earlier file's, which kubectl finds by its name.
-            if file.shadowed.contains(name) || !(read_otherwise || unknown_to_kubectl) {
-                continue;
-            }
-            let path = if file.changed() {
-                copy(&file.path)
-            } else {
-                Some(file.path.clone())
-            };
-            if let Some(path) = path {
-                found.entry(name.clone()).or_insert(path);
+            if !file.shadowed.contains(name) && (read_otherwise || unknown_to_kubectl) {
+                found.insert(name.clone());
             }
         }
     }
     found
+}
+
+/// A kubeconfig with only `name`, its cluster and its user as `merged` has them, so kubectl
+/// reaches the context as Kubri does whichever files define its parts; `None` for an unknown
+/// context.
+fn alone(merged: &Kubeconfig, name: &str) -> Option<Kubeconfig> {
+    let context = merged.contexts.iter().find(|c| c.name == name)?.clone();
+    let entry = context.context.as_ref()?;
+    let clusters = merged
+        .clusters
+        .iter()
+        .filter(|c| c.name == entry.cluster)
+        .take(1)
+        .cloned()
+        .collect();
+    let auth_infos = entry
+        .user
+        .as_ref()
+        .and_then(|user| merged.auth_infos.iter().find(|a| &a.name == user))
+        .cloned()
+        .into_iter()
+        .collect();
+    Some(Kubeconfig {
+        current_context: Some(name.to_owned()),
+        contexts: vec![context],
+        clusters,
+        auth_infos,
+        ..Kubeconfig::default()
+    })
+}
+
+/// Writes a kubeconfig of its own for each of `names`, as [`alone`] makes it, in
+/// `kubeconfigs-for-kubectl` in Kubri's config folder, readable only by the user, and removes
+/// those no longer needed. Returns the file of each context written.
+pub(crate) fn write_for_kubectl(merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
+    crate::config_dir()
+        .map(|d| write_alone(&d.join("kubeconfigs-for-kubectl"), merged, names))
+        .unwrap_or_default()
+}
+
+/// [`write_for_kubectl`] into `dir`.
+fn write_alone(dir: &Path, merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
+    let mut written = HashMap::new();
+    for name in names {
+        let Some(kubeconfig) = alone(merged, name) else {
+            continue;
+        };
+        let path = dir.join(crate::clashes::copy_name(Path::new(name)));
+        match crate::clashes::write_copy(&path, &kubeconfig) {
+            Ok(()) => {
+                written.insert(name.clone(), path);
+            }
+            Err(err) => tracing::warn!("could not write {}: {err}", path.display()),
+        }
+    }
+    let kept: HashSet<&PathBuf> = written.values().collect();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !kept.contains(&path) && path.extension().is_some_and(|e| e == "yaml") {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    written
 }
 
 /// Every file Kubri reads, in order, as read.
@@ -1116,7 +1169,7 @@ users:
     }
 
     #[test]
-    fn kubectl_gets_the_file_it_needs_for_contexts_it_reads_otherwise() {
+    fn kubectl_gets_a_file_of_its_own_for_contexts_it_reads_otherwise() {
         let office = "clusters: [{name: default, cluster: {server: 'https://office'}}]\n\
                       users: [{name: default, user: {token: o}}]\n\
                       contexts: [{name: default, context: {cluster: default, user: default}}, \
@@ -1131,39 +1184,51 @@ users:
         let again = "clusters: [{name: default, cluster: {server: 'https://office'}}]\n\
                      users: [{name: default, user: {token: o}}]\n\
                      contexts: [{name: default, context: {cluster: default, user: default}}]\n";
-        // Chosen in Kubri, so kubectl does not read it at all.
-        let chosen = "clusters: [{name: edge, cluster: {server: 'https://edge'}}]\n\
-                      users: [{name: edge, user: {token: e}}]\n\
-                      contexts: [{name: edge, context: {cluster: edge, user: edge}}]\n";
+        // Chosen in Kubri, so kubectl does not read it, and its cluster and user are in the
+        // office's file.
+        let chosen = "contexts: [{name: edge, context: {cluster: default, user: default}}]\n";
         let fitted = crate::clashes::fit(vec![
             part("/k/office.yaml", office),
             part("/k/lab.yaml", lab),
             part("/k/again.yaml", again),
             part("/chosen/edge.yaml", chosen),
         ]);
-        let own = ["/k/office.yaml", "/k/lab.yaml", "/k/again.yaml"].map(PathBuf::from);
-        let copy = |path: &Path| Some(Path::new("/copies").join(path.file_name().unwrap()));
-        let files = kubectl_files_in(&fitted, &own, copy);
         assert_eq!(fitted[1].renamed["default"], "lab-default");
-        let mut found: Vec<_> = files
-            .iter()
-            .map(|(c, p)| (c.as_str(), p.to_str().unwrap()))
-            .collect();
-        found.sort_unstable();
-        assert_eq!(
-            found,
-            [
-                ("edge", "/chosen/edge.yaml"),
-                ("lab", "/copies/lab.yaml"),
-                ("lab-default", "/copies/lab.yaml"),
-            ]
-        );
-        // Without a copy, no file makes kubectl read the lab as Kubri does.
-        assert_eq!(
-            kubectl_files_in(&fitted, &own, |_: &Path| None)
-                .keys()
-                .collect::<Vec<_>>(),
-            ["edge"]
-        );
+        let own = ["/k/office.yaml", "/k/lab.yaml", "/k/again.yaml"].map(PathBuf::from);
+        let names = needs_own_file(&fitted, &own);
+        let mut sorted: Vec<_> = names.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        assert_eq!(sorted, ["edge", "lab", "lab-default"]);
+
+        let merged = merge(fitted).unwrap();
+        let dir = scratch("kubectl-alone");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stale = dir.join("gone.yaml");
+        std::fs::write(&stale, "{}").unwrap();
+        let files = write_alone(&dir, &merged, &names);
+        assert!(!stale.exists(), "files no longer needed go");
+        let reaches = |name: &str| {
+            let alone = Kubeconfig::read_from(&files[name]).unwrap();
+            assert_eq!(alone.contexts.len(), 1);
+            let cluster = alone.clusters[0]
+                .cluster
+                .as_ref()
+                .unwrap()
+                .server
+                .clone()
+                .unwrap();
+            let user = alone.auth_infos[0]
+                .auth_info
+                .as_ref()
+                .unwrap()
+                .token
+                .as_ref()
+                .unwrap();
+            (cluster, user.expose_secret().to_owned())
+        };
+        assert_eq!(reaches("lab"), ("https://lab".to_owned(), "l".to_owned()));
+        assert_eq!(reaches("lab-default"), ("https://lab".to_owned(), "l".to_owned()));
+        assert_eq!(reaches("edge"), ("https://office".to_owned(), "o".to_owned()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

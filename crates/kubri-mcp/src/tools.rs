@@ -1039,8 +1039,14 @@ async fn can_i(kubri: &Kubri, args: &Args<'_>) -> Result<String, String> {
     })
 }
 
-fn kubectl(context: &str, target: &ObjectRef, args: &[String]) -> String {
-    let mut words = vec!["kubectl".to_owned(), "--context".into(), context.to_owned()];
+/// The kubectl command for a change, as the confirmation shows it; with `--kubeconfig` where
+/// the context needs a file of its own to reach the same cluster (`ContextInfo::kubeconfig`).
+fn kubectl(context: &str, kubeconfig: Option<&str>, target: &ObjectRef, args: &[String]) -> String {
+    let mut words = vec!["kubectl".to_owned()];
+    if let Some(file) = kubeconfig {
+        words.extend(["--kubeconfig".into(), format!("\"{file}\"")]);
+    }
+    words.extend(["--context".into(), context.to_owned()]);
     if let Some(ns) = &target.namespace {
         words.extend(["-n".into(), ns.clone()]);
     }
@@ -1094,11 +1100,17 @@ async fn change(
         "delete_object" => (format!("Delete {what}"), vec!["delete".into(), reference]),
         other => return Err(format!("unknown tool {other}")),
     };
+    let kubeconfig = kubri.contexts().await.ok().and_then(|list| {
+        list.contexts
+            .into_iter()
+            .find(|c| c.name == context)
+            .and_then(|c| c.kubeconfig)
+    });
     hub.confirm(
         tool.name,
         Some(context.clone()),
         summary.clone(),
-        kubectl(&context, &target, &command),
+        kubectl(&context, kubeconfig.as_deref(), &target, &command),
     )
     .await?;
     match tool.name {

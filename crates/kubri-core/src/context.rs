@@ -161,12 +161,14 @@ impl Kubri {
         let cluster = self.cluster().await;
         let contexts = match &*self.kubeconfig.read().await {
             Ok(kubeconfig) => {
+                let (added, own_file) = kubeconfig::context_sources();
+                // Paths of this computer: a person on a shared server or a device gets none.
                 let mut files = if self.ensure_local("").is_ok() {
-                    kubeconfig::kubectl_files()
+                    kubeconfig::write_for_kubectl(kubeconfig, &own_file)
                 } else {
                     Default::default()
                 };
-                list_contexts(kubeconfig, &kubeconfig::added_contexts().into_keys().collect())
+                list_contexts(kubeconfig, &added.into_keys().collect())
                     .into_iter()
                     .filter(|context| self.sees_context(&context.name))
                     .map(|context| ContextInfo {

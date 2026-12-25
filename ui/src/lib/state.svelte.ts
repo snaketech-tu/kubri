@@ -309,12 +309,23 @@ export class AppState {
 		return productionRule(this.contextSettings, namespace, labels ?? this.namespaceLabels[namespace]);
 	}
 
-	/** Whether changes in `namespace` get production's care: the context, or the namespace, is marked. */
-	/** The file kubectl and helm need with `--kubeconfig` to reach `context` as Kubri does, if any. */
+	/**
+	 * The file kubectl and helm need with `--kubeconfig` to reach `context` as Kubri does, if any.
+	 * Only in the desktop app: in the browser the file is on the server.
+	 */
 	kubeconfigOf(context: string | null | undefined): string | null {
-		return this.contexts.find((c) => c.name === context)?.kubeconfig ?? null;
+		return backend.desktop ? (this.contexts.find((c) => c.name === context)?.kubeconfig ?? null) : null;
 	}
 
+	/** Why the kubectl commands for `context` differ from plain `kubectl --context`, or should be checked; null when they do not. */
+	kubectlNote(context: string | null | undefined): string | null {
+		if (!this.contexts.find((c) => c.name === context)?.kubeconfig) return null;
+		return backend.desktop
+			? t('With your own kubeconfig, kubectl would not find this context or would reach another cluster, so the commands read it from a file of its own.')
+			: t("Kubri reads this context differently from the server's kubeconfig files, so kubectl may not find it or may reach another cluster with this name. Check which cluster a command reaches before you run it.");
+	}
+
+	/** Whether changes in `namespace` get production's care: the context, or the namespace, is marked. */
 	productionIn(namespace: string | null | undefined): boolean {
 		return this.production || !!this.productionRuleOf(namespace);
 	}

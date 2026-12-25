@@ -198,6 +198,8 @@
 		else error = problem || null;
 	}
 
+	const kubectlNote = $derived(app.kubectlNote(context));
+
 	/** The same as kubectl, as the fields now say. */
 	const commandLine = $derived(
 		target
@@ -274,6 +276,7 @@
 					<pre>{commandLine}</pre>
 					<button type="button" class="copy" onclick={() => copyLines([commandLine])}>{t('Copy')}</button>
 				</div>
+				{#if kubectlNote}<p class="kubectl-note">{kubectlNote}</p>{/if}
 			</details>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -311,6 +314,11 @@
 	}
 	p {
 		margin: 0 0 10px;
+	}
+	.kubectl-note {
+		margin: 6px 0 0;
+		color: var(--text-muted);
+		font-size: 12px;
 	}
 	.muted {
 		color: var(--text-muted);

@@ -340,12 +340,6 @@ pub(crate) fn write_for_tools(fitted: &[Fitted]) -> HashMap<PathBuf, Option<Path
         .unwrap_or_default()
 }
 
-/// The copy [`write_for_tools`] keeps of the file at `path`, if it is there.
-pub(crate) fn copy_for_tools(path: &Path) -> Option<PathBuf> {
-    let copy = crate::config_dir()?.join(TOOLS_DIR).join(copy_name(path));
-    copy.is_file().then_some(copy)
-}
-
 /// [`write_for_tools`] into `dir`. Each copy is named after its file's path, so it keeps its
 /// name while other files come and go, and a terminal that has it keeps working.
 fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBuf>> {
@@ -383,7 +377,7 @@ fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBu
 
 /// The name of the copy of the file at `path`: its name, and a hash of the whole path, which is
 /// the same in every Kubri.
-fn copy_name(path: &Path) -> String {
+pub(crate) fn copy_name(path: &Path) -> String {
     let stem: String = file_stem(path)
         .unwrap_or_else(|| "kubeconfig".into())
         .chars()
@@ -407,7 +401,7 @@ fn copy_name(path: &Path) -> String {
 }
 
 /// Writes `kubeconfig` to `path`, readable only by this user, unless it is there already.
-fn write_copy(path: &Path, kubeconfig: &Kubeconfig) -> crate::Result<()> {
+pub(crate) fn write_copy(path: &Path, kubeconfig: &Kubeconfig) -> crate::Result<()> {
     // JSON is YAML too, and kubectl, helm and Kubri read it as a kubeconfig.
     let text = serde_json::to_string_pretty(kubeconfig)?;
     if std::fs::read_to_string(path).is_ok_and(|old| old == text) {

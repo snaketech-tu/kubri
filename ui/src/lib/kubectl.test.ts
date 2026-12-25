@@ -22,7 +22,13 @@ describe('kubectlCommand', () => {
 		expect(
 			kubectlCommand('lab', deploy, { op: 'delete', targets: [deploy, { ...pod, namespace: 'other' }] }, 'C:\\Users\\me\\lab.yaml')
 		).toBe(
-			"kubectl --kubeconfig 'C:\\Users\\me\\lab.yaml' --context lab -n shop delete deployments.apps/web\nkubectl --kubeconfig 'C:\\Users\\me\\lab.yaml' --context lab -n other delete pods/web-1"
+			'kubectl --kubeconfig "C:\\Users\\me\\lab.yaml" --context lab -n shop delete deployments.apps/web\nkubectl --kubeconfig "C:\\Users\\me\\lab.yaml" --context lab -n other delete pods/web-1'
+		);
+		expect(kubectlCommand('lab', node, { op: 'cordon' }, 'C:\\Users\\Jo Doe\\AppData\\Roaming\\kubri\\lab.yaml')).toBe(
+			'kubectl --kubeconfig "C:\\Users\\Jo Doe\\AppData\\Roaming\\kubri\\lab.yaml" --context lab cordon worker-1'
+		);
+		expect(kubectlCommand('lab', node, { op: 'cordon' }, '/home/jo doe/.config/kubri/lab.yaml')).toBe(
+			"kubectl --kubeconfig '/home/jo doe/.config/kubri/lab.yaml' --context lab cordon worker-1"
 		);
 		expect(kubectlCommand('prod', deploy, { op: 'restart' }, null)).toBe('kubectl --context prod -n shop rollout restart deployments.apps/web');
 		expect(helmCommand('lab', { name: 'shop', namespace: 'web' }, { op: 'uninstall' }, '/k/lab.yaml')).toBe(
