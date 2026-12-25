@@ -40,7 +40,11 @@ const KEPT_APART: &str = "kubri.snaketech.eu/kept-apart";
 
 fn mark_kept_apart(merged: &mut Kubeconfig, names: &HashSet<String>) {
     for named in &mut merged.contexts {
-        if let Some(context) = named.context.as_mut().filter(|_| names.contains(&named.name)) {
+        let Some(context) = named.context.as_mut() else {
+            continue;
+        };
+        unmark_kept_apart(context);
+        if names.contains(&named.name) {
             context
                 .extensions
                 .get_or_insert_with(Vec::new)
@@ -48,6 +52,16 @@ fn mark_kept_apart(merged: &mut Kubeconfig, names: &HashSet<String>) {
                     name: KEPT_APART.to_owned(),
                     extension: serde_json::Value::Bool(true),
                 });
+        }
+    }
+}
+
+/// Removes the mark from `context`: it is for Kubri only, never for a file it writes.
+pub(crate) fn unmark_kept_apart(context: &mut kube::config::Context) {
+    if let Some(extensions) = context.extensions.as_mut() {
+        extensions.retain(|e| e.name != KEPT_APART);
+        if extensions.is_empty() {
+            context.extensions = None;
         }
     }
 }
@@ -119,9 +133,7 @@ fn needs_own_file(fitted: &[Fitted], own: &[PathBuf]) -> HashSet<String> {
 /// context.
 fn alone(merged: &Kubeconfig, name: &str) -> Option<Kubeconfig> {
     let mut context = merged.contexts.iter().find(|c| c.name == name)?.clone();
-    if let Some(extensions) = context.context.as_mut().and_then(|c| c.extensions.as_mut()) {
-        extensions.retain(|e| e.name != KEPT_APART);
-    }
+    unmark_kept_apart(context.context.as_mut()?);
     let entry = context.context.as_ref()?;
     let clusters = merged
         .clusters
@@ -1256,6 +1268,10 @@ users:
             names,
             "the list reads what the files were read as"
         );
+        // A mark that got into a file is not believed.
+        let mut read_back = merged.clone();
+        mark_kept_apart(&mut read_back, &HashSet::new());
+        assert!(kept_apart(&read_back).is_empty());
         let dir = scratch("kubectl-alone");
         std::fs::create_dir_all(&dir).unwrap();
         let stale = dir.join("gone.yaml");

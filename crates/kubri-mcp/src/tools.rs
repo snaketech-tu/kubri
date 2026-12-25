@@ -1047,11 +1047,11 @@ fn kubectl(context: &str, own_file: Option<Option<&str>>, target: &ObjectRef, ar
     if let Some(Some(file)) = own_file {
         words.extend(["--kubeconfig".into(), path_quote(file)]);
     }
-    words.extend(["--context".into(), context.to_owned()]);
+    words.extend(["--context".into(), shell_quote(context)]);
     if let Some(ns) = &target.namespace {
-        words.extend(["-n".into(), ns.clone()]);
+        words.extend(["-n".into(), shell_quote(ns)]);
     }
-    words.extend(args.iter().cloned());
+    words.extend(args.iter().map(|arg| shell_quote(arg)));
     let command = words.join(" ");
     if own_file == Some(None) {
         format!(
@@ -1066,13 +1066,20 @@ fn kubectl(context: &str, own_file: Option<Option<&str>>, target: &ObjectRef, ar
 /// a Windows path in double quotes, which cmd.exe, PowerShell and a POSIX shell all take, unless
 /// it holds a character one of them would read otherwise; any other in single quotes.
 fn path_quote(path: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_./:=@%+,^-".contains(c);
     if path.contains('\\') && !path.contains(['"', '$', '`', '%', '!']) {
         format!("\"{path}\"")
-    } else if !path.is_empty() && path.chars().all(plain) {
-        path.to_owned()
     } else {
-        format!("'{}'", path.replace('\'', "'\\''"))
+        shell_quote(path)
+    }
+}
+
+/// Quotes a word for a POSIX shell only where it needs it, as the UI's `shellQuote` does.
+fn shell_quote(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_./:=@%+,^-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
     }
 }
 
@@ -1181,6 +1188,10 @@ mod tests {
             name: "web".into(),
         };
         let delete = ["delete".to_owned(), "pod/web".to_owned()];
+        assert_eq!(
+            kubectl("Acme Lab", None, &pod, &delete),
+            "kubectl --context 'Acme Lab' -n shop delete pod/web"
+        );
         assert_eq!(
             kubectl("lab", None, &pod, &delete),
             "kubectl --context lab -n shop delete pod/web"
