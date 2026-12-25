@@ -1542,3 +1542,54 @@ async fn reconnecting_moves_to_the_newest_ready_pod() {
         Err(Error::NotFound(_))
     ));
 }
+
+/// A kubeconfig whose context `default` reaches `server`.
+fn default_at(server: &str) -> Kubeconfig {
+    Kubeconfig::from_yaml(&format!(
+        "clusters: [{{name: c, cluster: {{server: '{server}'}}}}]\n\
+         contexts: [{{name: default, context: {{cluster: c, user: u}}}}]\n"
+    ))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_connection_ends_when_its_name_is_another_clusters() {
+    let base = Kubri::from_kubeconfig(default_at("https://office"));
+    base.update_settings(|s| {
+        s.set_context(
+            "default",
+            crate::ContextSettings {
+                locked: true,
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    // A device shares the kubeconfig, but connects and unlocks on its own.
+    let other = Kubri::sharing(base.kubeconfig.clone(), base.settings.clone());
+    for kubri in [&base, &other] {
+        let (session, _) = fake_session("default", 200);
+        let mut session = Arc::into_inner(session).unwrap();
+        session.origin = Some("https://office".into());
+        let session = Arc::new(session);
+        *kubri.session.write().await = Some(session.clone());
+        kubri
+            .others
+            .lock()
+            .await
+            .insert("default".into(), (std::time::Instant::now(), session));
+        assert!(!kubri.unlock().await.unwrap().read_only);
+    }
+
+    let lab = default_at("https://lab");
+    base.know_clusters(&lab);
+    *base.kubeconfig.write().await = Ok(lab);
+    for kubri in [&base, &other] {
+        assert!(kubri.cluster().await.is_none());
+        assert!(matches!(kubri.session().await, Err(Error::NotConnected)));
+        assert!(kubri.take_kept("default").await.is_none());
+        assert_eq!(kubri.unlocked_for("default"), None);
+        // The lab borrows the office's lock, as the office is gone.
+        assert!(kubri.guard_for(Some("default")).await.read_only);
+    }
+}

@@ -136,11 +136,17 @@ impl Kubri {
     /// name now reaches another cluster.
     pub async fn reload(&self) -> Result<ContextList> {
         let fresh = kubeconfig::read();
-        // Settings not noted yet were made for the contexts as they were until now.
-        if let Ok(old) = &*self.kubeconfig.read().await {
-            self.note_clusters(old);
-        }
-        let old = std::mem::replace(&mut *self.kubeconfig.write().await, fresh.clone());
+        let old = {
+            let mut current = self.kubeconfig.write().await;
+            // Settings not noted yet were made for the contexts as they were until now.
+            if let Ok(old) = &*current {
+                self.note_clusters(old);
+            }
+            if let Ok(fresh) = &fresh {
+                self.know_clusters(fresh);
+            }
+            std::mem::replace(&mut *current, fresh.clone())
+        };
         // Kept connections stay only for contexts whose entries did not change.
         let same = |context: &str| match (&old, &fresh) {
             (Ok(old), Ok(fresh)) => {
@@ -149,24 +155,15 @@ impl Kubri {
             }
             _ => false,
         };
-        // A connection whose context's name now reaches another cluster ends: its settings and
-        // guard rails are found by that name, which is another cluster's now.
-        let moved = |context: &str| match (&old, &fresh) {
-            (Ok(old), Ok(fresh)) => {
-                let server =
-                    |k: &kube::config::Kubeconfig| crate::follow::identities(k).remove(context).map(|i| i.0);
-                server(old).is_some_and(|was| server(fresh) != Some(was))
-            }
-            _ => false,
-        };
         {
+            // `session` no longer gives out a connection whose context's name now reaches
+            // another cluster. It ends here, and so does what it records.
             let mut session = self.session.write().await;
-            if session.as_ref().is_some_and(|s| moved(&s.info.context)) {
+            if session.as_ref().is_some_and(|s| self.moved(s)) {
                 *session = None;
+                *self.recorder.locked() = None;
             }
         }
-        // An unlock was for the cluster the name reached.
-        self.unlocks_map().retain(|context, _| !moved(context));
         self.others.lock().await.retain(|context, _| same(context));
         self.warm.lock().await.retain(|(_, s)| same(&s.info.context));
         self.fleet.locked().retain(|context, _| same(context));
@@ -296,7 +293,7 @@ impl Kubri {
     }
 
     pub async fn cluster(&self) -> Option<ClusterInfo> {
-        self.session.read().await.as_ref().map(|s| s.info.clone())
+        self.session().await.ok().map(|s| s.info.clone())
     }
 
     /// Connects to `context` and discovers the resource types it serves.
@@ -310,7 +307,7 @@ impl Kubri {
     )]
     pub async fn switch_context(&self, context: &str) -> Result<ClusterInfo> {
         let ticket = self.switches.fetch_add(1, Ordering::SeqCst) + 1;
-        let current = self.session.read().await.clone();
+        let current = self.session().await.ok();
         let again = current.as_ref().is_some_and(|s| s.info.context == context);
         let kept = if again {
             None
@@ -370,6 +367,7 @@ impl Kubri {
         }
         let mut fresh = Session::new(session.info.clone(), session.client.clone(), resources.clone());
         fresh.proxy_client = session.proxy_client.clone();
+        fresh.origin.clone_from(&session.origin);
         let mut current = self.session.write().await;
         // Only if no other switch happened meanwhile.
         if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &session)) {
@@ -404,7 +402,7 @@ impl Kubri {
             .connections
             .keep_recent
             .min(settings::MAX_KEEP_RECENT) as usize;
-        warm.retain(|(left, _)| left.elapsed() < WARM_FOR);
+        warm.retain(|(left, s)| left.elapsed() < WARM_FOR && !self.moved(s));
         warm.truncate(keep);
     }
 
@@ -419,7 +417,7 @@ impl Kubri {
                 Some(at) => Some(warm.remove(at).1),
                 None => {
                     let mut others = self.others.lock().await;
-                    others.retain(|_, (made, _)| made.elapsed() < OTHER_SESSION_FOR);
+                    others.retain(|_, (made, s)| made.elapsed() < OTHER_SESSION_FOR && !self.moved(s));
                     others.get(context).map(|(_, s)| s.clone())
                 }
             }
@@ -455,6 +453,10 @@ impl Kubri {
             .and_then(|c| c.namespace.clone())
             .unwrap_or_else(|| "default".to_owned());
 
+        let origin = crate::follow::identities(&kubeconfig)
+            .remove(context)
+            .map(|(server, _)| server);
+
         let session = tokio::time::timeout(CONNECT_TIMEOUT, async {
             let config = client_config(&kubeconfig, context, self.act_as()).await?;
             let server = config.cluster_url.to_string().trim_end_matches('/').to_owned();
@@ -477,6 +479,7 @@ impl Kubri {
                 resources,
             );
             session.proxy_client = proxy_client;
+            session.origin = origin;
             Ok::<_, Error>(session)
         })
         .await

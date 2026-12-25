@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use kube::config::Kubeconfig;
 
 use crate::Kubri;
+use crate::session::Session;
 use crate::settings::{ContextSettings, Settings};
 
 /// What each context is: the server it reaches and its name in its kubeconfig file.
@@ -117,17 +118,50 @@ fn borrows(kept: &ContextSettings, id: &(String, String)) -> bool {
     !kept.server.is_empty() && kept.server != id.0
 }
 
-/// Settings as a context that borrows them reads them: without the Grafana token, which is only
-/// for the cluster it was given for.
+/// Settings as a context that borrows them reads them: without what the user allowed or gave
+/// only the cluster they were made for, which are changes by AI agents and the Grafana token.
 fn lent(kept: &ContextSettings) -> ContextSettings {
     let mut settings = kept.clone();
     settings.integrations.grafana_token.clear();
+    settings.agent_writes = false;
     settings
 }
 
+/// Turns on in `kept` the guard rails that `now` has and `before` had not.
+fn add_guard_rails(kept: &mut ContextSettings, before: &ContextSettings, now: &ContextSettings) {
+    kept.production |= now.production && !before.production;
+    kept.read_only |= now.read_only && !before.read_only;
+    kept.locked |= now.locked && !before.locked;
+    let lists = [
+        (
+            &mut kept.production_namespaces,
+            &before.production_namespaces,
+            &now.production_namespaces,
+        ),
+        (
+            &mut kept.production_labels,
+            &before.production_labels,
+            &now.production_labels,
+        ),
+    ];
+    for (kept, before, now) in lists {
+        for added in now.iter().filter(|n| !before.contains(n)) {
+            if !kept.contains(added) {
+                kept.push(added.clone());
+            }
+        }
+    }
+    kept.agent_writes &= now.agent_writes || !before.agent_writes;
+}
+
 /// `raw` with the settings of each context as `resolved` now has them. Unchanged settings stay
-/// as they were kept; changed ones are kept under the context's name where that is free, or
-/// else the name `keys` gave them, noted for the cluster the context reaches now.
+/// as they were kept, and so do borrowed ones; changed ones are kept under the context's name
+/// where that is free, or else the name `keys` gave them, noted for the cluster the context
+/// reaches now.
+///
+/// A cluster whose address changes back and forth has settings for each address. So a guard
+/// rail turned on also goes on in the settings kept for the context's other addresses, where
+/// no context reaches them now.
 pub(crate) fn unresolve(
     raw: &Settings,
     resolved: &Settings,
@@ -136,42 +170,63 @@ pub(crate) fn unresolve(
 ) -> Settings {
     let mut kept = resolved.clone();
     kept.contexts = raw.contexts.clone();
-    for key in keys.values() {
-        kept.contexts.remove(key);
-    }
-    for (name, settings) in &resolved.contexts {
-        let prior = keys.get(name).and_then(|key| Some((key, raw.contexts.get(key)?)));
-        let id = identities.get(name);
-        let borrowed = prior.zip(id).is_some_and(|((_, prior), id)| borrows(prior, id));
-        if let Some((key, prior)) = prior
-            && (prior == settings || borrowed)
-        {
-            // Unchanged settings stay as they were kept, noted for the cluster they were made
-            // for; so do borrowed ones, which a change does not touch.
-            kept.contexts.insert(key.clone(), prior.clone());
-            if !borrowed || lent(prior) == *settings {
-                continue;
-            }
-        }
-        let mut settings = settings.clone();
-        if let Some((server, in_file)) = id {
-            settings.server.clone_from(server);
-            settings.name_in_file.clone_from(in_file);
-        }
-        // A change to borrowed settings is kept even when it turns everything off, so the
-        // context no longer borrows them.
-        if settings.is_default() && !borrowed {
+    let mut changed = Vec::new();
+    // Everything that stays is in place before a changed one looks for a free name.
+    for (name, key) in keys {
+        let Some(prior) = raw.contexts.get(key) else {
+            continue;
+        };
+        let borrowed = identities.get(name).is_some_and(|id| borrows(prior, id));
+        let before = if borrowed { lent(prior) } else { prior.clone() };
+        let now = resolved.context(name);
+        if resolved.contexts.contains_key(name) && now == before {
             continue;
         }
-        let key = if !kept.contexts.contains_key(name) {
-            name.clone()
-        } else if let Some(key) = keys.get(name).filter(|k| !kept.contexts.contains_key(*k)) {
-            key.clone()
-        } else {
-            // The context's name holds settings made for another cluster.
-            format!("{name} @ {}", settings.server)
+        if !borrowed {
+            kept.contexts.remove(key);
+        }
+        changed.push((name, before, now));
+    }
+    for (name, now) in &resolved.contexts {
+        if !keys.contains_key(name) {
+            changed.push((name, ContextSettings::default(), now.clone()));
+        }
+    }
+    changed.sort_by_key(|(name, ..)| *name);
+    for (name, before, mut now) in changed {
+        let Some((server, in_file)) = identities.get(name) else {
+            if !now.is_default() {
+                kept.contexts.insert(name.clone(), now);
+            }
+            continue;
         };
-        kept.contexts.insert(key, settings);
+        for (key, other) in &mut kept.contexts {
+            let other_address = other.name_in_file == *in_file
+                && (key == name || key.starts_with(&format!("{name} @ ")))
+                && !identities
+                    .values()
+                    .any(|(s, f)| *s == other.server && *f == other.name_in_file);
+            if other_address {
+                add_guard_rails(other, &before, &now);
+            }
+        }
+        now.server.clone_from(server);
+        now.name_in_file.clone_from(in_file);
+        // Settings with everything turned off are kept where the context would borrow others
+        // without them.
+        if now.is_default() && !kept.contexts.contains_key(name) {
+            continue;
+        }
+        let key = if kept.contexts.contains_key(name) {
+            // The context's name holds settings made for another cluster.
+            keys.get(name)
+                .filter(|key| !kept.contexts.contains_key(*key))
+                .cloned()
+                .unwrap_or_else(|| format!("{name} @ {server}"))
+        } else {
+            name.clone()
+        };
+        kept.contexts.insert(key, now);
     }
     kept
 }
@@ -193,14 +248,21 @@ pub(crate) fn stamp(raw: &mut Settings, identities: &Identities) -> bool {
 }
 
 impl Kubri {
-    /// The identities of the contexts in the kubeconfig read now; none while it is being read
-    /// again, or when it could not be read.
-    pub(crate) fn identities(&self) -> Identities {
-        self.kubeconfig
-            .try_read()
-            .ok()
-            .and_then(|k| k.as_ref().ok().map(identities))
-            .unwrap_or_default()
+    /// Finds settings for the contexts of `kubeconfig` from now on. Kept when a later one
+    /// cannot be read, so no guard rail is lost meanwhile.
+    pub(crate) fn know_clusters(&self, kubeconfig: &Kubeconfig) {
+        self.settings_file().identities = identities(kubeconfig);
+    }
+
+    /// The server `context` reaches, as its kubeconfig entry names it.
+    pub(crate) fn server_of(&self, context: &str) -> Option<String> {
+        let file = self.settings.read().unwrap_or_else(|e| e.into_inner());
+        file.identities.get(context).map(|(server, _)| server.clone())
+    }
+
+    /// Whether the name of `session`'s context reaches another cluster now, or none.
+    pub(crate) fn moved(&self, session: &Session) -> bool {
+        session.origin.is_some() && session.origin != self.server_of(&session.info.context)
     }
 
     /// Notes the cluster of settings made before Kubri noted them, with the contexts of
@@ -412,6 +474,57 @@ mod tests {
         assert!(settings.context("default").production);
         assert_eq!(settings.context("default").integrations.grafana_token, "secret");
         assert!(!settings.context("lab").production);
+    }
+
+    /// `raw` after `change` to the settings of `name`, as the contexts of `now` read them.
+    fn changed(
+        raw: &Settings,
+        now: &Identities,
+        name: &str,
+        change: impl Fn(&mut ContextSettings),
+    ) -> Settings {
+        let (mut settings, keys) = resolve(raw, now);
+        change(settings.contexts.entry(name.to_owned()).or_default());
+        unresolve(raw, &settings, &keys, now)
+    }
+
+    #[test]
+    fn a_change_never_replaces_settings_kept_under_the_contexts_name() {
+        // The office's settings are still under `default`, the lab's name now.
+        let raw = kept(&[("default", "https://office", "default", true)]);
+        for office in ["a-office", "office"] {
+            let now = ids(&[
+                ("default", "https://lab", "default"),
+                (office, "https://office", "default"),
+            ]);
+            let raw = changed(&raw, &now, "default", |s| s.locked = true);
+            let settings = resolve(&raw, &now).0;
+            assert!(settings.context("default").locked && !settings.context("default").production);
+            assert!(settings.context(office).production && !settings.context(office).locked);
+        }
+    }
+
+    #[test]
+    fn guard_rails_stay_when_an_address_changes_back_and_forth() {
+        let at = |port: u16| ids(&[("kind", &format!("https://127.0.0.1:{port}"), "kind")]);
+        let raw = changed(&Settings::default(), &at(1), "kind", |s| s.label = "Kind".into());
+        let raw = changed(&raw, &at(2), "kind", |s| s.label = "Two".into());
+        let raw = changed(&raw, &at(2), "kind", |s| s.production = true);
+        for port in 1..4 {
+            assert!(resolve(&raw, &at(port)).0.context("kind").production, "{port}");
+        }
+        // Turned off at one address, it stays off there, with nothing else set either.
+        let raw = changed(&raw, &at(2), "kind", |s| *s = ContextSettings::default());
+        assert!(!resolve(&raw, &at(2)).0.context("kind").production);
+        assert!(resolve(&raw, &at(1)).0.context("kind").production);
+    }
+
+    #[test]
+    fn a_borrowed_consent_for_agents_does_not_count() {
+        let mut raw = kept(&[("default", "https://sandbox", "default", false)]);
+        raw.contexts.get_mut("default").unwrap().agent_writes = true;
+        let now = ids(&[("default", "https://prod", "default")]);
+        assert!(!resolve(&raw, &now).0.context("default").agent_writes);
     }
 
     #[test]

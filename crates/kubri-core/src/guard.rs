@@ -1,7 +1,6 @@
 //! Whether Kubri may change the connected cluster: read-only modes, locked contexts and AI-agent rules.
 
 use crate::Locked;
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -30,17 +29,26 @@ pub struct Guard {
     pub fixed: bool,
 }
 impl Kubri {
-    pub(crate) fn unlocks_map(&self) -> std::sync::MutexGuard<'_, HashMap<String, std::time::Instant>> {
-        self.unlocks.locked()
+    /// What an unlock of `context` is kept under: its name and the server it reaches, so the
+    /// unlock ends when the name becomes another cluster's.
+    fn unlock_key(&self, context: &str) -> (String, Option<String>) {
+        (context.to_owned(), self.server_of(context))
+    }
+
+    /// Ends an unlock of `context`.
+    pub(crate) fn end_unlock(&self, context: &str) {
+        let key = self.unlock_key(context);
+        self.unlocks.locked().remove(&key);
     }
 
     /// Seconds until `context` locks again, if it is unlocked now.
     pub(crate) fn unlocked_for(&self, context: &str) -> Option<u64> {
-        let mut unlocks = self.unlocks_map();
-        let until = *unlocks.get(context)?;
+        let key = self.unlock_key(context);
+        let mut unlocks = self.unlocks.locked();
+        let until = *unlocks.get(&key)?;
         let left = until.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            unlocks.remove(context);
+            unlocks.remove(&key);
             return None;
         }
         Some(left.as_secs().max(1))
@@ -133,8 +141,10 @@ impl Kubri {
                     .unwrap_or_else(|| "this context is not locked".into()),
             ));
         }
-        self.unlocks_map()
-            .insert(context.clone(), std::time::Instant::now() + UNLOCK_FOR);
+        let key = self.unlock_key(&context);
+        self.unlocks
+            .locked()
+            .insert(key, std::time::Instant::now() + UNLOCK_FOR);
         tracing::info!(context, "unlocked for 15 minutes");
         Ok(self.guard_for(Some(&context)).await)
     }
@@ -142,7 +152,7 @@ impl Kubri {
     /// Locks the connected context again before its unlock runs out.
     pub async fn lock(&self) -> Result<Guard> {
         let context = self.cluster().await.ok_or(Error::NotConnected)?.context;
-        self.unlocks_map().remove(&context);
+        self.end_unlock(&context);
         tracing::info!(context, "locked again");
         Ok(self.guard_for(Some(&context)).await)
     }

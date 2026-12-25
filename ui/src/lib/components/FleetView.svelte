@@ -253,7 +253,8 @@
 
 	async function remove(name: string) {
 		try {
-			app.contexts = (await backend.call('removeContext', { name })).contexts;
+			const was = app.cluster;
+			await app.takeContexts(await backend.call('removeContext', { name }), was);
 			found = without(found, name);
 			app.toast(t('Removed {name} from Kubri', { name }));
 		} catch (err) {

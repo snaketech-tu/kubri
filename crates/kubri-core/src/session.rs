@@ -15,6 +15,10 @@ use crate::{
 
 pub(crate) struct Session {
     pub(crate) info: ClusterInfo,
+    /// The server the context's kubeconfig entry named when this connection was made, so
+    /// [`crate::Kubri::moved`] can tell when the name is another cluster's; `None` for a
+    /// connection not made from a kubeconfig, such as a snapshot.
+    pub(crate) origin: Option<String>,
     pub(crate) client: Client,
     /// The same connection without retries, for the service proxy: its 503 means a tool
     /// has no ready pod, which retrying for half a minute does not change.
@@ -85,6 +89,7 @@ impl Session {
             .collect();
         Self {
             info,
+            origin: None,
             proxy_client: client.clone(),
             client,
             resources,

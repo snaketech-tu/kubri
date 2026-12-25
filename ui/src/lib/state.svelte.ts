@@ -417,12 +417,27 @@ export class AppState {
 		}
 	}
 
+	/**
+	 * Takes the contexts after the kubeconfig was read again, with each one's settings, which
+	 * follow its cluster. `was` is the connection from before: the core ends it when its
+	 * context's name now reaches another cluster.
+	 */
+	async takeContexts(list: ContextList, was: ClusterInfo | null) {
+		this.contexts = list.contexts;
+		await this.prefs.load();
+		if (!was || list.cluster || this.connecting || this.cluster !== was) return;
+		this.details = null;
+		this.cluster = null;
+		this.toast(t('Disconnected: {name} is another cluster now, or gone from your kubeconfig. Pick a context to connect.', { name: was.context }), 'bad');
+	}
+
 	/** Reads the kubeconfig again. `quiet` keeps the old list on errors, for refreshes nobody asked for. */
 	async reloadContexts(quiet = false) {
 		try {
 			// A remote device cannot read the computer's kubeconfig files; it lists what Kubri there has.
+			const was = this.cluster;
 			const list = await backend.call(session.remote ? 'contexts' : 'reloadContexts');
-			this.contexts = list.contexts;
+			await this.takeContexts(list, was);
 			if (this.contexts.length) this.kubeconfigProblem = null;
 			this.warm = list.warm ?? [];
 			this.#places.keepOnly(list.contexts.map((c) => c.name));

@@ -3,7 +3,7 @@
 	import { lightDismiss } from '../dismiss';
 	import { isTauri } from '@tauri-apps/api/core';
 	import { untrack } from 'svelte';
-	import { backend, type ContextList, type KubeconfigFile } from '../api';
+	import { backend, type ClusterInfo, type ContextList, type KubeconfigFile } from '../api';
 	import { errorMessage } from '../format';
 	import { app } from '../state.svelte';
 	import AddContextsDialog from './AddContextsDialog.svelte';
@@ -64,10 +64,14 @@
 	}
 
 	/** Takes the new context list, and connects when Kubri had nothing to connect to yet. */
-	async function done(list: Pick<ContextList, 'contexts'>) {
-		app.contexts = list.contexts;
+	async function done(list: ContextList, was: ClusterInfo | null) {
+		await app.takeContexts(list, was);
+		await shown(list.contexts.length > 0 && !was);
+	}
+
+	async function shown(connect: boolean) {
 		await refresh();
-		if (!app.cluster && !app.connecting && list.contexts.length) void app.load();
+		if (connect && !app.cluster && !app.connecting) void app.load();
 	}
 
 	async function load(paths: string[]) {
@@ -78,10 +82,11 @@
 			const before = new Set(app.contexts.map((c) => c.name));
 			// From the start page: close, so the connection to the new contexts shows.
 			const first = !before.size;
+			const was = app.cluster;
 			const list = await backend.addKubeconfigFiles(paths);
 			const added = list.contexts.filter((c) => !before.has(c.name)).length;
 			path = '';
-			await done(list);
+			await done(list, was);
 			app.toast(
 				paths.length === 1
 					? plural(added, 'Loaded the file: {n} new context', 'Loaded the file: {n} new contexts')
@@ -108,7 +113,8 @@
 		busy = true;
 		error = null;
 		try {
-			await done(await backend.removeKubeconfigFile(file.path));
+			const was = app.cluster;
+			await done(await backend.removeKubeconfigFile(file.path), was);
 			app.toast(t('Kubri no longer reads {path}', { path: file.path }));
 		} catch (err) {
 			error = errorMessage(err);
@@ -228,7 +234,7 @@
 		onclose={(names) => {
 			copying = false;
 			if (direct) app.kubeconfigFilesOpen = false;
-			if (names.length) void done({ contexts: app.contexts });
+			if (names.length) void shown(true);
 		}}
 	/>
 {/if}

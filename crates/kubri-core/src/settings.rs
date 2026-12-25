@@ -691,17 +691,11 @@ impl Kubri {
         self.settings.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Kubri's own settings.
-    /// Each context's settings are those made for the cluster it reaches now, as `follow.rs`
+    /// Kubri's own settings. Each context's settings are those made for the cluster it reaches now, as `follow.rs`
     /// finds them.
     pub fn settings(&self) -> Settings {
-        let raw = self
-            .settings
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .settings
-            .clone();
-        crate::follow::resolve(&raw, &self.identities()).0
+        let file = self.settings.read().unwrap_or_else(|e| e.into_inner());
+        crate::follow::resolve(&file.settings, &file.identities).0
     }
 
     /// Why the settings file could not be read, if it could not.
@@ -726,10 +720,9 @@ impl Kubri {
         }
         // The change is made to the settings as each context reads them, then kept under the
         // names the file uses, with the cluster each was made for.
-        let identities = self.identities();
-        let (mut settings, keys) = crate::follow::resolve(&file.settings, &identities);
+        let (mut settings, keys) = crate::follow::resolve(&file.settings, &file.identities);
         change(&mut settings)?;
-        let kept = crate::follow::unresolve(&file.settings, &settings, &keys, &identities);
+        let kept = crate::follow::unresolve(&file.settings, &settings, &keys, &file.identities);
         if let Some(path) = &file.path {
             write(path, &kept)?;
         }
@@ -784,7 +777,7 @@ impl Kubri {
         }
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
-            self.unlocks_map().remove(context);
+            self.end_unlock(context);
         }
         Ok(settings)
     }
