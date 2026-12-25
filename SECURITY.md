@@ -30,7 +30,7 @@ Kubri acts on a cluster with the credentials you give it, and can do whatever th
 
 - **The desktop app** listens on the network only for **Serve MCP on this computer** (on unless you turn it off) and **Remote access**, and then only on `127.0.0.1`: MCP only with its token, remote access as below.
 - **Remote access** answers only requests that Tailscale forwards for the computer's own address, from your own Tailscale account, or from the internet only while you put it there, which you first have to turn on under **Settings → Experimental**. A device gets in only after you approve it at the computer and only with its passkey, confirms every change with the passkey, and never runs anything on your computer. [Remote access](docs/REMOTE.md#how-it-is-protected) has the details.
-- **AI agents** connected over MCP need a token, and follow the same read-only and permission rules as the app.
+- **AI agents** connected over MCP need a token, and follow the same read-only and permission rules as the app. kubri-server serves MCP only when started with `KUBRI_AGENTS=true`, and never with OpenID Connect.
 - **kubri-server on localhost** turns away requests from other websites and requests under other host names, so a web page you visit cannot use it.
 - **kubri-server on any other address** asks for a password or an OpenID Connect sign-in. Without one of them nobody gets in.
 - **Signed-in people cannot run commands on the server or read its files** unless the server runs with `KUBRI_LOCAL_TERMINAL=true`. That includes contexts added in the browser, which cannot run a sign-in command or read token and certificate files on the server.

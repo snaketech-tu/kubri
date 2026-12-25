@@ -71,13 +71,8 @@ struct Args {
     #[arg(long, env = "KUBRI_LOCAL_TERMINAL", value_parser = clap::builder::BoolishValueParser::new())]
     local_terminal: bool,
     /// Let AI agents connect over MCP at `/mcp`, with the server's own credentials, when the
-    /// settings serve MCP too. Off by default; refused with OpenID Connect.
-    #[arg(
-        long,
-        env = "KUBRI_AGENTS",
-        value_parser = clap::builder::BoolishValueParser::new(),
-        conflicts_with = "oidc_issuer"
-    )]
+    /// settings serve MCP too. Off by default; with OpenID Connect agents never connect.
+    #[arg(long, env = "KUBRI_AGENTS", value_parser = clap::builder::BoolishValueParser::new())]
     agents: bool,
     /// How long signing in lasts, in hours (up to ten years).
     #[arg(
@@ -288,6 +283,9 @@ async fn serve(args: Args) -> ExitCode {
     let activity = Router::new()
         .route("/activity", axum::routing::get(audit::activity))
         .with_state(audit.clone());
+    if args.agents && args.oidc_issuer.is_some() {
+        tracing::warn!("KUBRI_AGENTS is ignored: AI agents cannot connect to a Kubri shared by a team");
+    }
     let (api, endpoint) = if args.oidc_issuer.is_some() {
         let team = match Team::new(kubri, args.team_credentials, auth.clone(), audit) {
             Ok(team) => team,
