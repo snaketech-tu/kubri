@@ -281,10 +281,6 @@ impl Kubri {
     ///
     /// A context used a moment ago is taken from the connections kept warm, after a quick
     /// check that it still answers; switching to the current context always connects afresh.
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "longer than the limit; split it with the next change here"
-    )]
     pub async fn switch_context(&self, context: &str) -> Result<ClusterInfo> {
         let ticket = self.switches.fetch_add(1, Ordering::SeqCst) + 1;
         let current = self.session.read().await.clone();
