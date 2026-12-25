@@ -165,6 +165,8 @@ impl Kubri {
                 *session = None;
             }
         }
+        // An unlock was for the cluster the name reached.
+        self.unlocks_map().retain(|context, _| !moved(context));
         self.others.lock().await.retain(|context, _| same(context));
         self.warm.lock().await.retain(|(_, s)| same(&s.info.context));
         self.fleet.locked().retain(|context, _| same(context));

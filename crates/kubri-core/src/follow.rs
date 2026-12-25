@@ -9,8 +9,9 @@
 //! 1. the settings under its name, if they were made for the server it reaches (or note none);
 //! 2. otherwise settings made for its server under its name in its file, kept under another
 //!    name, as when the context was renamed;
-//! 3. otherwise the settings under its name if no context reaches the server they were made
-//!    for, as when the cluster's address changed, so its guard rails are not lost;
+//! 3. otherwise the settings under its name if no context is the one they were made for, as
+//!    when the cluster's address changed, so its guard rails are not lost. They are borrowed:
+//!    a Grafana token stays with them, and a change is kept apart from them;
 //! 4. otherwise none.
 //!
 //! Nothing is moved when the files change: every Kubri, also one serving an AI agent that read
@@ -22,7 +23,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use kube::config::Kubeconfig;
 
 use crate::Kubri;
-use crate::settings::Settings;
+use crate::settings::{ContextSettings, Settings};
 
 /// What each context is: the server it reaches and its name in its kubeconfig file.
 pub(crate) type Identities = BTreeMap<String, (String, String)>;
@@ -70,14 +71,14 @@ fn claims(raw: &Settings, identities: &Identities) -> HashMap<String, String> {
             keys.insert(name.clone(), key);
         }
     }
-    let reached: HashSet<&String> = identities.values().map(|(server, _)| server).collect();
+    let present: HashSet<&(String, String)> = identities.values().collect();
     for name in identities.keys() {
         if !keys.contains_key(name)
             && !keys.values().any(|k| k == name)
             && raw
                 .contexts
                 .get(name)
-                .is_some_and(|kept| !reached.contains(&kept.server))
+                .is_some_and(|kept| !present.contains(&(kept.server.clone(), kept.name_in_file.clone())))
         {
             keys.insert(name.clone(), name.clone());
         }
@@ -93,7 +94,11 @@ pub(crate) fn resolve(raw: &Settings, identities: &Identities) -> (Settings, Has
     let mut settings = raw.clone();
     settings.contexts = keys
         .iter()
-        .map(|(name, key)| (name.clone(), raw.contexts[key].clone()))
+        .map(|(name, key)| {
+            let kept = &raw.contexts[key];
+            let borrowed = identities.get(name).is_some_and(|id| borrows(kept, id));
+            (name.clone(), if borrowed { lent(kept) } else { kept.clone() })
+        })
         .collect();
     // Settings under a name no context has are shown as they are; those under a context's
     // name that were made for another cluster are not that context's.
@@ -104,6 +109,20 @@ pub(crate) fn resolve(raw: &Settings, identities: &Identities) -> (Settings, Has
         }
     }
     (settings, keys)
+}
+
+/// Whether settings made for another cluster are what a context of identity `id` reads, as in
+/// rule 3 of the module.
+fn borrows(kept: &ContextSettings, id: &(String, String)) -> bool {
+    !kept.server.is_empty() && kept.server != id.0
+}
+
+/// Settings as a context that borrows them reads them: without the Grafana token, which is only
+/// for the cluster it was given for.
+fn lent(kept: &ContextSettings) -> ContextSettings {
+    let mut settings = kept.clone();
+    settings.integrations.grafana_token.clear();
+    settings
 }
 
 /// `raw` with the settings of each context as `resolved` now has them. Unchanged settings stay
@@ -122,19 +141,26 @@ pub(crate) fn unresolve(
     }
     for (name, settings) in &resolved.contexts {
         let prior = keys.get(name).and_then(|key| Some((key, raw.contexts.get(key)?)));
+        let id = identities.get(name);
+        let borrowed = prior.zip(id).is_some_and(|((_, prior), id)| borrows(prior, id));
         if let Some((key, prior)) = prior
-            && prior == settings
+            && (prior == settings || borrowed)
         {
-            // Unchanged settings stay as they were kept, noted for the cluster they were made for.
+            // Unchanged settings stay as they were kept, noted for the cluster they were made
+            // for; so do borrowed ones, which a change does not touch.
             kept.contexts.insert(key.clone(), prior.clone());
-            continue;
+            if !borrowed || lent(prior) == *settings {
+                continue;
+            }
         }
         let mut settings = settings.clone();
-        if let Some((server, in_file)) = identities.get(name) {
+        if let Some((server, in_file)) = id {
             settings.server.clone_from(server);
             settings.name_in_file.clone_from(in_file);
         }
-        if settings.is_default() {
+        // A change to borrowed settings is kept even when it turns everything off, so the
+        // context no longer borrows them.
+        if settings.is_default() && !borrowed {
             continue;
         }
         let key = if !kept.contexts.contains_key(name) {
@@ -201,7 +227,6 @@ impl Kubri {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::ContextSettings;
 
     /// Contexts as `(name, server, name in file)`.
     fn ids(contexts: &[(&str, &str, &str)]) -> Identities {
@@ -274,11 +299,14 @@ mod tests {
         let now = ids(&[("kind", "https://127.0.0.1:42000", "kind")]);
         let (settings, keys) = resolve(&raw, &now);
         assert!(settings.context("kind").production);
-        // A change notes the new address.
+        // A change is noted for the new address, next to the settings as they were.
         let mut changed = settings.clone();
         changed.contexts.get_mut("kind").unwrap().label = "Kind".into();
         let raw = unresolve(&raw, &changed, &keys, &now);
-        assert_eq!(raw.contexts["kind"].server, "https://127.0.0.1:42000");
+        assert_eq!(raw.contexts["kind"].server, "https://127.0.0.1:41000");
+        let (settings, _) = resolve(&raw, &now);
+        assert_eq!(settings.context("kind").label, "Kind");
+        assert!(settings.context("kind").production);
     }
 
     #[test]
@@ -300,10 +328,8 @@ mod tests {
             ("office", "https://office", "office"),
         ]);
         let (mut settings, keys) = resolve(&raw, &now);
-        assert!(
-            !settings.context("default").production,
-            "the office's guard rails are not the lab's"
-        );
+        // No context is the one the settings were made for, so the lab borrows them.
+        assert!(settings.context("default").production);
         settings.contexts.insert(
             "default".into(),
             ContextSettings {
@@ -339,6 +365,52 @@ mod tests {
         ]);
         let (settings, _) = resolve(&raw, &back);
         assert!(settings.context("default").production);
+        assert!(!settings.context("lab").production);
+    }
+
+    #[test]
+    fn a_context_keeps_its_guard_rails_when_another_takes_its_old_address() {
+        // Two local clusters swapped ports after a restart.
+        let raw = kept(&[
+            ("kind-a", "https://127.0.0.1:41000", "kind-a", true),
+            ("kind-b", "https://127.0.0.1:42000", "kind-b", false),
+        ]);
+        let now = ids(&[
+            ("kind-a", "https://127.0.0.1:42000", "kind-a"),
+            ("kind-b", "https://127.0.0.1:41000", "kind-b"),
+        ]);
+        let (settings, _) = resolve(&raw, &now);
+        assert!(settings.context("kind-a").production);
+    }
+
+    #[test]
+    fn a_change_to_borrowed_settings_leaves_them_for_their_cluster() {
+        // The office is gone and the lab, `default` now, borrows its settings, but not its
+        // Grafana token. Turning production off on the lab keeps the office's for when it is back.
+        let mut raw = kept(&[("default", "https://office", "default", true)]);
+        raw.contexts
+            .get_mut("default")
+            .unwrap()
+            .integrations
+            .grafana_token = "secret".into();
+        let lab = ids(&[("default", "https://lab", "default")]);
+        let (mut settings, keys) = resolve(&raw, &lab);
+        assert!(settings.context("default").production);
+        assert!(settings.context("default").integrations.grafana_token.is_empty());
+        // Unchanged, nothing is written apart.
+        assert_eq!(unresolve(&raw, &settings, &keys, &lab), raw);
+        settings
+            .contexts
+            .insert("default".into(), ContextSettings::default());
+        let raw = unresolve(&raw, &settings, &keys, &lab);
+        assert!(!resolve(&raw, &lab).0.context("default").production);
+        let back = ids(&[
+            ("default", "https://office", "default"),
+            ("lab", "https://lab", "default"),
+        ]);
+        let (settings, _) = resolve(&raw, &back);
+        assert!(settings.context("default").production);
+        assert_eq!(settings.context("default").integrations.grafana_token, "secret");
         assert!(!settings.context("lab").production);
     }
 
