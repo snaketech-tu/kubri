@@ -4,14 +4,10 @@ What is coming in Kubri, roughly in order. Plans change with what people report,
 
 ## Now: 2.0, a solid base
 
-2.0 makes Kubri easier to trust, to install and to work on.
+2.0 makes Kubri easier to trust and to install. Most of it has already shipped in 1.x: a build for Windows on Arm, checks of every dependency, a signed record of how each build was made, the Helm chart as an OCI package, and [docs for running Kubri for a team](TEAMS.md). What is left:
 
 - **Signed apps.** The macOS app is signed and notarized, and the Windows installer is signed, so neither shows a warning on first start.
-- **More ways to install.** An apt repository for Debian and Ubuntu, Homebrew, winget and the AUR, and the Helm chart as an OCI package.
-- **Windows on Arm.** A native build for Windows arm64.
-- **Checked dependencies.** Every change is checked for known vulnerabilities and licenses, dependencies are updated every week, and the Docker image is signed.
-- **One way to talk to the core.** The desktop app and the web server use the same calls, generated from one description, so they cannot drift apart. This changes the web server's internal API.
-- **Docs for operators.** How to run kubri-server safely for a team.
+- **More ways to install.** An apt repository for Debian and Ubuntu, Homebrew, winget and the AUR.
 
 ## Next
 
@@ -28,4 +24,4 @@ Chosen after 2.0 from what people ask for most. Ideas we already have:
 
 ## Releases
 
-A new minor version comes out every two to four weeks, and a patch only when a bug needs fixing sooner. Before each minor version, Kubri is used daily for a week on real clusters.
+A new minor version comes out when what is ready has been used on real clusters as a beta. There is no fixed schedule: sometimes that is a few days after the last one, sometimes a few weeks. A patch comes out when a bug should not wait. The desktop app can follow the [betas](RELEASING.md#betas) too.
