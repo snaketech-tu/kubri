@@ -115,7 +115,7 @@ describe('i18n', () => {
 
 	it('knows the texts of the core charts and local terminal', () => {
 		for (const [file, texts] of Object.entries(SOURCE_TEXTS)) {
-			const path = file.startsWith('crates/') ? file : `crates/kubri-core/src/${file}`;
+			const path = file.includes('/') ? file : `crates/kubri-core/src/${file}`;
 			const rust = readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8');
 			for (const text of texts) {
 				for (const piece of text.split(/\{\d\}/).filter(Boolean)) expect(rust, `${text} in ${file}`).toContain(piece);

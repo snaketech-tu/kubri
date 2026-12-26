@@ -72,7 +72,7 @@ export const SOURCE_TEXTS: Record<string, string[]> = {
 		"On a Kubri shared by a team, the server asks a tool given by URL with its own access, so only the server's settings file can name one. Leave the URL empty to find the tool in the cluster, or name its Service.",
 		"On a Kubri shared by a team, the server signs in to Grafana with its token for everyone, so only the server's settings can set or remove it."
 	],
-	'integrations/endpoint.rs': [
+	'crates/kubri-core/src/integrations/endpoint.rs': [
 		// Why Prometheus, Grafana or Loki does not answer.
 		'{0} asks for a client certificate, which Kubri does not send; your browser can still open it',
 		'{0} asks for a sign-in, which Kubri does not have; your browser can still open it',
