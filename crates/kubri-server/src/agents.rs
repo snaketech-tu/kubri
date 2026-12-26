@@ -24,11 +24,12 @@ pub struct Agents {
 impl Agents {
     /// The MCP server of this web server: a Kubri of its own, read-only when `read_only`.
     pub fn new(kubri: Arc<Kubri>, addr: SocketAddr, read_only: bool) -> Arc<Self> {
-        let hub = Arc::new(Hub::for_this_computer().for_the_browser());
+        let hub = Arc::new(Hub::for_this_computer());
         let agent = Arc::new(Kubri::load());
         if read_only {
             agent.set_read_only();
         }
+        hub.set_for_the_browser();
         let (token, token_error) = match kubri_mcp::http::token() {
             Ok(token) => (token, None),
             Err(err) => (String::new(), Some(format!("cannot keep a token: {err}"))),
