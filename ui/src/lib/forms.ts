@@ -4,25 +4,28 @@ import { splitWords } from './create';
 /** A path into an object: keys, and indexes into lists. */
 export type Path = (string | number)[];
 
+/** A map or list on the way to a value. */
+type Node = Record<string | number, unknown>;
+
 export function getPath(object: unknown, path: Path): unknown {
-	let at: any = object;
+	let at = object;
 	for (const step of path) {
 		if (at == null || typeof at !== 'object') return undefined;
-		at = at[step];
+		at = (at as Node)[step];
 	}
 	return at;
 }
 
 /** Sets the value at `path`, making maps and lists on the way; `undefined` removes it. */
-export function setPath(object: Record<string, any>, path: Path, value: unknown) {
-	let at: any = object;
+export function setPath(object: Record<string, unknown>, path: Path, value: unknown) {
+	let at: Node = object;
 	for (let i = 0; i < path.length - 1; i++) {
 		const step = path[i];
 		if (at[step] == null || typeof at[step] !== 'object') {
 			if (value === undefined) return;
 			at[step] = typeof path[i + 1] === 'number' ? [] : {};
 		}
-		at = at[step];
+		at = at[step] as Node;
 	}
 	const last = path[path.length - 1];
 	if (value === undefined) {
@@ -157,8 +160,8 @@ export function fieldValue(field: FormField, text: string): unknown {
  * Renames an object, and for workloads the `app` label and container name where the template
  * set them to the name, so the selector and the pod labels keep matching.
  */
-export function rename(object: Record<string, any>, to: string) {
-	const from = object.metadata?.name;
+export function rename(object: Record<string, unknown>, to: string) {
+	const from = getPath(object, ['metadata', 'name']);
 	setPath(object, ['metadata', 'name'], to || undefined);
 	const labelPaths: Path[] = [
 		['spec', 'selector', 'matchLabels', 'app'],

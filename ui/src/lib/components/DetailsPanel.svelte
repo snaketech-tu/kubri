@@ -545,12 +545,12 @@
 	/** A pod's state in a word, as its list shows it: why a container waits, or else the phase. */
 	const status = $derived.by(() => {
 		if (object?.kind !== 'Pod') return null;
-		const statuses: any[] = [
+		const statuses = [
 			...(object.status?.initContainerStatuses ?? []),
 			...(object.status?.containerStatuses ?? [])
 		];
 		const reason = statuses.map((s) => s.state?.waiting?.reason ?? s.state?.terminated?.reason).find(Boolean);
-		const text: string | undefined = object.metadata.deletionTimestamp ? 'Terminating' : (reason ?? object.status?.phase);
+		const text = object.metadata.deletionTimestamp ? 'Terminating' : (reason ?? object.status?.phase);
 		return text ? { text, tone: cellTone('Status', text) } : null;
 	});
 

@@ -21,7 +21,7 @@ class Creating {
 	/** Starts over with a copy of `object`, for another namespace or context. */
 	clone(object: KubeObject, context: string | null) {
 		const meta = object.metadata ?? {};
-		this.set(toYaml([cloneable(object as Record<string, any>)]));
+		this.set(toYaml([cloneable(object)]));
 		this.namespace = meta.namespace ?? '';
 		this.into = context;
 		this.source = `${object.kind} ${meta.namespace ? `${meta.namespace}/` : ''}${meta.name}`;

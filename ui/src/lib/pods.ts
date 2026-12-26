@@ -1,4 +1,4 @@
-import type { KubeObject, LogOptions, LogSource, ResourceInfo, ResourceRef } from './api';
+import type { Container, KubeObject, LogOptions, LogSource, PodSpec, ResourceInfo, ResourceRef } from './api';
 import { hiddenSize } from './device';
 import { plural, t } from './i18n';
 
@@ -39,8 +39,8 @@ export function hasImages(resource: ResourceRef) {
 export function containerImages(object: KubeObject | null | undefined): { name: string; image: string; init: boolean }[] {
 	const spec = object && podSpec(object);
 	if (!spec) return [];
-	const list = (items: unknown, init: boolean) =>
-		Array.isArray(items) ? items.map((c) => ({ name: String(c.name), image: String(c.image ?? ''), init })) : [];
+	const list = (items: Container[] | undefined, init: boolean) =>
+		Array.isArray(items) ? items.map((c) => ({ name: c.name, image: c.image ?? '', init })) : [];
 	return [...list(spec.containers, false), ...list(spec.initContainers, true)];
 }
 
@@ -146,7 +146,7 @@ export function canPortForward(resource: ResourceInfo) {
 	return isPods(resource) || ['Deployment', 'StatefulSet', 'DaemonSet', 'ReplicaSet', 'Service'].includes(resource.kind);
 }
 
-function podSpec(object: KubeObject): Record<string, any> | undefined {
+function podSpec(object: KubeObject): PodSpec | undefined {
 	return object.kind === 'Pod' ? object.spec : object.spec?.template?.spec;
 }
 
@@ -154,7 +154,7 @@ function podSpec(object: KubeObject): Record<string, any> | undefined {
 export function containerNames(object: KubeObject | null | undefined): string[] {
 	const spec = object && podSpec(object);
 	if (!spec) return [];
-	const names = (list: unknown) => (Array.isArray(list) ? list.map((c) => String(c.name)) : []);
+	const names = (list: Container[] | undefined) => (Array.isArray(list) ? list.map((c) => c.name) : []);
 	return [...names(spec.containers), ...names(spec.initContainers), ...names(spec.ephemeralContainers)];
 }
 
@@ -167,32 +167,21 @@ export interface ForwardablePort {
 	detail: string;
 }
 
-/** A port of a Service's spec. */
-interface ServicePort {
-	port: number;
-	name?: string;
-	appProtocol?: string;
-	targetPort?: number | string;
-	protocol?: string;
-}
-
 /** TCP ports that can be forwarded to: Service ports, or the container ports of a pod or workload. */
 export function forwardablePorts(object: KubeObject | null | undefined): ForwardablePort[] {
 	if (!object) return [];
 	const tcp = (p: { protocol?: string }) => !p.protocol || p.protocol === 'TCP';
 	if (object.kind === 'Service') {
-		const ports: any[] = object.spec?.ports ?? [];
-		return ports.filter(tcp).map((p: ServicePort) => ({
+		return (object.spec?.ports ?? []).filter(tcp).map((p) => ({
 			port: p.port,
 			name: p.name ?? null,
 			appProtocol: p.appProtocol ?? null,
 			detail: t('targets {port}', { port: p.targetPort ?? p.port })
 		}));
 	}
-	const spec = podSpec(object);
-	const containers: any[] = spec?.containers ?? [];
+	const containers = podSpec(object)?.containers ?? [];
 	return containers.flatMap((c) =>
-		(c.ports ?? []).filter(tcp).map((p: any) => ({ port: p.containerPort, name: p.name ?? null, detail: c.name }))
+		(c.ports ?? []).filter(tcp).map((p) => ({ port: p.containerPort, name: p.name ?? null, detail: c.name }))
 	);
 }
 

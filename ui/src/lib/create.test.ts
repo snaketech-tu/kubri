@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { ResourceInfo } from './api';
+import type { KubeObject, ResourceInfo } from './api';
 import { cloneable, parseObjects, parseShortForm, skeleton, templateObject, toYaml, workloadOf } from './create';
+import { getPath } from './forms';
 import type { KindSchema } from './schema';
 
 describe('templates', () => {
 	it('fills a Deployment from a short form', () => {
 		const form = parseShortForm('deploy web --image nginx:1.27 --replicas 3 --port=8080 -n shop')!;
 		expect(form.kind).toBe('deploy');
-		const object = templateObject('Deployment', form.params) as any;
+		const object = templateObject('Deployment', form.params) as KubeObject;
 		expect(object.metadata).toEqual({ name: 'web', namespace: 'shop' });
-		expect(object.spec.replicas).toBe(3);
-		expect(object.spec.selector.matchLabels).toEqual({ app: 'web' });
-		expect(object.spec.template.spec.containers[0]).toEqual({
+		expect(object.spec?.replicas).toBe(3);
+		expect(object.spec?.selector?.matchLabels).toEqual({ app: 'web' });
+		expect(object.spec?.template?.spec?.containers?.[0]).toEqual({
 			name: 'web',
 			image: 'nginx:1.27',
 			ports: [{ containerPort: 8080 }]
@@ -20,7 +21,7 @@ describe('templates', () => {
 
 	it('reads service types, literals, schedules and commands', () => {
 		const svc = parseShortForm('svc nodeport web --tcp 80:8080')!;
-		expect((templateObject('Service', svc.params) as any).spec).toEqual({
+		expect(templateObject('Service', svc.params)?.spec).toEqual({
 			type: 'NodePort',
 			selector: { app: 'web' },
 			ports: [{ name: 'http', port: 80, targetPort: 8080 }]
@@ -28,9 +29,9 @@ describe('templates', () => {
 		const secret = parseShortForm('secret generic db --from-literal password=a=b --from-literal=user=app')!;
 		expect(secret.params).toEqual({ name: 'db', data: { password: 'a=b', user: 'app' } });
 		const cron = parseShortForm('cronjob nightly --image busybox --schedule "0 3 * * *" -- sh -c date')!;
-		const job = templateObject('CronJob', cron.params) as any;
-		expect(job.spec.schedule).toBe('0 3 * * *');
-		expect(job.spec.jobTemplate.spec.template.spec.containers[0].command).toEqual(['sh', '-c', 'date']);
+		const job = templateObject('CronJob', cron.params);
+		expect(getPath(job, ['spec', 'schedule'])).toBe('0 3 * * *');
+		expect(getPath(job, ['spec', 'jobTemplate', 'spec', 'template', 'spec', 'containers', 0, 'command'])).toEqual(['sh', '-c', 'date']);
 	});
 
 	it('leaves the namespace out of cluster-scoped kinds and has none for unknown kinds', () => {
@@ -101,7 +102,7 @@ describe('cloning', () => {
 				resourceVersion: '7',
 				creationTimestamp: 't',
 				managedFields: [{}],
-				ownerReferences: [{}],
+				ownerReferences: [{ kind: 'App', name: 'shop' }],
 				annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}', team: 'a' },
 				labels: { 'pod-template-hash': 'x' }
 			},

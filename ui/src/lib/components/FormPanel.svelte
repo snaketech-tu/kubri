@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { KubeObject } from '../api';
 	import { t } from '../i18n';
 	import { FORMS, fieldText, fieldValue, getPath, rename, setPath, type FormField } from '../forms';
 	import { plainOptions } from '../select';
@@ -10,12 +11,12 @@
 		onchange
 	}: {
 		/** The one object in the editor. */
-		object: Record<string, any>;
+		object: KubeObject;
 		/** A changed copy, for the editor to show. */
-		onchange: (object: Record<string, any>) => void;
+		onchange: (object: KubeObject) => void;
 	} = $props();
 
-	const fields = $derived(FORMS[object.kind] ?? []);
+	const fields = $derived(FORMS[object.kind ?? ''] ?? []);
 
 	function change(field: FormField, text: string) {
 		const copy = structuredClone($state.snapshot(object));
@@ -52,7 +53,7 @@
 	}
 </script>
 
-<aside class="form" aria-label={t('{kind} form', { kind: object.kind })}>
+<aside class="form" aria-label={t('{kind} form', { kind: object.kind ?? '' })}>
 	<h3>{object.kind}</h3>
 	<p class="lead">{t('Changes here go into the YAML, and edits in the YAML show here.')}</p>
 	{#each fields as field (field.path.join('.'))}

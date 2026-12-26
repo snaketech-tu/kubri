@@ -3,6 +3,7 @@
  * inspector, the logs of a container that never started and the overview's "Needs attention"
  * all say it the same way.
  */
+import type { Container, ContainerStatus, KubeObject } from './api';
 import { plural, t } from './i18n';
 
 /** The action a cause points to. */
@@ -37,23 +38,21 @@ const PULL = /^(ErrImagePull|ImagePullBackOff|InvalidImageName|ErrImageNeverPull
 /** How every container starts; not a problem. */
 const STARTING = /^(ContainerCreating|PodInitializing)$/;
 
-// Pods and autoscalers are read as Kubernetes sends them, hence `any`.
-
-function statusOf(pod: any, container: string): any {
-	const all = [...(pod?.status?.initContainerStatuses ?? []), ...(pod?.status?.containerStatuses ?? [])];
-	return all.find((s: any) => s.name === container) ?? null;
+function statusOf(pod: KubeObject, container: string): ContainerStatus | undefined {
+	const all = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])];
+	return all.find((s) => s.name === container);
 }
 
-function specOf(pod: any, container: string): any {
-	const all = [...(pod?.spec?.initContainers ?? []), ...(pod?.spec?.containers ?? [])];
-	return all.find((c: any) => c.name === container) ?? null;
+function specOf(pod: KubeObject, container: string): Container | undefined {
+	const all = [...(pod.spec?.initContainers ?? []), ...(pod.spec?.containers ?? [])];
+	return all.find((c) => c.name === container);
 }
 
 /** The keys a container reads from a Secret or ConfigMap by name, through its environment. */
-function keysOf(spec: any, kind: 'Secret' | 'ConfigMap', name: string): string[] {
+function keysOf(spec: Container | undefined, kind: 'Secret' | 'ConfigMap', name: string): string[] {
 	const field = kind === 'Secret' ? 'secretKeyRef' : 'configMapKeyRef';
-	const keys = (spec?.env ?? []).flatMap((e: any) => (e.valueFrom?.[field]?.name === name ? [e.valueFrom[field].key] : []));
-	return [...new Set<string>(keys)];
+	const refs = (spec?.env ?? []).map((e) => e.valueFrom?.[field]);
+	return [...new Set(refs.flatMap((ref) => (ref?.name === name ? [ref.key] : [])))];
 }
 
 /** The Secret or ConfigMap a CreateContainerConfigError names, as the kubelet words it. */
@@ -69,14 +68,14 @@ export function missingConfig(message: string): Cause['missing'] | null {
  * Why `container` of `pod` does not run; null while it runs, has finished well, or is still
  * starting the normal way.
  */
-export function containerCause(pod: any, container: string): Cause | null {
+export function containerCause(pod: KubeObject, container: string): Cause | null {
 	const s = statusOf(pod, container);
 	if (!s) return null;
 	const waiting = s.state?.waiting;
 	const terminated = s.state?.terminated;
 	const last = s.lastState?.terminated;
-	const reason: string = waiting?.reason ?? '';
-	const message: string = waiting?.message ?? '';
+	const reason = waiting?.reason ?? '';
+	const message = waiting?.message ?? '';
 
 	if (PULL.test(reason)) {
 		const image = specOf(pod, container)?.image ?? s.image ?? '';
@@ -146,8 +145,8 @@ export function containerCause(pod: any, container: string): Cause | null {
 }
 
 /** The requests of the pod's containers for `resource`, such as "64 CPU" or "batch 2, sidecar 500m". */
-function asked(pod: any, resource: 'cpu' | 'memory'): string | null {
-	const requests: [string, string][] = (pod?.spec?.containers ?? []).flatMap((c: any) => {
+function asked(pod: KubeObject, resource: 'cpu' | 'memory'): string | null {
+	const requests = (pod.spec?.containers ?? []).flatMap((c): [string, string][] => {
 		const value = c.resources?.requests?.[resource];
 		return value ? [[c.name, String(value)]] : [];
 	});
@@ -157,11 +156,11 @@ function asked(pod: any, resource: 'cpu' | 'memory'): string | null {
 }
 
 /** Why a pod waits for a node or a volume, from the scheduler's condition; null if it does not. */
-export function pendingCause(pod: any): Cause | null {
-	if (pod?.status?.phase !== 'Pending') return null;
-	const scheduled = (pod.status.conditions ?? []).find((c: any) => c.type === 'PodScheduled');
+export function pendingCause(pod: KubeObject): Cause | null {
+	if (pod.status?.phase !== 'Pending') return null;
+	const scheduled = (pod.status.conditions ?? []).find((c) => c.type === 'PodScheduled');
 	if (!scheduled || scheduled.status !== 'False' || !scheduled.message) return null;
-	const message: string = scheduled.message;
+	const message = scheduled.message;
 	for (const resource of ['cpu', 'memory'] as const) {
 		if (!new RegExp(`Insufficient ${resource}`, 'i').test(message)) continue;
 		const amount = asked(pod, resource);
@@ -210,10 +209,10 @@ export function pendingCause(pod: any): Cause | null {
 }
 
 /** Why a HorizontalPodAutoscaler does not scale; null while it works. */
-export function autoscalerCause(hpa: any): Cause | null {
-	const active = (hpa?.status?.conditions ?? []).find((c: any) => c.type === 'ScalingActive');
+export function autoscalerCause(hpa: KubeObject): Cause | null {
+	const active = (hpa.status?.conditions ?? []).find((c) => c.type === 'ScalingActive');
 	if (!active || active.status !== 'False') return null;
-	const message: string = active.message ?? '';
+	const message = active.message ?? '';
 	if (/missing request for (cpu|memory)/i.test(message)) {
 		const resource = /missing request for (cpu|memory)/i.exec(message)![1].toLowerCase() as 'cpu' | 'memory';
 		return {
@@ -240,7 +239,7 @@ export function autoscalerCause(hpa: any): Cause | null {
 			tone: 'warn'
 		};
 	}
-	return { title: t('{name} does not scale: {reason}', { name: hpa.metadata.name, reason: active.reason }), detail: message, fix: 'events', tone: 'warn' };
+	return { title: t('{name} does not scale: {reason}', { name: hpa.metadata.name, reason: active.reason ?? '' }), detail: message, fix: 'events', tone: 'warn' };
 }
 
 const TITLES: [RegExp, (name: string) => string][] = [

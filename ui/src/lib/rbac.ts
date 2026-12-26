@@ -1,4 +1,4 @@
-import type { AccessCheck, Grant, Identity, ResourceInfo, Rule, SubjectInfo } from './api';
+import type { AccessCheck, Grant, Identity, KubeObject, ResourceInfo, Rule, SubjectInfo } from './api';
 
 /** The verbs that get a column of their own, in the order kubectl lists them. */
 export const VERBS = ['get', 'list', 'watch', 'create', 'update', 'patch', 'delete', 'deletecollection'] as const;
@@ -49,10 +49,9 @@ export function allows(row: MatrixRow, verb: string) {
 }
 
 /** Turns the `rules` of a Role or ClusterRole object into rules. */
-export function rulesOf(object: object): Rule[] {
-	const value = (object as { rules?: unknown }).rules;
-	const rules = Array.isArray(value) ? value : [];
-	return rules.map((r: any) => ({
+export function rulesOf(object: Pick<KubeObject, 'rules'>): Rule[] {
+	const rules = Array.isArray(object.rules) ? object.rules : [];
+	return rules.map((r) => ({
 		apiGroups: r.apiGroups ?? [],
 		resources: r.resources ?? [],
 		resourceNames: r.resourceNames ?? [],

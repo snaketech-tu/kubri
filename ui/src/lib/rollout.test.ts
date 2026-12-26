@@ -5,7 +5,7 @@ import { controllerRevisionsOf, imageChanges, revisionsOf } from './rollout';
 const rs = (name: string, revision: string | undefined, image: string): KubeObject =>
 	({
 		metadata: { name, annotations: revision ? { 'deployment.kubernetes.io/revision': revision } : {}, creationTimestamp: '2026-01-01T00:00:00Z' },
-		spec: { template: { spec: { containers: [{ image }] } } },
+		spec: { template: { spec: { containers: [{ name: 'web', image }] } } },
 		status: { replicas: 1 }
 	});
 
@@ -22,7 +22,7 @@ const cr = (name: string, revision: number, image: string): KubeObject =>
 	({
 		metadata: { name, creationTimestamp: '2026-01-01T00:00:00Z' },
 		revision,
-		data: { spec: { template: { spec: { containers: [{ image }] } } } }
+		data: { spec: { template: { spec: { containers: [{ name: 'web', image }] } } } }
 	});
 
 describe('controllerRevisionsOf', () => {

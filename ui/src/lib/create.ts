@@ -1,5 +1,5 @@
 import { parseAllDocuments, stringify } from 'yaml';
-import type { ResourceInfo } from './api';
+import type { KubeObject, PodTemplate, ResourceInfo } from './api';
 import { t } from './i18n';
 import { resolve, type KindSchema, type SchemaNode } from './schema';
 
@@ -213,11 +213,14 @@ export function toYaml(objects: unknown[]): string {
 	return objects.map((o) => stringify(o, { lineWidth: 0 })).join('---\n');
 }
 
+const first = <T>(list: T[] | undefined): T | undefined => (Array.isArray(list) ? list[0] : undefined);
+
 /** The name and first container port of the last workload among `objects`, for a Service or Ingress to point at. */
 export function workloadOf(objects: unknown[]): TemplateParams {
-	for (const o of [...objects].reverse() as any[]) {
-		if (!['Deployment', 'StatefulSet', 'DaemonSet'].includes(o?.kind) || !o.metadata?.name) continue;
-		const port = o.spec?.template?.spec?.containers?.[0]?.ports?.[0]?.containerPort;
+	// Anything may be typed into the editor, also objects without a name.
+	for (const o of [...objects].reverse() as (Partial<KubeObject> | null)[]) {
+		if (!['Deployment', 'StatefulSet', 'DaemonSet'].includes(o?.kind ?? '') || !o?.metadata?.name) continue;
+		const port = first(first(o.spec?.template?.spec?.containers)?.ports)?.containerPort;
 		return { name: o.metadata.name, ...(typeof port === 'number' ? { port } : {}) };
 	}
 	return {};
@@ -240,9 +243,9 @@ const SERVER_LABELS = [
 ];
 
 /** Drops `keys` from the map at `parent[key]`, and the map if it ends up empty. */
-function dropKeys(parent: Record<string, any> | undefined, key: string, keys: string[]) {
+function dropKeys(parent: PodTemplate['metadata'], key: 'annotations' | 'labels', keys: string[]) {
 	const map = parent?.[key];
-	if (!map || typeof map !== 'object') return;
+	if (!map) return;
 	for (const k of keys) delete map[k];
 	if (!Object.keys(map).length) delete parent[key];
 }
@@ -252,10 +255,10 @@ function dropKeys(parent: Record<string, any> | undefined, key: string, keys: st
  * without status, what the API server assigns (uid, versions, cluster IPs, node, volume) and
  * what ties it to its owner. The namespace is left out, for the target to set.
  */
-export function cloneable(object: Record<string, any>, name?: string): Record<string, any> {
+export function cloneable(object: KubeObject, name?: string): KubeObject {
 	const copy = structuredClone(object);
 	delete copy.status;
-	const meta = copy.metadata ?? {};
+	const meta = copy.metadata;
 	for (const key of [
 		'uid',
 		'resourceVersion',
@@ -274,7 +277,7 @@ export function cloneable(object: Record<string, any>, name?: string): Record<st
 	dropKeys(meta, 'annotations', SERVER_ANNOTATIONS);
 	dropKeys(meta, 'labels', SERVER_LABELS);
 	const spec = copy.spec;
-	if (spec && typeof spec === 'object') {
+	if (spec) {
 		if (copy.kind === 'Service') {
 			for (const key of ['clusterIP', 'clusterIPs']) delete spec[key];
 			for (const port of spec.ports ?? []) delete port.nodePort;
@@ -381,10 +384,11 @@ export function parseObjects(text: string): { objects: unknown[]; error: string 
 			const line = problem.linePos?.[0]?.line;
 			return { objects: [], error: line ? t('Line {line}: {problem}', { line, problem: problem.message.split('\n')[0] }) : problem.message };
 		}
-		const value = doc.toJS();
+		const value: unknown = doc.toJS();
 		if (value == null) continue;
 		// A `List`, as `kubectl get -o yaml` writes, stands for its items.
-		if (typeof value === 'object' && value.kind === 'List' && Array.isArray(value.items)) objects.push(...value.items);
+		const { kind, items } = value as { kind?: unknown; items?: unknown };
+		if (kind === 'List' && Array.isArray(items)) objects.push(...(items as unknown[]));
 		else objects.push(value);
 	}
 	return { objects, error: null };
