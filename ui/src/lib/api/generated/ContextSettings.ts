@@ -71,4 +71,13 @@ forwards: Array<FavoriteForward>,
 /**
  * Where Prometheus, Grafana and Loki are, when not found on their own.
  */
-integrations: IntegrationSettings, };
+integrations: IntegrationSettings, 
+/**
+ * The API server these settings were made for, noted by Kubri, so they stay with that
+ * cluster when its context gets another name (see `follow.rs`).
+ */
+server?: string, 
+/**
+ * The context's name in its kubeconfig file, noted with `server`.
+ */
+nameInFile?: string, };

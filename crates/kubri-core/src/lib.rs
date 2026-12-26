@@ -25,6 +25,7 @@ mod explain_cli;
 mod favorites;
 mod fixes;
 mod fleet;
+mod follow;
 mod gitops;
 mod grafana;
 mod graph;
@@ -222,8 +223,8 @@ pub struct Kubri {
     agent: AtomicBool,
     /// Shared with the Kubris made for people by [`Kubri::for_person`].
     settings: team::SharedSettings,
-    /// Locked contexts unlocked until then, by name. Never saved: a restart locks them again.
-    unlocks: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+    /// Locked contexts unlocked until then, by name and server. Never saved: a restart locks them again.
+    unlocks: std::sync::Mutex<HashMap<(String, Option<String>), std::time::Instant>>,
     /// Connections to other contexts, for reading objects there, and when they were made.
     others: tokio::sync::Mutex<HashMap<String, (std::time::Instant, Arc<Session>)>>,
     /// Contexts switched away from, most recent first, and when each was left, so switching
@@ -248,6 +249,8 @@ pub(crate) struct SettingsFile {
     /// `None` keeps them in memory only, as in tests.
     path: Option<std::path::PathBuf>,
     settings: Settings,
+    /// The clusters the contexts reach, as the kubeconfig last read without an error has them.
+    identities: follow::Identities,
     /// Why the file could not be read; Kubri then uses the defaults and does not overwrite it.
     error: Option<String>,
 }
@@ -323,10 +326,17 @@ impl Kubri {
     /// or `~/.kube/config`, as kubectl does.
     /// A missing or broken kubeconfig is not fatal: it is reported by [`Kubri::contexts`].
     pub fn load() -> Self {
-        let kubri = Self::with_kubeconfig(kubeconfig::read());
+        let read = kubeconfig::read();
+        let fresh = read.as_ref().ok().cloned();
+        let kubri = Self::with_kubeconfig(read);
         if let Some(path) = settings::path() {
             kubri.settings_file().path = Some(path);
             kubri.reload_settings();
+            // Settings made before Kubri noted the cluster of each are noted for the contexts
+            // as they are now.
+            if let Some(fresh) = &fresh {
+                kubri.note_clusters(fresh);
+            }
         }
         kubri
     }
@@ -345,6 +355,7 @@ impl Kubri {
         let settings = SettingsFile {
             path: None,
             settings: Settings::default(),
+            identities: kubeconfig.as_ref().map(follow::identities).unwrap_or_default(),
             error: None,
         };
         Self::sharing(
@@ -437,12 +448,12 @@ impl Kubri {
             .lock()
             .await
             .iter()
-            .find(|(_, s)| s.info.context == context)
+            .find(|(_, s)| s.info.context == context && !self.moved(s))
         {
             return Ok(kept.clone());
         }
         let mut others = self.others.lock().await;
-        others.retain(|_, (made, _)| made.elapsed() < OTHER_SESSION_FOR);
+        others.retain(|_, (made, s)| made.elapsed() < OTHER_SESSION_FOR && !self.moved(s));
         if let Some((_, other)) = others.get(context) {
             return Ok(other.clone());
         }
@@ -451,8 +462,12 @@ impl Kubri {
         Ok(other)
     }
 
+    /// The connection to the current context. One whose context's name now reaches another
+    /// cluster has ended: its settings and guard rails are found by that name. Checked here,
+    /// because a person or device shares the kubeconfig but not the reload.
     async fn session(&self) -> Result<Arc<Session>> {
-        self.session.read().await.clone().ok_or(Error::NotConnected)
+        let session = self.session.read().await.clone();
+        session.filter(|s| !self.moved(s)).ok_or(Error::NotConnected)
     }
 }
 

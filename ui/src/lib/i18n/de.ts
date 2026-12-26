@@ -679,6 +679,8 @@ const de: Record<string, string> = {
 	'Finish the current action before opening a snapshot': 'Schließe die laufende Aktion ab, bevor du einen Snapshot öffnest',
 	'Finish the current action before switching contexts': 'Schließe die laufende Aktion ab, bevor du den Kontext wechselst',
 	'Stopped connecting to {name}; still on {current}': 'Verbinden mit {name} abgebrochen; weiter auf {current}',
+	'Disconnected: {name} is another cluster now, or gone from your kubeconfig. Pick a context to connect.':
+		'Verbindung getrennt: {name} ist jetzt ein anderer Cluster oder fehlt in deiner kubeconfig. Wähle einen Context zum Verbinden.',
 	'Stopped connecting to {name}': 'Verbinden mit {name} abgebrochen',
 	'Showing {name} only. Back returns to all namespaces.': 'Nur {name} zu sehen. Zurück führt wieder zu allen Namespaces.',
 	'Showing {name} only. Back returns to {before}.': 'Nur {name} zu sehen. Zurück führt wieder zu {before}.',

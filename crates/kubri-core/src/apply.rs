@@ -484,11 +484,9 @@ impl Kubri {
         };
         let mut current = self.session.write().await;
         if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, session)) {
-            *current = Some(Arc::new(Session::new(
-                session.info.clone(),
-                session.client.clone(),
-                resources,
-            )));
+            let mut fresh = Session::new(session.info.clone(), session.client.clone(), resources);
+            fresh.origin.clone_from(&session.origin);
+            *current = Some(Arc::new(fresh));
         }
     }
 }

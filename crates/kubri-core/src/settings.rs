@@ -56,6 +56,15 @@ pub struct ContextSettings {
     pub forwards: Vec<FavoriteForward>,
     /// Where Prometheus, Grafana and Loki are, when not found on their own.
     pub integrations: crate::IntegrationSettings,
+    /// The API server these settings were made for, noted by Kubri, so they stay with that
+    /// cluster when its context gets another name (see `follow.rs`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub server: String,
+    /// The context's name in its kubeconfig file, noted with `server`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub name_in_file: String,
 }
 
 /// A port-forward kept to start again on the same local port, with one click or whenever Kubri
@@ -139,8 +148,13 @@ impl ContextSettings {
             .map(String::as_str)
     }
 
-    fn is_default(&self) -> bool {
-        self == &Self::default()
+    /// Whether these are the defaults, whichever cluster they were made for.
+    pub(crate) fn is_default(&self) -> bool {
+        self == &Self {
+            server: self.server.clone(),
+            name_in_file: self.name_in_file.clone(),
+            ..Self::default()
+        }
     }
 
     /// Trims what was typed and refuses colors the UI could not use.
@@ -677,13 +691,11 @@ impl Kubri {
         self.settings.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Kubri's own settings.
+    /// Kubri's own settings. Each context's settings are those made for the cluster it reaches now, as `follow.rs`
+    /// finds them.
     pub fn settings(&self) -> Settings {
-        self.settings
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .settings
-            .clone()
+        let file = self.settings.read().unwrap_or_else(|e| e.into_inner());
+        crate::follow::resolve(&file.settings, &file.identities).0
     }
 
     /// Why the settings file could not be read, if it could not.
@@ -706,12 +718,15 @@ impl Kubri {
                 "the settings file is broken, so Kubri does not overwrite it: {err}"
             )));
         }
-        let mut settings = file.settings.clone();
+        // The change is made to the settings as each context reads them, then kept under the
+        // names the file uses, with the cluster each was made for.
+        let (mut settings, keys) = crate::follow::resolve(&file.settings, &file.identities);
         change(&mut settings)?;
+        let kept = crate::follow::unresolve(&file.settings, &settings, &keys, &file.identities);
         if let Some(path) = &file.path {
-            write(path, &settings)?;
+            write(path, &kept)?;
         }
-        file.settings = settings.clone();
+        file.settings = kept;
         Ok(settings)
     }
 
@@ -762,7 +777,7 @@ impl Kubri {
         }
         let settings = self.update_settings(|s| s.set_context(context, value))?;
         if lock {
-            self.unlocks_map().remove(context);
+            self.end_unlock(context);
         }
         Ok(settings)
     }

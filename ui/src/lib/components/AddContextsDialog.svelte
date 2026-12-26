@@ -96,8 +96,9 @@
 		const added = chosen.map(finalName);
 		const rename = Object.fromEntries(chosen.filter((name) => finalName(name) !== name).map((name) => [name, finalName(name)]));
 		try {
+			const was = app.cluster;
 			const list = await backend.call('addContexts', { text, names: chosen, rename });
-			app.contexts = list.contexts;
+			await app.takeContexts(list, was);
 			app.toast(added.length === 1 ? t('Added {name}', { name: added[0] }) : t('Added {n} contexts', { n: added.length }));
 			onclose(added);
 		} catch (err) {
