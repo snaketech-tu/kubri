@@ -24,7 +24,7 @@ pub struct Agents {
 impl Agents {
     /// The MCP server of this web server: a Kubri of its own, read-only when `read_only`.
     pub fn new(kubri: Arc<Kubri>, addr: SocketAddr, read_only: bool) -> Arc<Self> {
-        let hub = Arc::new(Hub::for_this_computer());
+        let hub = Arc::new(Hub::for_this_computer().for_the_browser());
         let agent = Arc::new(Kubri::load());
         if read_only {
             agent.set_read_only();

@@ -1134,7 +1134,7 @@ async fn change(
         list.contexts
             .into_iter()
             .find(|c| c.name == context && c.kept_apart)
-            .map(|c| c.kubeconfig)
+            .map(|c| c.kubeconfig.filter(|_| hub.names_files()))
     });
     hub.confirm(
         tool.name,

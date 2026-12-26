@@ -180,11 +180,13 @@ fn write_alone(dir: &Path, merged: &Kubeconfig, names: &HashSet<String>) -> Hash
         let Some(kubeconfig) = alone(merged, name) else {
             continue;
         };
-        let Ok(text) = serde_json::to_string(&kubeconfig) else {
+        let Ok(mut held) = serde_json::to_value(&kubeconfig) else {
             continue;
         };
+        // Parts of a user, such as a command's environment, come in another order each time.
+        held.sort_all_objects();
         // Named after the context only: what it holds goes into the hash, never into the name.
-        let path = dir.join(crate::clashes::file_name(name, &format!("{name}\n{text}")));
+        let path = dir.join(crate::clashes::file_name(name, &format!("{name}\n{held}")));
         // Marks it as handed out, so another Kubri does not remove it; the name says what it
         // holds, so a file there is up to date. One that is not there, or just went, is written.
         let handed_out = std::fs::File::options()
@@ -1227,6 +1229,20 @@ users:
             path: PathBuf::from(path),
             kubeconfig: Kubeconfig::from_yaml(text).unwrap(),
         }
+    }
+
+    #[test]
+    fn a_context_read_again_gets_the_same_file() {
+        let text = "clusters: [{name: c, cluster: {server: 'https://lab'}}]\n\
+                    users: [{name: u, user: {auth-provider: {name: oidc, config: {a: '1', b: '2', c: '3', d: '4'}}}}]\n\
+                    contexts: [{name: lab, context: {cluster: c, user: u}}]\n";
+        let dir = scratch("kubectl-again");
+        let names = HashSet::from(["lab".to_owned()]);
+        for _ in 0..20 {
+            write_alone(&dir, &Kubeconfig::from_yaml(text).unwrap(), &names);
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

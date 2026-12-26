@@ -88,6 +88,9 @@ pub struct Hub {
     /// JSON lines, shared by every Kubri process: stdio servers log there too.
     log_path: Option<PathBuf>,
     log_lock: Mutex<()>,
+    /// Whether confirmations may name files of this computer: not where the person answering
+    /// may sit at another one.
+    names_files: bool,
 }
 
 impl Hub {
@@ -99,7 +102,19 @@ impl Hub {
             window_seen: Default::default(),
             log_path,
             log_lock: Default::default(),
+            names_files: true,
         }
+    }
+
+    /// For a Kubri used in the browser, from any computer: confirmations name no files of this one.
+    #[must_use]
+    pub fn for_the_browser(mut self) -> Self {
+        self.names_files = false;
+        self
+    }
+
+    pub(crate) fn names_files(&self) -> bool {
+        self.names_files
     }
 
     /// The hub of this computer's Kubri: its log is `agent-calls.jsonl` in Kubri's config folder.
