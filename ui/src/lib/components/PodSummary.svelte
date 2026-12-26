@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { plural, t } from '../i18n';
 	import { coreText } from '../i18n/errors';
-	import { backend, type KubeObject, type NodeFit, type ObjectRef } from '../api';
+	import { backend, type ContainerStatus, type KubeObject, type NodeFit, type ObjectRef } from '../api';
 	import { changeRequestsOf, createMissing, raiseMemoryOf, setImageOf } from '../actions';
 	import { containerCause, pendingCause } from '../causes';
 	import { errorMessage } from '../format';
@@ -36,9 +36,9 @@
 		init: boolean;
 	}
 
-	const statuses = $derived<{ init: boolean; s: any }[]>([
-		...(object.status?.initContainerStatuses ?? []).map((s: any) => ({ init: true, s })),
-		...(object.status?.containerStatuses ?? []).map((s: any) => ({ init: false, s }))
+	const statuses = $derived<{ init: boolean; s: ContainerStatus }[]>([
+		...(object.status?.initContainerStatuses ?? []).map((s) => ({ init: true, s })),
+		...(object.status?.containerStatuses ?? []).map((s) => ({ init: false, s }))
 	]);
 
 	/** Containers that wait for a reason, such as CrashLoopBackOff, or that ended in failure. */
@@ -68,9 +68,9 @@
 	);
 
 	/** Why a pending pod does not start, from its conditions, as the scheduler reports it. */
-	const pending = $derived<any[]>(
+	const pending = $derived(
 		object.status?.phase === 'Pending'
-			? (object.status?.conditions ?? []).filter((c: any) => c.status === 'False' && c.message)
+			? (object.status?.conditions ?? []).filter((c) => c.status === 'False' && c.message)
 			: []
 	);
 	const unscheduled = $derived(pending.some((c) => c.type === 'PodScheduled'));
@@ -78,13 +78,13 @@
 
 	function imageOf(p: Problem): string {
 		const list = (p.init ? object.spec?.initContainers : object.spec?.containers) ?? [];
-		return list.find((c: any) => c.name === p.container)?.image ?? '';
+		return list.find((c) => c.name === p.container)?.image ?? '';
 	}
 
 	/** The pull secrets the pod names, and whether each exists; the service account's are added by Kubernetes. */
 	let secrets = $state<{ name: string; exists: boolean | null }[]>([]);
 	$effect(() => {
-		const names: string[] = (object.spec?.imagePullSecrets ?? []).map((s: any) => s.name);
+		const names = (object.spec?.imagePullSecrets ?? []).map((s) => s.name);
 		if (!problems.some((p) => p.pull) || !names.length) {
 			secrets = [];
 			return;

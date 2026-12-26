@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Capacity, KubeObject, NodeRoom } from './api';
+import type { Capacity, Container, KubeObject, NodeRoom } from './api';
 import { applyFill, budget, fieldProblems, formatAmount, initRequests, parseQuantity, podLimits, podTotals, resourceChanges, rowsOf, step } from './resources';
 
 const GI = 1024 ** 3;
 const MI = 1024 ** 2;
 
-function deployment(containers: object[], initContainers: object[] = []): KubeObject {
+function deployment(containers: Container[], initContainers: Container[] = []): KubeObject {
 	return {
 		apiVersion: 'apps/v1',
 		kind: 'Deployment',

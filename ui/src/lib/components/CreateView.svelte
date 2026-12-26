@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { plural, t } from '../i18n';
 	import { untrack } from 'svelte';
-	import { backend, type ApplyItem, type ApplyOutcome, type ResourceInfo } from '../api';
+	import { backend, type ApplyItem, type ApplyOutcome, type KubeObject, type ResourceInfo } from '../api';
 	import { CORE_GROUPS, parseObjects, TEMPLATE_KINDS, toYaml, workloadOf } from '../create';
 	import { FORMS } from '../forms';
 	import { creating } from '../create.svelte';
@@ -175,14 +175,14 @@
 	}
 
 	/** The one object in the editor, when there is a form for its kind; read once typing pauses. */
-	let formObject = $state<Record<string, any> | null>(null);
+	let formObject = $state<KubeObject | null>(null);
 	let showForm = $state(true);
 	$effect(() => {
 		const text = creating.text;
 		const timer = setTimeout(() => {
 			const { objects } = parseObjects(text);
-			const only = objects.length === 1 ? (objects[0] as Record<string, any>) : null;
-			formObject = only && typeof only === 'object' && FORMS[only.kind] ? only : null;
+			const only = objects.length === 1 ? (objects[0] as KubeObject | null) : null;
+			formObject = only && FORMS[only.kind ?? ''] ? only : null;
 		}, 250);
 		return () => clearTimeout(timer);
 	});
@@ -273,7 +273,7 @@
 				<button onclick={paste}><Icon name="clipboard" size={15} /> {t('Paste')}</button>
 				<span class="spacer"></span>
 				{#if formObject}
-					<button class:on={showForm} aria-pressed={showForm} onclick={() => (showForm = !showForm)} title={t('A form for the {kind}', { kind: formObject.kind })}
+					<button class:on={showForm} aria-pressed={showForm} onclick={() => (showForm = !showForm)} title={t('A form for the {kind}', { kind: formObject.kind ?? '' })}
 						>{t('Form')}</button
 					>
 				{/if}

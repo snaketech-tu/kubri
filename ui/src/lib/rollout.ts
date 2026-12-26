@@ -1,4 +1,4 @@
-import type { KubeObject } from './api';
+import type { KubeObject, PodTemplate } from './api';
 
 export interface Revision {
 	revision: number;
@@ -15,6 +15,12 @@ export interface Revision {
 	cause: string | null;
 }
 
+/** What a ControllerRevision holds: the pod template a revision had. */
+interface ControllerRevision extends KubeObject {
+	revision?: number;
+	data?: { spec?: { template?: PodTemplate } };
+}
+
 const REVISION = 'deployment.kubernetes.io/revision';
 
 /** The revisions of a Deployment from its ReplicaSets, newest first. */
@@ -24,12 +30,12 @@ export function revisionsOf(deployment: KubeObject, replicaSets: KubeObject[]): 
 	for (const rs of replicaSets) {
 		const revision = Number(rs.metadata.annotations?.[REVISION]);
 		if (!Number.isFinite(revision) || revision <= 0) continue;
-		const containers: any[] = rs.spec?.template?.spec?.containers ?? [];
+		const containers = rs.spec?.template?.spec?.containers ?? [];
 		out.push({
 			revision,
 			name: rs.metadata.name,
-			images: containers.map((c) => String(c.image ?? '')),
-			replicas: Number(rs.status?.replicas ?? 0),
+			images: containers.map((c) => c.image ?? ''),
+			replicas: rs.status?.replicas ?? 0,
 			created: rs.metadata.creationTimestamp ?? null,
 			current: revision === currentRevision,
 			cause: rs.metadata.annotations?.['kubernetes.io/change-cause'] ?? null
@@ -44,14 +50,14 @@ export function revisionsOf(deployment: KubeObject, replicaSets: KubeObject[]): 
  */
 export function controllerRevisionsOf(owner: KubeObject, revisions: KubeObject[]): Revision[] {
 	const out: Revision[] = [];
-	for (const cr of revisions as any[]) {
+	for (const cr of revisions as ControllerRevision[]) {
 		const revision = Number(cr.revision);
 		if (!Number.isFinite(revision) || revision <= 0) continue;
-		const containers: any[] = cr.data?.spec?.template?.spec?.containers ?? [];
+		const containers = cr.data?.spec?.template?.spec?.containers ?? [];
 		out.push({
 			revision,
 			name: cr.metadata.name,
-			images: containers.map((c) => String(c.image ?? '')),
+			images: containers.map((c) => c.image ?? ''),
 			replicas: null,
 			created: cr.metadata.creationTimestamp ?? null,
 			current: false,
@@ -59,7 +65,7 @@ export function controllerRevisionsOf(owner: KubeObject, revisions: KubeObject[]
 		});
 	}
 	out.sort((a, b) => b.revision - a.revision);
-	const running = (owner as any).status?.updateRevision;
+	const running = owner.status?.updateRevision;
 	const current = running ? out.find((r) => r.name === running) : out[0];
 	if (current) current.current = true;
 	return out;

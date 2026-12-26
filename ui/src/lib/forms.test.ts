@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { KubeObject } from './api';
 import { templateObject } from './create';
 import { FORMS, fieldText, fieldValue, getPath, rename, setPath, validReplicas } from './forms';
 
@@ -6,7 +7,7 @@ const field = (kind: string, label: string) => FORMS[kind].find((f) => f.label =
 
 describe('guided forms', () => {
 	it('sets and removes values along a path', () => {
-		const object: Record<string, any> = {};
+		const object: Record<string, unknown> = {};
 		setPath(object, ['spec', 'containers', 0, 'ports', 0, 'containerPort'], 80);
 		expect(object).toEqual({ spec: { containers: [{ ports: [{ containerPort: 80 }] }] } });
 		setPath(object, ['spec', 'containers', 0, 'ports', 0], undefined);
@@ -28,17 +29,17 @@ describe('guided forms', () => {
 	});
 
 	it('renames a workload with its app label and container', () => {
-		const deploy = templateObject('Deployment', { name: 'web' }) as Record<string, any>;
-		deploy.spec.template.metadata.labels.tier = 'web';
+		const deploy = templateObject('Deployment', { name: 'web' }) as KubeObject;
+		setPath(deploy, ['spec', 'template', 'metadata', 'labels', 'tier'], 'web');
 		rename(deploy, 'shop');
 		expect(deploy.metadata.name).toBe('shop');
-		expect(deploy.spec.selector.matchLabels).toEqual({ app: 'shop' });
-		expect(deploy.spec.template.metadata.labels).toEqual({ app: 'shop', tier: 'web' });
-		expect(deploy.spec.template.spec.containers[0].name).toBe('shop');
-		const svc = templateObject('Service', { name: 'web' }) as Record<string, any>;
+		expect(deploy.spec?.selector?.matchLabels).toEqual({ app: 'shop' });
+		expect(deploy.spec?.template?.metadata?.labels).toEqual({ app: 'shop', tier: 'web' });
+		expect(deploy.spec?.template?.spec?.containers?.[0].name).toBe('shop');
+		const svc = templateObject('Service', { name: 'web' }) as KubeObject;
 		rename(svc, 'web-svc');
 		// A Service keeps pointing at the pods it selected.
-		expect(svc.spec.selector).toEqual({ app: 'web' });
+		expect(svc.spec?.selector).toEqual({ app: 'web' });
 	});
 });
 

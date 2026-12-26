@@ -347,26 +347,7 @@ export type {
 
 export type IntegrationId = Integration['id'];
 
-export interface KubeObject {
-	apiVersion?: string;
-	kind?: string;
-	metadata: {
-		name: string;
-		namespace?: string;
-		uid?: string;
-		resourceVersion?: string;
-		creationTimestamp?: string;
-		deletionTimestamp?: string;
-		labels?: Record<string, string>;
-		annotations?: Record<string, string>;
-		ownerReferences?: { apiVersion?: string; kind: string; name: string; uid?: string; controller?: boolean }[];
-		managedFields?: unknown[];
-		[key: string]: unknown;
-	};
-	spec?: Record<string, any>;
-	status?: Record<string, any>;
-	[key: string]: unknown;
-}
+export type * from './kube';
 
 export type TerminalEvent =
 	| { type: 'ready'; container: string }

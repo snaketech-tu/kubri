@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { plural, t } from '../i18n';
 	import { copyLines } from '../actions';
-	import { backend, type EventInfo, type KubeObject, type Reference } from '../api';
+	import { backend, type Container, type EventInfo, type KubeObject, type Reference } from '../api';
 	import { age, imageParts } from '../format';
 	import { secretValue } from '../pods';
 	import { relatedOf } from '../references';
@@ -53,7 +53,7 @@
 	const meta = $derived(object.metadata);
 	const spec = $derived(object.spec ?? {});
 	const status = $derived(object.status ?? {});
-	const conditions = $derived<any[]>(Array.isArray(status.conditions) ? status.conditions : []);
+	const conditions = $derived(Array.isArray(status.conditions) ? status.conditions : []);
 	/** Conditions that are all True say nothing new; they fold. */
 	const allTrue = $derived(conditions.length > 0 && conditions.every((c) => c.status === 'True'));
 
@@ -74,7 +74,7 @@
 		backend
 			.call('getObject', { target: { context: app.cluster?.context, resource: { group: 'apps', version: 'v1', plural: 'replicasets' }, namespace, name: via } })
 			.then((rs) => {
-				const top = (rs.metadata.ownerReferences ?? []).find((o: any) => o.controller);
+				const top = (rs.metadata.ownerReferences ?? []).find((o) => o.controller);
 				if (!stale && top) workload = { kind: top.kind, name: top.name, apiVersion: top.apiVersion, via };
 			})
 			.catch(() => {
@@ -96,17 +96,16 @@
 
 	const containers = $derived.by<ContainerRow[]>(() => {
 		if (object.kind !== 'Pod') return [];
-		const statuses = new Map<string, any>(
-			[...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])].map((s: any) => [s.name, s])
+		const statuses = new Map(
+			[...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])].map((s) => [s.name, s])
 		);
-		const row = (c: any, init: boolean): ContainerRow => {
+		const row = (c: Container, init: boolean): ContainerRow => {
 			const s = statuses.get(c.name);
-			const state = s?.state ?? {};
-			const key = Object.keys(state)[0] ?? '';
-			const reason = state[key]?.reason;
+			const [key, detail] = Object.entries<{ reason?: string } | undefined>(s?.state ?? {}).at(0) ?? ['', undefined];
+			const reason = detail?.reason;
 			return {
 				name: c.name,
-				image: c.image,
+				image: c.image ?? '',
 				ready: !!s?.ready,
 				restarts: s?.restartCount ?? 0,
 				state: reason ? `${key} (${reason})` : key,
@@ -114,8 +113,8 @@
 			};
 		};
 		return [
-			...(spec.initContainers ?? []).map((c: any) => row(c, true)),
-			...(spec.containers ?? []).map((c: any) => row(c, false))
+			...(spec.initContainers ?? []).map((c) => row(c, true)),
+			...(spec.containers ?? []).map((c) => row(c, false))
 		];
 	});
 
@@ -167,11 +166,12 @@
 			f.push([t('Controlled by'), owners.map((o) => `${o.kind}/${o.name}`).join(', ')]);
 		}
 		if (object.kind === 'Pod') {
-			if (spec.nodeName) f.push([t('Node'), spec.nodeName, () => showObject('Node', 'v1', null, spec.nodeName)]);
+			const node = spec.nodeName;
+			if (node) f.push([t('Node'), node, () => showObject('Node', 'v1', null, node)]);
 			if (status.podIP) f.push([t('Pod IP'), status.podIP]);
 			// "Running" next to a crash loop only misleads; the container state says it better.
 			const waiting = [...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])].some(
-				(c: any) => c.state?.waiting?.reason
+				(c) => c.state?.waiting?.reason
 			);
 			if (status.phase && !waiting) f.push([t('Phase'), status.phase]);
 			if (status.qosClass) f.push([t('QoS class'), status.qosClass]);
@@ -186,7 +186,7 @@
 			f.push([t('Replicas'), parts.join(' · ')]);
 		}
 		if (spec.strategy?.type) f.push([t('Strategy'), spec.strategy.type]);
-		const templated: any[] = spec.template?.spec?.containers ?? [];
+		const templated = spec.template?.spec?.containers ?? [];
 		if (object.kind !== 'Pod' && templated.length) {
 			f.push([t('Containers'), templated.map((c) => `${c.name}: ${c.image}`).join('\n')]);
 		}
@@ -199,7 +199,7 @@
 			if (Array.isArray(spec.ports)) {
 				f.push([
 					t('Ports'),
-					spec.ports.map((p: any) => `${p.name ? p.name + ' ' : ''}${p.port}→${p.targetPort}/${p.protocol ?? 'TCP'}`).join(', ')
+					spec.ports.map((p) => `${p.name ? p.name + ' ' : ''}${p.port}→${p.targetPort}/${p.protocol ?? 'TCP'}`).join(', ')
 				]);
 			}
 		}
@@ -208,14 +208,14 @@
 			f.push([t('OS'), `${status.nodeInfo.osImage} (${status.nodeInfo.architecture})`]);
 			f.push([t('Runtime'), status.nodeInfo.containerRuntimeVersion]);
 		}
-		const roleRef = (object as any).roleRef;
+		const roleRef = object.roleRef;
 		if (roleRef?.kind) {
 			const apiVersion = roleRef.apiGroup ? `${roleRef.apiGroup}/v1` : undefined;
 			f.push([t('Role'), `${roleRef.kind}/${roleRef.name}`, () => showObject(roleRef.kind, apiVersion, ns, roleRef.name)]);
 		}
-		const aggregation = (object as any).aggregationRule?.clusterRoleSelectors;
+		const aggregation = object.aggregationRule?.clusterRoleSelectors;
 		if (Array.isArray(aggregation)) {
-			const selectors = aggregation.map((s: any) =>
+			const selectors = aggregation.map((s) =>
 				Object.entries(s.matchLabels ?? {})
 					.map(([k, v]) => `${k}=${v}`)
 					.join(',')
@@ -223,7 +223,7 @@
 			f.push([t('Aggregates roles labeled'), selectors.join(t(' or '))]);
 		}
 		if (object.kind === 'ConfigMap' || object.kind === 'Secret') {
-			const data = { ...((object.data as object) ?? {}), ...((object.binaryData as object) ?? {}) };
+			const data = { ...((object.data as object | undefined) ?? {}), ...((object.binaryData as object | undefined) ?? {}) };
 			f.push([t('Keys'), Object.keys(data).join(', ') || t('(none)')]);
 		}
 		return f;
@@ -243,7 +243,7 @@
 	const hiddenValues = $derived(secretData.some((d) => d.hidden));
 
 	const isRole = $derived(object.kind === 'Role' || object.kind === 'ClusterRole');
-	const subjects = $derived<any[]>(Array.isArray((object as any).subjects) ? (object as any).subjects : []);
+	const subjects = $derived(Array.isArray(object.subjects) ? object.subjects : []);
 
 	const labels = $derived(Object.entries(meta.labels ?? {}));
 	const annotations = $derived(

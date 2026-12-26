@@ -191,7 +191,7 @@
 		for (const name of container ? [container] : containers) {
 			const found = containerCause(pod, name);
 			if (found) {
-				const s = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].find((c: any) => c.name === name);
+				const s = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].find((c) => c.name === name);
 				return { container: name, cause: found, reason: s?.state?.waiting?.reason ?? s?.state?.terminated?.reason ?? null, ran: !!s?.lastState?.terminated };
 			}
 		}
