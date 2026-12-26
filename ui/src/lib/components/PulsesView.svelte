@@ -8,11 +8,10 @@
 <script lang="ts">
 	import { forControl, reachedByKeys } from '../keys';
 	import { tick } from 'svelte';
-	import { backend, type CertificateAlert, type Consumer, type KindPulse, type ObjectRef, type Pulse, type RecentEvent, type ResourceRef, type Utilization, type WaitingPod } from '../api';
+	import { backend, type CertificateAlert, type Consumer, type KindPulse, type ObjectRef, type Pulse, type RecentEvent, type ResourceRef, type WaitingPod } from '../api';
 	import { age, cpuText, errorMessage, memoryText as memory, relative } from '../format';
 	import { fleetState, serverHost, workloads } from '../fleet';
-	import { attentionItems, crowded, fill, kindLabel, meterTone, namespacePart, record, room, splitKinds, trendValue, troubled, type AttentionItem } from '../pulse';
-	import { lastLogLine } from '../lastlog';
+	import { attentionItems, crowded, kindLabel, namespacePart, record, splitKinds, trendValue, troubled } from '../pulse';
 	import { app, findResource } from '../state.svelte';
 	import { plural, t } from '../i18n';
 	import Crumbs from './Crumbs.svelte';
@@ -20,8 +19,11 @@
 	import { every } from '../poll';
 	import HealthIcon from './HealthIcon.svelte';
 	import OtherContexts from './OtherContexts.svelte';
+	import OverviewAttention from './OverviewAttention.svelte';
+	import OverviewCount from './OverviewCount.svelte';
+	import OverviewTrend from './OverviewTrend.svelte';
+	import OverviewUsage from './OverviewUsage.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
-	import Sparkline from './Sparkline.svelte';
 	import ToolLinks from './ToolLinks.svelte';
 
 	const REFRESH_MS = 30_000;
@@ -192,22 +194,6 @@
 
 	const attention = $derived(attentionItems(pulse?.attention ?? []));
 
-	/** The last words of containers that keep restarting, by pod and container. */
-	let lastLines = $state<Record<string, string | null>>({});
-	const asked = new Set<string>();
-	const logKey = (log: NonNullable<AttentionItem['log']>) =>
-		`${app.cluster?.context}/${log.pod.namespace}/${log.pod.name}/${log.container}`;
-	$effect(() => {
-		for (const { log } of attention) {
-			if (!log || asked.has(logKey(log))) continue;
-			const key = logKey(log);
-			asked.add(key);
-			void lastLogLine({ ...log.pod, context: app.cluster?.context }, log.container).then((line) => {
-				if (line) lastLines[key] = line;
-			});
-		}
-	});
-
 	/** What uses the most of a resource that is close to full. */
 	const busy = $derived(
 		pulse
@@ -236,14 +222,6 @@
 	/** CPU in cores, or in millicores for those who chose kubectl's units. */
 	function cores(millicores: number) {
 		return cpuText(millicores, true);
-	}
-
-	const percent = (value: number) => `${Math.round(value * 100)}%`;
-
-	/** The waiting pods, one per line, for the tooltip. */
-	function waitingTitle(waiting: WaitingPod[], resource: 'cpu' | 'memory', format: (v: number) => string) {
-		const lines = waiting.map((w) => `${w.object.namespace ? `${w.object.namespace}/` : ''}${w.object.name}: ${format(w[resource])}`);
-		return [t('Waiting for a node:'), ...lines].join('\n');
 	}
 
 	const KIND_ICONS: Record<string, IconName> = {
@@ -382,72 +360,53 @@
 	{#if pulse}
 		<div class="body" bind:this={body}>
 			<div class="kpis">
-				{@render countCard(0, t('Healthy pods'), 'pod', pods, namespace ? t('In {namespace}', { namespace }) : t('All namespaces'))}
-				{@render countCard(1, t('Ready nodes'), 'node', nodes, t('Cluster-wide'))}
-				{@render countCard(2, t('Ready workloads'), 'deployment', work ?? undefined, namespace ? t('In {namespace}', { namespace }) : t('All namespaces'))}
-				{@render usageCard(3, t('CPU'), 'benchmark', pulse.cpu, cores, 'cpu')}
-				{@render usageCard(4, t('Memory'), 'volume', pulse.memory, memory, 'memory')}
+				<div class="kpi-cell">
+					<OverviewCount label={t('Healthy pods')} icon="pod" kind={pods} scope={namespace ? t('In {namespace}', { namespace }) : t('All namespaces')} index={0} marked={marked(0)} onopen={() => activate(0)} />
+				</div>
+				<div class="kpi-cell">
+					<OverviewCount label={t('Ready nodes')} icon="node" kind={nodes} scope={t('Cluster-wide')} index={1} marked={marked(1)} onopen={() => activate(1)} />
+				</div>
+				<div class="kpi-cell">
+					<OverviewCount label={t('Ready workloads')} icon="deployment" kind={work} scope={namespace ? t('In {namespace}', { namespace }) : t('All namespaces')} index={2} marked={marked(2)} onopen={() => activate(2)} />
+				</div>
+				<div class="kpi-cell">
+					<OverviewUsage
+						label={t('CPU')}
+						resource="cpu"
+						usage={pulse.cpu}
+						waiting={pulse.waiting}
+						format={cores}
+						index={3}
+						marked={marked(3)}
+						onopen={() => activate(3)}
+						onwaiting={openWaiting}
+					/>
+				</div>
+				<div class="kpi-cell">
+					<OverviewUsage
+						label={t('Memory')}
+						resource="memory"
+						usage={pulse.memory}
+						waiting={pulse.waiting}
+						format={memory}
+						index={4}
+						marked={marked(4)}
+						onopen={() => activate(4)}
+						onwaiting={openWaiting}
+					/>
+				</div>
 			</div>
 
 			<div class="columns">
 				<div class="main-column">
-					<section class="card" aria-labelledby="attention-title">
-						<div class="card-head">
-							<div>
-								<h2 id="attention-title">{t('Needs attention')} <span class="n">{attention.length}</span></h2>
-								<p>{t('What fails now, and warnings of the last hour, one entry per workload.')}</p>
-							</div>
-							<button class="link" onclick={() => openList({ group: '', version: 'v1', plural: 'events' })}>
-								{t('All events')} <Icon name="arrow" size={15} />
-							</button>
-						</div>
-						{#if pulse.events.error}
-							<p class="empty">{t('Warnings are not available: {error}', { error: pulse.events.error })}</p>
-						{/if}
-						{#if attention.length === 0}
-							<p class="empty"><Icon name="ok" size={16} /> {namespace ? t('Nothing needs a look in namespace {name}.', { name: namespace }) : t('Nothing needs a look in all namespaces.')}</p>
-						{:else}
-							{#each attention as item (item.key)}
-								{@const when = item.event ? age(item.event.lastSeen, app.snapshot?.taken ?? now) : null}
-								{@const line = item.log ? lastLines[logKey(item.log)] : null}
-								<button class="signal" onclick={() => openObject(item.target)}>
-									<span class="mark {item.severity}"
-										><Icon name={item.severity === 'critical' ? 'critical' : 'warning'} /></span
-									>
-									<span class="copy">
-										<span class="headline">
-											<strong>{item.title}</strong>
-											<span class="tag {item.severity === 'critical' ? 'bad' : 'warn'}">
-												{item.severity === 'critical' ? t('Critical') : t('Warning')}
-											</span>
-										</span>
-										{#if item.message}
-											<span class="message" title={item.detail}>{item.message}</span>
-										{/if}
-										{#if line}
-											<span class="last-log" title={t('From the log of the run that ended')}
-												>{t('Last log line:')} <code>{line}</code></span
-											>
-										{/if}
-										<span class="where">
-											<span><code>{item.kind}</code>{item.namespace ? ` · ${item.namespace}` : ''}</span>
-											{#if item.affected && item.kind !== 'Pod'}
-												<span title={item.pods.map((o) => o.name).join('\n')}
-													>{plural(item.affected, '{n} pod affected', '{n} pods affected')}</span
-												>
-											{/if}
-											{#if item.event}
-												<span title={t('{n} warnings since they began', { n: item.count })}
-													>{when ? t('{age} ago', { age: when }) : t('just now')}</span
-												>
-											{/if}
-										</span>
-									</span>
-									<span class="go">{t('Investigate')} <Icon name="arrow" size={15} /></span>
-								</button>
-							{/each}
-						{/if}
-					</section>
+					<OverviewAttention
+						items={attention}
+						eventsError={pulse.events.error}
+						{namespace}
+						{now}
+						onopen={openObject}
+						onall={() => openList({ group: '', version: 'v1', plural: 'events' })}
+					/>
 
 					{#if pulse.rollouts.length}
 						<section class="card" aria-labelledby="rollouts-title">
@@ -590,24 +549,16 @@
 						</section>
 					{/if}
 
-					<section class="card" aria-labelledby="trend-title">
-						<div class="card-head">
-							<h2 id="trend-title">{t('Usage trend')}</h2>
-							<span class="muted">{namespace ? t('This namespace') : t('Cluster-wide')}</span>
-						</div>
-						{#if cpuTrend.length < 2 && memoryTrend.length < 2 && (fill(namespacePart(pulse.cpu)) || fill(namespacePart(pulse.memory)))}
-							<!-- One line until there is a trend to draw, not two empty charts. -->
-							<p class="trend-wait" role="status"><span class="loader" aria-hidden="true"></span>{t('The trend appears after a few updates.')}</p>
-						{:else}
-							<div class="trends">
-								{@render trend('CPU', namespacePart(pulse.cpu), cpuTrend, cores)}
-								{@render trend(t('Memory'), namespacePart(pulse.memory), memoryTrend, memory)}
-							</div>
-						{/if}
-						<p class="note">
-							{trendWindow ? t('The last hour from Prometheus, measured use.') : t('Kept for this session; Kubri stores no history.')}
-						</p>
-					</section>
+					<OverviewTrend
+						cpu={namespacePart(pulse.cpu)}
+						memory={namespacePart(pulse.memory)}
+						{cpuTrend}
+						{memoryTrend}
+						formatCpu={cores}
+						{namespace}
+						{now}
+						window={trendWindow}
+					/>
 				</div>
 			</div>
 			<OtherContexts />
@@ -616,136 +567,6 @@
 		<div class="loading">{t('Loading the overview…')}</div>
 	{/if}
 </section>
-
-{#snippet countCard(index: number, label: string, icon: IconName, kind: KindPulse | undefined, scope: string)}
-	<button class="kpi" class:cursor={marked(index)} data-tile={index} onclick={() => activate(index)}>
-		<span class="kpi-label">{label}<Icon name={icon} /></span>
-		{#if !kind}
-			<span class="denied">{t('Not shown')}</span>
-			<span class="kpi-note">{index === 1 ? t('Nodes show for all namespaces') : t('Not listed')}</span>
-		{:else if kind.error}
-			<span class="denied" title={kind.error}>{t('No access')}</span>
-			<span class="kpi-note">{scope}</span>
-		{:else}
-			<span class="kpi-value">{kind.ok}<small> / {kind.total}</small></span>
-			<span class="kpi-note">
-				{kind.warning || kind.failed
-					? [kind.warning && t('{n} warning', { n: kind.warning }), kind.failed && t('{n} failing', { n: kind.failed })]
-							.filter(Boolean)
-							.join(' · ')
-					: kind.total
-						? `${scope} · ${t('all healthy')}`
-						: `${scope} · ${t('none')}`}
-			</span>
-			<span class="bar" aria-hidden="true">
-				{#each [['ok', kind.ok], ['warning', kind.warning], ['failed', kind.failed]] as [health, count] (health)}
-					{#if Number(count) > 0}<span class="segment {health}" style:flex-grow={count}></span>{/if}
-				{/each}
-			</span>
-		{/if}
-	</button>
-{/snippet}
-
-{#snippet usageCard(index: number, label: string, icon: IconName, u: Utilization, format: (v: number) => string, resource: 'cpu' | 'memory')}
-	{@const r = room(u)}
-	{@const waiting = (pulse?.waiting ?? []).filter((w) => w[resource] > 0)}
-	{@const tone = `tone-${r ? (r.short ? 'bad' : meterTone(r.value)) : 'accent'}`}
-	<!-- The callout of pods that cannot start opens them, so it sits beside the tile, not in it. -->
-	<div class="kpi-cell">
-		<button
-			class="kpi"
-			class:cursor={marked(index)}
-			class:noted={r?.short && waiting.length}
-			data-tile={index}
-			onclick={() => activate(index)}
-			title={r?.reserved != null
-				? t('Reserved is what running pods ask for: the scheduler sets it aside, used or not. A new pod starts only where enough is left.')
-				: namespace
-					? t('Open pods')
-					: t('Open nodes')}
-		>
-			<span class="kpi-label">{label}<Icon name={icon} /></span>
-			{#if r}
-				<span class="kpi-value">{Math.round(r.value * 100)}<small>% {r.reserved !== null ? t('reserved') : t('used')}</small></span>
-				<span
-					class="meter {tone}"
-					role="meter"
-					aria-valuemin="0"
-					aria-valuemax="100"
-					aria-valuenow={Math.round(r.value * 100)}
-					aria-label="{label} {r.reserved !== null ? t('reserved') : t('used')}"
-				>
-					{#if r.namespace && r.reserved !== null}
-						<span class="fill mine split" style:width={percent(Math.min(r.namespace.reserved / r.capacity, 1))}></span>
-						<span
-							class="fill others split"
-							style:left={percent(Math.min(r.namespace.reserved / r.capacity, 1))}
-							style:width={percent(Math.max(0, Math.min((r.reserved - r.namespace.reserved) / r.capacity, 1 - r.namespace.reserved / r.capacity)))}
-						></span>
-					{:else}
-						<span class="fill mine" style:width={percent(Math.min(r.value, 1))}></span>
-					{/if}
-					{#if r.reserved !== null && r.used !== null}
-						<span class="in-use" style:left={percent(Math.min(r.used / r.capacity, 1))} title={t('In use')}></span>
-					{/if}
-				</span>
-				{#if r.reserved === null}
-					<span class="kpi-note">{t('{used} used of {capacity}', { used: format(r.used ?? 0), capacity: format(r.capacity) })}</span>
-				{:else if r.partial}
-					<span class="kpi-note">{t('{reserved} of {capacity} reserved', { reserved: format(r.reserved), capacity: format(r.capacity) })}</span>
-					<span class="kpi-note">
-						{namespace
-							? t('Counts only namespace {name}: you may not list pods in other namespaces', { name: namespace })
-							: t("Counts only the namespaces in this context's settings: you may not list pods in all namespaces")}
-					</span>
-				{:else}
-					<span class="legend-list {tone}">
-						{#if r.namespace && namespace}
-							<span class="legend">
-								<span class="swatch mine" aria-hidden="true"></span>
-								<span>
-									{r.namespace.used !== null
-										? t('{name}: {reserved} reserved, {used} in use', { name: namespace, reserved: format(r.namespace.reserved), used: format(r.namespace.used) })
-										: t('{name}: {reserved} reserved', { name: namespace, reserved: format(r.namespace.reserved) })}
-								</span>
-							</span>
-							<span class="legend">
-								<span class="swatch others" aria-hidden="true"></span>
-								<span>{t('Other namespaces: {reserved} reserved', { reserved: format(Math.max(0, r.reserved - r.namespace.reserved)) })}</span>
-							</span>
-						{:else}
-							<span class="legend">
-								<span class="swatch mine" aria-hidden="true"></span>
-								<span>{t('Reserved: {amount}', { amount: format(r.reserved) })}</span>
-							</span>
-						{/if}
-						{#if r.free !== null}
-							<span class="legend room">
-								<span class="swatch free" aria-hidden="true"></span>
-								<span>{t('Free: {free} of {capacity}', { free: format(r.free), capacity: format(r.capacity) })}</span>
-							</span>
-						{/if}
-						<span class="legend">
-							<span class="swatch tick" aria-hidden="true"></span>
-							<span>{r.used !== null ? t('In use right now: {used}', { used: format(r.used) }) : t('Use not measured: no metrics-server')}</span>
-						</span>
-					</span>
-				{/if}
-			{:else}
-				<span class="denied">{t('Not available')}</span>
-				<span class="kpi-note">{u.used === null ? t('Needs access to nodes and metrics-server') : t('Needs access to nodes')}</span>
-			{/if}
-		</button>
-		{#if r?.short && waiting.length}
-			<button class="kpi-note short" title={waitingTitle(waiting, resource, format)} onclick={() => openWaiting(waiting)}>
-				<Icon name="warning" size={13} />
-				{waiting.length === 1
-					? t('{name} cannot start: it asks for {amount}', { name: waiting[0].object.name, amount: format(waiting[0][resource]) })
-					: t('{n} pods cannot start: they ask for {amount}', { n: waiting.length, amount: format(r.waiting) })}
-			</button>
-		{/if}
-	</div>
-{/snippet}
 
 {#snippet kindRow(kind: KindPulse, index: number)}
 	<li>
@@ -769,24 +590,6 @@
 			{/if}
 		</button>
 	</li>
-{/snippet}
-
-{#snippet trend(label: string, u: Utilization, history: Sample[], format: (v: number) => string)}
-	{@const level = fill(u)}
-	<div class="trend">
-		<span class="trend-label">
-			{label}
-			{#if level && u.capacity}
-				<strong>{format(level.measured ? (u.used ?? 0) : (u.requested ?? 0))}</strong>
-				<span class="muted">/ {format(u.capacity)}</span>
-			{/if}
-		</span>
-		{#if level}
-			<Sparkline samples={history} {format} label="{label} {level.measured ? t('used') : t('requested')}" {now} window={trendWindow} />
-		{:else}
-			<span class="muted">{t('Not available')}</span>
-		{/if}
-	</div>
 {/snippet}
 
 <style>
@@ -879,16 +682,6 @@
 		background: var(--surface-1);
 		overflow: hidden;
 	}
-	.kpi {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		min-width: 0;
-		padding: 18px 20px;
-		border: none;
-		background: none;
-		text-align: left;
-	}
 	/* Lines left and above each tile; the box clips those of the first column and row. */
 	.kpis > * {
 		box-shadow:
@@ -900,61 +693,10 @@
 		flex-direction: column;
 		min-width: 0;
 	}
-	.kpi-cell > .kpi {
-		flex: 1;
-	}
-	.kpi:hover {
-		background: color-mix(in srgb, var(--surface-2) 50%, transparent);
-	}
-	.kpi.cursor,
-	.kpi:focus-visible,
 	.kinds button.cursor,
 	.kinds button:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: -2px;
-	}
-	.kpi-label {
-		display: flex;
-		justify-content: space-between;
-		font-size: 12.5px;
-		color: var(--text-muted);
-	}
-	.kpi-value {
-		font-size: 30px;
-		font-weight: 600;
-		line-height: 1.1;
-		letter-spacing: -0.02em;
-	}
-	.kpi-value small {
-		font-size: 17px;
-		font-weight: 400;
-		color: var(--text-muted);
-	}
-	/* The callout below sits outside the tile, so the tile's focus ring does not cross it. */
-	.kpi.noted {
-		padding-bottom: 8px;
-	}
-	.kpi-note.short {
-		display: flex;
-		gap: 5px;
-		align-items: flex-start;
-		margin: 0 20px 16px;
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--bad);
-		text-align: left;
-	}
-	.kpi-note.short:hover {
-		text-decoration: underline;
-	}
-	.kpi-note.short:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-	.kpi-note.short :global(svg) {
-		flex: none;
-		margin-top: 1px;
 	}
 	.health {
 		display: inline-flex;
@@ -962,95 +704,6 @@
 		gap: 6px;
 		font-size: 12.5px;
 		color: var(--text-muted);
-	}
-	.kpi-note {
-		min-height: 1.4em;
-		font-size: 11.5px;
-		color: var(--text-muted);
-		overflow-wrap: anywhere;
-	}
-	.denied {
-		font-size: 17px;
-		font-weight: 600;
-		color: var(--text-muted);
-	}
-	.meter {
-		position: relative;
-		height: 6px;
-		margin: 2px 0 4px;
-		border-radius: 3px;
-		background: var(--surface-2);
-	}
-	.kpi {
-		--tone: var(--accent);
-	}
-	.tone-warn {
-		--tone: var(--warn-mark);
-	}
-	.tone-bad {
-		--tone: var(--bad);
-	}
-	.fill {
-		position: absolute;
-		inset: 0 auto 0 0;
-		border-radius: 3px;
-	}
-	.fill.mine {
-		background: var(--tone);
-	}
-	.fill.mine.split {
-		border-radius: 3px 0 0 3px;
-	}
-	.fill.others {
-		border-radius: 0 3px 3px 0;
-		background: color-mix(in srgb, var(--tone) 40%, var(--surface-2));
-	}
-	.in-use {
-		position: absolute;
-		top: -3px;
-		bottom: -3px;
-		width: 2px;
-		margin-left: -1px;
-		background: var(--text);
-	}
-	.legend-list {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-	}
-	.legend {
-		display: flex;
-		gap: 7px;
-		align-items: baseline;
-		font-size: 11.5px;
-		color: var(--text-muted);
-		overflow-wrap: anywhere;
-	}
-	.legend.room {
-		font-size: 12.5px;
-		font-weight: 500;
-		color: var(--text);
-	}
-	.swatch {
-		flex: none;
-		position: relative;
-		top: 1px;
-		width: 10px;
-		height: 8px;
-		border-radius: 2px;
-	}
-	.swatch.mine {
-		background: var(--tone);
-	}
-	.swatch.others {
-		background: color-mix(in srgb, var(--tone) 40%, var(--surface-2));
-	}
-	.swatch.free {
-		background: var(--surface-2);
-		box-shadow: inset 0 0 0 1px var(--border);
-	}
-	.swatch.tick {
-		background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat;
 	}
 	.columns {
 		display: grid;
@@ -1123,122 +776,10 @@
 		font-size: 12.5px;
 		color: var(--text-muted);
 	}
-	.signal {
-		display: flex;
-		align-items: flex-start;
-		gap: 14px;
-		width: 100%;
-		padding: 16px 20px;
-		border: none;
-		border-top: 1px solid var(--border);
-		background: none;
-		text-align: left;
-	}
-	.signal:hover {
-		background: color-mix(in srgb, var(--surface-2) 50%, transparent);
-	}
-	.mark {
-		display: grid;
-		place-items: center;
-		width: 30px;
-		height: 30px;
-		flex: none;
-		border-radius: 7px;
-	}
-	.mark.critical {
-		background: color-mix(in srgb, var(--bad) 12%, var(--surface-1));
-		color: var(--bad);
-	}
-	.mark.warning {
-		background: color-mix(in srgb, var(--warn) 15%, var(--surface-1));
-		color: var(--warn);
-	}
-	.copy {
-		display: grid;
-		gap: 5px;
-		flex: 1;
-		min-width: 0;
-	}
-	.headline {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
 	.message {
 		font-size: 12.5px;
 		color: var(--text-muted);
 		overflow-wrap: anywhere;
-	}
-	.trend-wait {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin: 4px 0;
-		color: var(--text-muted);
-		font-size: 12.5px;
-	}
-	.loader {
-		position: relative;
-		width: 48px;
-		height: 4px;
-		overflow: hidden;
-		border-radius: 2px;
-		background: var(--surface-2);
-	}
-	.loader::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		width: 40%;
-		border-radius: 2px;
-		background: var(--accent);
-		animation: slide 1.4s ease-in-out infinite;
-	}
-	@keyframes slide {
-		from {
-			transform: translateX(-100%);
-		}
-		to {
-			transform: translateX(250%);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.loader::after {
-			animation: none;
-		}
-	}
-	.where {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 12px;
-		font-size: 11.5px;
-		color: var(--text-muted);
-	}
-	.last-log {
-		font-size: 12px;
-		color: var(--text-muted);
-		overflow-wrap: anywhere;
-	}
-	.last-log code {
-		font-family: var(--mono);
-		font-size: 11.5px;
-		color: var(--text);
-	}
-	.where code {
-		font-family: var(--mono);
-		color: var(--text);
-		overflow-wrap: anywhere;
-	}
-	.go {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		align-self: center;
-		color: var(--accent-strong);
-		font-size: 12px;
-		font-weight: 600;
-		white-space: nowrap;
 	}
 	.events,
 	.kinds {
@@ -1370,32 +911,6 @@
 	.segment.failed {
 		background: var(--bad);
 	}
-	.trends {
-		display: grid;
-		gap: 14px;
-		padding: 0 20px;
-	}
-	.trend {
-		display: grid;
-		gap: 4px;
-	}
-	.trend-label {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-		font-size: 12px;
-		color: var(--text-muted);
-	}
-	.trend-label strong {
-		margin-left: auto;
-		color: var(--text);
-		font-size: 14px;
-	}
-	.note {
-		margin: 12px 20px 16px;
-		font-size: 11.5px;
-		color: var(--text-muted);
-	}
 	.muted {
 		color: var(--text-muted);
 		font-size: 12px;
@@ -1429,24 +944,12 @@
 		.body {
 			padding: 0 12px 16px;
 		}
-		.go {
-			display: none;
-		}
 		.kpis {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 		.kpis > *,
 		.kpis > :nth-child(n + 4) {
 			grid-column: span 1;
-		}
-		.kpi {
-			padding: 14px;
-		}
-		.kpi.noted {
-			padding-bottom: 6px;
-		}
-		.kpi-note.short {
-			margin: 0 14px 14px;
 		}
 		/* The amount goes under the name, so a long one leaves the name its room. */
 		.rows button {
@@ -1460,9 +963,6 @@
 		.kpis > :nth-child(3) {
 			grid-column: span 2;
 		}
-		.kpi-value {
-			font-size: 24px;
-		}
 	}
 	/* Text a step bigger on a touch screen, and links a finger can hit. */
 	@media (hover: none) and (pointer: coarse) {
@@ -1470,9 +970,7 @@
 		.kinds button {
 			font-size: 14px;
 		}
-		.kpi-label,
 		.health,
-		.legend.room,
 		.link,
 		.empty,
 		.message {
@@ -1480,29 +978,19 @@
 		}
 		.live,
 		.card-head p,
-		.last-log,
 		.what,
 		.kind-counts,
-		.trend-label,
 		.muted {
 			font-size: 13px;
 		}
-		.kpi-note,
 		.amount,
-		.legend,
-		.where,
-		.when,
-		.note {
+		.when {
 			font-size: 12.5px;
 		}
 		h2 {
 			font-size: 17px;
 		}
 		.link {
-			min-height: 36px;
-		}
-		.kpi-note.short {
-			align-items: center;
 			min-height: 36px;
 		}
 	}
