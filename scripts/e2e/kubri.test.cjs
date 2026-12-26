@@ -329,6 +329,42 @@ describe('port-forward', () => {
 			{ message: `port ${port} to close` }
 		);
 	});
+
+	check('follows a deployment to its new pod, and waits while it has none', async () => {
+		const port = await h.freePort();
+		// Each pod answers with its own name, and ends at once when stopped.
+		const serve = 'trap "exit 0" TERM; hostname > /tmp/index.html; httpd -f -p 8080 -h /tmp & wait';
+		h.kubectl('create', 'deployment', 'moving', '-n', 'e2e', '--image=busybox:1.36', '--port=8080', '--', 'sh', '-c', serve);
+		const answer = async (timeout = 2000) => (await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(timeout) })).text()).trim();
+		try {
+			h.kubectl('rollout', 'status', 'deployment/moving', '-n', 'e2e', '--timeout=60s');
+			await h.openList(page, server.url, { resource: 'deployments.v1.apps', heading: 'Deployments', filter: 'moving' });
+			await page.keyboard.press('Shift+F');
+			const dialog = page.getByRole('dialog', { name: 'Port-forward' });
+			await dialog.getByRole('spinbutton', { name: 'Local port' }).fill(String(port));
+			await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+			await dialog.waitFor({ state: 'hidden' });
+			let old = '';
+			await h.until(async () => (old = await answer()).startsWith('moving-'), { message: `an answer on port ${port}` });
+
+			h.kubectl('rollout', 'restart', 'deployment/moving', '-n', 'e2e');
+			await h.until(async () => ![old, ''].includes(await answer()), { message: 'an answer from the new pod' });
+			await h.command(page, 'pf');
+			const row = page.getByRole('row', { name: new RegExp(`\\b${port}\\b`) });
+			await row.getByText(`Moved here from ${old}`).waitFor();
+
+			// With no pod left it waits, and a request made meanwhile is answered by the next one.
+			h.kubectl('scale', 'deployment/moving', '-n', 'e2e', '--replicas=0');
+			await row.getByText('Waiting for a ready pod').waitFor();
+			const waiting = answer(25_000);
+			h.kubectl('scale', 'deployment/moving', '-n', 'e2e', '--replicas=1');
+			assert.match(await waiting, /^moving-/);
+			await row.getByRole('button', { name: 'Stop', exact: true }).click();
+			await row.waitFor({ state: 'detached' });
+		} finally {
+			h.kubectl('delete', 'deployment', 'moving', '-n', 'e2e', '--ignore-not-found', '--wait=false');
+		}
+	});
 });
 
 describe('favorite port-forwards', () => {
