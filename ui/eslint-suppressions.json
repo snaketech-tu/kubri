@@ -693,7 +693,7 @@
       "count": 1
     },
     "svelte/prefer-svelte-reactivity": {
-      "count": 2
+      "count": 1
     }
   },
   "src/lib/components/RbacView.svelte": {
