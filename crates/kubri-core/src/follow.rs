@@ -16,7 +16,9 @@
 //!
 //! Nothing is moved when the files change: every Kubri, also one serving an AI agent that read
 //! the files earlier, finds the settings for the names it knows. A change to a context's
-//! settings is kept under its name where that is free, noted for the cluster it reaches now.
+//! settings is kept under its name, noted for the cluster it reaches now; settings there that no
+//! context matches move aside, to the name with their server. A guard rail turned on goes on in
+//! those too, for a cluster whose address changes back.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
