@@ -84,7 +84,7 @@
 	/** The pull secrets the pod names, and whether each exists; the service account's are added by Kubernetes. */
 	let secrets = $state<{ name: string; exists: boolean | null }[]>([]);
 	$effect(() => {
-		const names = (object.spec?.imagePullSecrets ?? []).map((s) => s.name);
+		const names = (object.spec?.imagePullSecrets ?? []).flatMap((s) => (s.name ? [s.name] : []));
 		if (!problems.some((p) => p.pull) || !names.length) {
 			secrets = [];
 			return;

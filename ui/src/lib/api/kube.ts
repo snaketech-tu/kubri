@@ -82,7 +82,7 @@ export interface PodSpec {
 	ephemeralContainers?: Container[];
 	nodeName?: string;
 	serviceAccountName?: string;
-	imagePullSecrets?: { name: string }[];
+	imagePullSecrets?: { name?: string }[];
 	[key: string]: unknown;
 }
 
