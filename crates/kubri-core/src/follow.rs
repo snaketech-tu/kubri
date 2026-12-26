@@ -217,6 +217,16 @@ pub(crate) fn unresolve(
         if now.is_default() && !kept.contexts.contains_key(name) {
             continue;
         }
+        // Settings under the context's name that no context has now make room for the newer
+        // ones, which the next address then borrows.
+        let orphan = kept.contexts.get(name).is_some_and(|other| {
+            !identities
+                .values()
+                .any(|(s, f)| *s == other.server && *f == other.name_in_file)
+        });
+        if orphan && let Some(other) = kept.contexts.remove(name) {
+            kept.contexts.insert(format!("{name} @ {}", other.server), other);
+        }
         let key = if kept.contexts.contains_key(name) {
             // The context's name holds settings made for another cluster.
             keys.get(name)
@@ -365,7 +375,8 @@ mod tests {
         let mut changed = settings.clone();
         changed.contexts.get_mut("kind").unwrap().label = "Kind".into();
         let raw = unresolve(&raw, &changed, &keys, &now);
-        assert_eq!(raw.contexts["kind"].server, "https://127.0.0.1:41000");
+        assert_eq!(raw.contexts["kind"].server, "https://127.0.0.1:42000");
+        assert_eq!(raw.contexts["kind @ https://127.0.0.1:41000"].label, "kind");
         let (settings, _) = resolve(&raw, &now);
         assert_eq!(settings.context("kind").label, "Kind");
         assert!(settings.context("kind").production);
@@ -400,8 +411,11 @@ mod tests {
             },
         );
         let raw = unresolve(&raw, &settings, &keys, &now);
-        assert!(raw.contexts["default"].production, "the office's settings stay");
-        assert_eq!(raw.contexts["default @ https://lab"].label, "Lab");
+        assert!(
+            raw.contexts["default @ https://office"].production,
+            "the office's settings stay"
+        );
+        assert_eq!(raw.contexts["default"].label, "Lab");
         assert_eq!(resolve(&raw, &now).0.context("default").label, "Lab");
     }
 
@@ -513,9 +527,13 @@ mod tests {
         for port in 1..4 {
             assert!(resolve(&raw, &at(port)).0.context("kind").production, "{port}");
         }
-        // Turned off at one address, it stays off there, with nothing else set either.
+        assert_eq!(resolve(&raw, &at(1)).0.context("kind").label, "Kind");
+        assert_eq!(resolve(&raw, &at(3)).0.context("kind").label, "Two", "the latest");
+        // Turned off at one address, it stays off there and at a new one, with nothing else
+        // set either.
         let raw = changed(&raw, &at(2), "kind", |s| *s = ContextSettings::default());
         assert!(!resolve(&raw, &at(2)).0.context("kind").production);
+        assert!(!resolve(&raw, &at(3)).0.context("kind").production);
         assert!(resolve(&raw, &at(1)).0.context("kind").production);
     }
 
