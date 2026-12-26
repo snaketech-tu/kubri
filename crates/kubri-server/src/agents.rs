@@ -29,6 +29,7 @@ impl Agents {
         if read_only {
             agent.set_read_only();
         }
+        hub.set_for_the_browser();
         let (token, token_error) = match kubri_mcp::http::token() {
             Ok(token) => (token, None),
             Err(err) => (String::new(), Some(format!("cannot keep a token: {err}"))),

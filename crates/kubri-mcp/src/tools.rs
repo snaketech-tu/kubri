@@ -1039,13 +1039,48 @@ async fn can_i(kubri: &Kubri, args: &Args<'_>) -> Result<String, String> {
     })
 }
 
-fn kubectl(context: &str, target: &ObjectRef, args: &[String]) -> String {
-    let mut words = vec!["kubectl".to_owned(), "--context".into(), context.to_owned()];
-    if let Some(ns) = &target.namespace {
-        words.extend(["-n".into(), ns.clone()]);
+/// The kubectl command for a change, as the confirmation shows it; with `--kubeconfig` where
+/// the context needs a file of its own to reach the same cluster (`ContextInfo::kubeconfig`),
+/// and a note where it needs one but has none here.
+fn kubectl(context: &str, own_file: Option<Option<&str>>, target: &ObjectRef, args: &[String]) -> String {
+    let mut words = vec!["kubectl".to_owned()];
+    if let Some(Some(file)) = own_file {
+        words.extend(["--kubeconfig".into(), path_quote(file)]);
     }
-    words.extend(args.iter().cloned());
-    words.join(" ")
+    words.extend(["--context".into(), shell_quote(context)]);
+    if let Some(ns) = &target.namespace {
+        words.extend(["-n".into(), shell_quote(ns)]);
+    }
+    words.extend(args.iter().map(|arg| shell_quote(arg)));
+    let command = words.join(" ");
+    if own_file == Some(None) {
+        format!(
+            "{command}\n# Kubri reads this context differently from kubectl: check which cluster this reaches"
+        )
+    } else {
+        command
+    }
+}
+
+/// A file path for a shell, quoted as the UI quotes it (`pathQuote` in `ui/src/lib/kubectl.ts`):
+/// a Windows path in double quotes, which cmd.exe, PowerShell and a POSIX shell all take, unless
+/// it holds a character one of them would read otherwise; any other in single quotes.
+fn path_quote(path: &str) -> String {
+    if path.contains('\\') && !path.contains(['"', '$', '`', '%', '!']) {
+        format!("\"{path}\"")
+    } else {
+        shell_quote(path)
+    }
+}
+
+/// Quotes a word for a POSIX shell only where it needs it, as the UI's `shellQuote` does.
+fn shell_quote(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_./:=@%+,^-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
 }
 
 /// A change: checked against the guard rails, confirmed by the user, then done.
@@ -1094,11 +1129,23 @@ async fn change(
         "delete_object" => (format!("Delete {what}"), vec!["delete".into(), reference]),
         other => return Err(format!("unknown tool {other}")),
     };
+    // `Some` for a context kubectl reads otherwise, with the file that avoids it where there is one.
+    let own_file = kubri.contexts().await.ok().and_then(|list| {
+        list.contexts
+            .into_iter()
+            .find(|c| c.name == context && c.kept_apart)
+            .map(|c| c.kubeconfig.filter(|_| hub.names_files()))
+    });
     hub.confirm(
         tool.name,
         Some(context.clone()),
         summary.clone(),
-        kubectl(&context, &target, &command),
+        kubectl(
+            &context,
+            own_file.as_ref().map(Option::as_deref),
+            &target,
+            &command,
+        ),
     )
     .await?;
     match tool.name {
@@ -1127,6 +1174,50 @@ async fn change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kubectl_reads_a_kept_apart_context_from_its_own_file() {
+        let pod = ObjectRef {
+            context: None,
+            resource: kubri_core::ResourceRef {
+                group: String::new(),
+                version: "v1".into(),
+                plural: "pods".into(),
+            },
+            namespace: Some("shop".into()),
+            name: "web".into(),
+        };
+        let delete = ["delete".to_owned(), "pod/web".to_owned()];
+        assert_eq!(
+            kubectl("Acme Lab", None, &pod, &delete),
+            "kubectl --context 'Acme Lab' -n shop delete pod/web"
+        );
+        assert_eq!(
+            kubectl("lab", None, &pod, &delete),
+            "kubectl --context lab -n shop delete pod/web"
+        );
+        assert_eq!(
+            kubectl(
+                "lab",
+                Some(Some("/home/me/.config/kubri/k/lab-1.yaml")),
+                &pod,
+                &delete
+            ),
+            "kubectl --kubeconfig /home/me/.config/kubri/k/lab-1.yaml --context lab -n shop delete pod/web"
+        );
+        assert!(
+            kubectl("lab", Some(None), &pod, &delete).contains("\n# Kubri reads this context differently")
+        );
+        assert_eq!(
+            path_quote(r"C:\Users\Me Too\lab.yaml"),
+            r#""C:\Users\Me Too\lab.yaml""#
+        );
+        assert_eq!(
+            path_quote("/home/it's me/lab.yaml"),
+            r"'/home/it'\''s me/lab.yaml'"
+        );
+        assert_eq!(path_quote("/home/$me/lab.yaml"), "'/home/$me/lab.yaml'");
+    }
 
     #[test]
     fn every_tool_has_a_valid_schema() {

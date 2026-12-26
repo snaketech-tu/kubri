@@ -471,7 +471,8 @@
 	);
 
 	/** The same as a kubectl or helm command, as the fields now say. */
-	const commandLine = $derived(actionCommand(dialog, context, fields));
+	const commandLine = $derived(actionCommand(dialog, context, fields, app.kubeconfigOf(context)));
+	const kubectlNote = $derived(app.kubectlNote(context));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
@@ -772,6 +773,7 @@
 				<pre>{commandLine}</pre>
 				<button class="copy" onclick={() => copyLines([commandLine])}>{t('Copy')}</button>
 			</div>
+			{#if kubectlNote}<p class="kubectl-note">{kubectlNote}</p>{/if}
 		</details>
 	{/if}
 
@@ -833,6 +835,11 @@
 	}
 	.command-line summary {
 		cursor: pointer;
+	}
+	.kubectl-note {
+		margin: 6px 0 0;
+		color: var(--text-muted);
+		font-size: 12px;
 	}
 	.command-row {
 		display: flex;

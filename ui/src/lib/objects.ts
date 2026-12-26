@@ -184,7 +184,7 @@ export function objectActions(subject: Subject, options: ActionOptions, writable
 	/** RBAC's view of `verb` on this object, or on its subresource. */
 	const on = (verb: string, subresource = '') => need(verb, resource, ns, { subresource, name: target.name });
 	const pods = { group: '', plural: 'pods' };
-	const k = (op: KubectlOp) => kubectlCommand(app.cluster?.context, target, op);
+	const k = (op: KubectlOp) => kubectlCommand(app.cluster?.context, target, op, app.kubeconfigOf(app.cluster?.context));
 
 	const drillTo = drillLabel(resource);
 	if (drillTo && options.enter && !(subject.selectorless && isServices(resource))) add('View', drillTo, [], options.enter, { hint: 'enter', primary: 1 });

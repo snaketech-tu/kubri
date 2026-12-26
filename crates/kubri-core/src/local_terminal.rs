@@ -123,6 +123,7 @@ pub(crate) fn shell(settings: &TerminalSettings) -> (String, Vec<String>) {
 /// context entry.
 pub(crate) fn overlay(name: &str, context: &Context, namespace: Option<&str>) -> String {
     let mut context = context.clone();
+    crate::kubeconfig::unmark_kept_apart(&mut context);
     if let Some(namespace) = namespace {
         context.namespace = Some(namespace.to_owned());
     }

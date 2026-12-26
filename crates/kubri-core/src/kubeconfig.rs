@@ -6,7 +6,7 @@
 //! and its transport, with kubectl's messages, so that a context works in Kubri when it works
 //! in kubectl and fails when kubectl fails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use http::{HeaderName, HeaderValue};
@@ -28,7 +28,58 @@ pub(crate) fn read() -> Result<Kubeconfig, String> {
     let fitted = crate::clashes::fit(sources()?);
     // Kept current here too, so a copy no longer needed, with its credentials, goes right away.
     crate::clashes::write_for_tools(&fitted);
-    merge(fitted)
+    let kept_apart = needs_own_file(&fitted, &own_paths());
+    let mut merged = merge(fitted)?;
+    mark_kept_apart(&mut merged, &kept_apart);
+    Ok(merged)
+}
+
+/// The extension a context carries in the merged kubeconfig when [`needs_own_file`] says so,
+/// so whoever lists the contexts goes by the same reading of the files as the connection.
+const KEPT_APART: &str = "kubri.snaketech.eu/kept-apart";
+
+fn mark_kept_apart(merged: &mut Kubeconfig, names: &HashSet<String>) {
+    for named in &mut merged.contexts {
+        let Some(context) = named.context.as_mut() else {
+            continue;
+        };
+        unmark_kept_apart(context);
+        if names.contains(&named.name) {
+            context
+                .extensions
+                .get_or_insert_with(Vec::new)
+                .push(kube::config::NamedExtension {
+                    name: KEPT_APART.to_owned(),
+                    extension: serde_json::Value::Bool(true),
+                });
+        }
+    }
+}
+
+/// Removes the mark from `context`: it is for Kubri only, never for a file it writes.
+pub(crate) fn unmark_kept_apart(context: &mut kube::config::Context) {
+    if let Some(extensions) = context.extensions.as_mut() {
+        extensions.retain(|e| e.name != KEPT_APART);
+        if extensions.is_empty() {
+            context.extensions = None;
+        }
+    }
+}
+
+/// The contexts of `merged` that need a file of their own for kubectl, as [`read`] marked them.
+pub(crate) fn kept_apart(merged: &Kubeconfig) -> HashSet<String> {
+    merged
+        .contexts
+        .iter()
+        .filter(|named| {
+            named
+                .context
+                .as_ref()
+                .and_then(|c| c.extensions.as_ref())
+                .is_some_and(|e| e.iter().any(|e| e.name == KEPT_APART))
+        })
+        .map(|named| named.name.clone())
+        .collect()
 }
 
 /// The contexts added in Kubri, as Kubri names them, with the file of each.
@@ -56,6 +107,114 @@ fn added_in(fitted: Vec<Fitted>, added: &[PathBuf]) -> HashMap<String, PathBuf> 
         }
     }
     found
+}
+
+/// The contexts that plain `kubectl --context <name>`, with the user's own kubeconfig, would not
+/// find or would read with another file's cluster or user: those Kubri renamed or gave a cluster
+/// or user of their own, and those in files chosen or added in Kubri, which kubectl does not
+/// read. A shadowed context is the earlier file's, which kubectl finds by its name.
+fn needs_own_file(fitted: &[Fitted], own: &[PathBuf]) -> HashSet<String> {
+    let mut found = HashSet::new();
+    for file in fitted {
+        let unknown_to_kubectl = !own.contains(&file.path);
+        for context in &file.kubeconfig.contexts {
+            let name = &context.name;
+            let read_otherwise = file.renamed.values().any(|n| n == name) || file.separated.contains(name);
+            if !file.shadowed.contains(name) && (read_otherwise || unknown_to_kubectl) {
+                found.insert(name.clone());
+            }
+        }
+    }
+    found
+}
+
+/// A kubeconfig with only `name`, its cluster and its user as `merged` has them, so kubectl
+/// reaches the context as Kubri does whichever files define its parts; `None` for an unknown
+/// context.
+fn alone(merged: &Kubeconfig, name: &str) -> Option<Kubeconfig> {
+    let mut context = merged.contexts.iter().find(|c| c.name == name)?.clone();
+    unmark_kept_apart(context.context.as_mut()?);
+    let entry = context.context.as_ref()?;
+    let clusters = merged
+        .clusters
+        .iter()
+        .filter(|c| c.name == entry.cluster)
+        .take(1)
+        .cloned()
+        .collect();
+    let auth_infos = entry
+        .user
+        .as_ref()
+        .and_then(|user| merged.auth_infos.iter().find(|a| &a.name == user))
+        .cloned()
+        .into_iter()
+        .collect();
+    Some(Kubeconfig {
+        current_context: Some(name.to_owned()),
+        contexts: vec![context],
+        clusters,
+        auth_infos,
+        ..Kubeconfig::default()
+    })
+}
+
+/// Writes a kubeconfig of its own for each of `names`, as [`alone`] makes it, in
+/// `kubeconfigs-for-kubectl` in Kubri's config folder, readable only by the user. Returns the
+/// file of each context written.
+pub(crate) fn write_for_kubectl(merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
+    crate::config_dir()
+        .map(|d| write_alone(&d.join("kubeconfigs-for-kubectl"), merged, names))
+        .unwrap_or_default()
+}
+
+/// How long a file another Kubri may still hand out is kept after it was last written or
+/// handed out.
+const KEEP_FOR_KUBECTL: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+
+/// [`write_for_kubectl`] into `dir`. Each file is named after its context and what it holds, so
+/// Kubris that read other files never write over each other's. A file is marked as handed out
+/// each time, and files no Kubri handed out for 30 days go, with any temporary file left behind.
+fn write_alone(dir: &Path, merged: &Kubeconfig, names: &HashSet<String>) -> HashMap<String, PathBuf> {
+    let mut written = HashMap::new();
+    for name in names {
+        let Some(kubeconfig) = alone(merged, name) else {
+            continue;
+        };
+        let Ok(mut held) = serde_json::to_value(&kubeconfig) else {
+            continue;
+        };
+        // Parts of a user, such as a command's environment, come in another order each time.
+        held.sort_all_objects();
+        // Named after the context only: what it holds goes into the hash, never into the name.
+        let path = dir.join(crate::clashes::file_name(name, &format!("{name}\n{held}")));
+        // Marks it as handed out, so another Kubri does not remove it; the name says what it
+        // holds, so a file there is up to date. One that is not there, or just went, is written.
+        let handed_out = std::fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(std::time::SystemTime::now()));
+        if handed_out.is_err()
+            && let Err(err) = crate::clashes::write_copy(&path, &kubeconfig)
+        {
+            tracing::warn!("could not write {}: {err}", path.display());
+            continue;
+        }
+        written.insert(name.clone(), path);
+    }
+    let kept: HashSet<&PathBuf> = written.values().collect();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > KEEP_FOR_KUBECTL));
+            if old && !kept.contains(&path) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    written
 }
 
 /// Every file Kubri reads, in order, as read.
@@ -1063,5 +1222,121 @@ users:
             for_tools(paths, &copies),
             [PathBuf::from("/a"), PathBuf::from("/copies/b")]
         );
+    }
+
+    fn part(path: &str, text: &str) -> Part {
+        Part {
+            path: PathBuf::from(path),
+            kubeconfig: Kubeconfig::from_yaml(text).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_context_read_again_gets_the_same_file() {
+        let text = "clusters: [{name: c, cluster: {server: 'https://lab'}}]\n\
+                    users: [{name: u, user: {auth-provider: {name: oidc, config: {a: '1', b: '2', c: '3', d: '4'}}}}]\n\
+                    contexts: [{name: lab, context: {cluster: c, user: u}}]\n";
+        let dir = scratch("kubectl-again");
+        let names = HashSet::from(["lab".to_owned()]);
+        for _ in 0..20 {
+            write_alone(&dir, &Kubeconfig::from_yaml(text).unwrap(), &names);
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn kubectl_gets_a_file_of_its_own_for_contexts_it_reads_otherwise() {
+        let office = "clusters: [{name: default, cluster: {server: 'https://office'}}]\n\
+                      users: [{name: default, user: {token: o}}]\n\
+                      contexts: [{name: default, context: {cluster: default, user: default}}, \
+                                 {name: office, context: {cluster: default, user: default}}]\n";
+        // The lab's `default` is another cluster: renamed. Its `lab` keeps its name but needs
+        // the lab's own cluster and user, which kubectl would take from the office's file.
+        let lab = "clusters: [{name: default, cluster: {server: 'https://lab'}}]\n\
+                   users: [{name: default, user: {token: l}}]\n\
+                   contexts: [{name: default, context: {cluster: default, user: default}}, \
+                              {name: lab, context: {cluster: default, user: default}}]\n";
+        // The same office cluster again: kubectl finds the office's `default`.
+        let again = "clusters: [{name: default, cluster: {server: 'https://office'}}]\n\
+                     users: [{name: default, user: {token: o}}]\n\
+                     contexts: [{name: default, context: {cluster: default, user: default}}]\n";
+        // Chosen in Kubri, so kubectl does not read it, and its cluster and user are in the
+        // office's file.
+        let chosen = "contexts: [{name: edge, context: {cluster: default, user: default}}]\n";
+        let fitted = crate::clashes::fit(vec![
+            part("/k/office.yaml", office),
+            part("/k/lab.yaml", lab),
+            part("/k/again.yaml", again),
+            part("/chosen/edge.yaml", chosen),
+        ]);
+        assert_eq!(fitted[1].renamed["default"], "lab-default");
+        let own = ["/k/office.yaml", "/k/lab.yaml", "/k/again.yaml"].map(PathBuf::from);
+        let names = needs_own_file(&fitted, &own);
+        let mut sorted: Vec<_> = names.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        assert_eq!(sorted, ["edge", "lab", "lab-default"]);
+
+        let mut merged = merge(fitted).unwrap();
+        mark_kept_apart(&mut merged, &names);
+        assert_eq!(
+            kept_apart(&merged),
+            names,
+            "the list reads what the files were read as"
+        );
+        // A mark that got into a file is not believed.
+        let mut read_back = merged.clone();
+        mark_kept_apart(&mut read_back, &HashSet::new());
+        assert!(kept_apart(&read_back).is_empty());
+        let dir = scratch("kubectl-alone");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stale = dir.join("gone.yaml");
+        std::fs::write(&stale, "{}").unwrap();
+        let recent = dir.join("another-kubri.yaml");
+        std::fs::write(&recent, "{}").unwrap();
+        let long_ago = std::time::SystemTime::now() - KEEP_FOR_KUBECTL - std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .append(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        let files = write_alone(&dir, &merged, &names);
+        // A file removed by another Kubri in the meantime is written again.
+        std::fs::remove_file(&files["lab"]).unwrap();
+        assert_eq!(write_alone(&dir, &merged, &names), files);
+        assert!(files["lab"].exists());
+        assert!(!stale.exists(), "files no Kubri handed out for 30 days go");
+        assert!(recent.exists(), "files another Kubri may still hand out stay");
+        // Named after the context alone, never after what the file holds.
+        for (name, path) in &files {
+            let file = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(file.len(), name.len() + "-0123456789abcdef.yaml".len(), "{file}");
+            assert!(file.starts_with(&format!("{name}-")), "{file}");
+        }
+        let reaches = |name: &str| {
+            let alone = Kubeconfig::read_from(&files[name]).unwrap();
+            assert_eq!(alone.contexts.len(), 1);
+            assert!(kept_apart(&alone).is_empty(), "the mark stays in Kubri");
+            let cluster = alone.clusters[0]
+                .cluster
+                .as_ref()
+                .unwrap()
+                .server
+                .clone()
+                .unwrap();
+            let user = alone.auth_infos[0]
+                .auth_info
+                .as_ref()
+                .unwrap()
+                .token
+                .as_ref()
+                .unwrap();
+            (cluster, user.expose_secret().to_owned())
+        };
+        assert_eq!(reaches("lab"), ("https://lab".to_owned(), "l".to_owned()));
+        assert_eq!(reaches("lab-default"), ("https://lab".to_owned(), "l".to_owned()));
+        assert_eq!(reaches("edge"), ("https://office".to_owned(), "o".to_owned()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

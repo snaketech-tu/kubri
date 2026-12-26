@@ -327,13 +327,16 @@ fn own_entries(kubeconfig: &mut Kubeconfig, context: &str, name: &str, earlier: 
     }
 }
 
+/// The folder in Kubri's config folder that holds the copies for tools.
+const TOOLS_DIR: &str = "kubeconfigs-for-tools";
+
 /// Writes the files Kubri reads otherwise than kubectl would, as Kubri reads them, for helm and
 /// k9s plugins. Returns, for each such file, the copy to pass in its place, or `None` when there
 /// is none, so the file is left out rather than passed as kubectl would read it. Copies of files
 /// that no longer need one are removed.
 pub(crate) fn write_for_tools(fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBuf>> {
     crate::config_dir()
-        .map(|d| write_copies(&d.join("kubeconfigs-for-tools"), fitted))
+        .map(|d| write_copies(&d.join(TOOLS_DIR), fitted))
         .unwrap_or_default()
 }
 
@@ -374,9 +377,14 @@ fn write_copies(dir: &Path, fitted: &[Fitted]) -> HashMap<PathBuf, Option<PathBu
 
 /// The name of the copy of the file at `path`: its name, and a hash of the whole path, which is
 /// the same in every Kubri.
-fn copy_name(path: &Path) -> String {
-    let stem: String = file_stem(path)
-        .unwrap_or_else(|| "kubeconfig".into())
+pub(crate) fn copy_name(path: &Path) -> String {
+    let stem = file_stem(path).unwrap_or_else(|| "kubeconfig".into());
+    file_name(&stem, &path.to_string_lossy())
+}
+
+/// A file name made of `label`, with only letters, digits, `-` and `_`, and a hash of `hashed`.
+pub(crate) fn file_name(label: &str, hashed: &str) -> String {
+    let stem: String = label
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
@@ -388,17 +396,14 @@ fn copy_name(path: &Path) -> String {
         .take(60)
         .collect();
     // FNV-1a.
-    let hash = path
-        .to_string_lossy()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash = hashed.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
     format!("{stem}-{hash:016x}.yaml")
 }
 
 /// Writes `kubeconfig` to `path`, readable only by this user, unless it is there already.
-fn write_copy(path: &Path, kubeconfig: &Kubeconfig) -> crate::Result<()> {
+pub(crate) fn write_copy(path: &Path, kubeconfig: &Kubeconfig) -> crate::Result<()> {
     // JSON is YAML too, and kubectl, helm and Kubri read it as a kubeconfig.
     let text = serde_json::to_string_pretty(kubeconfig)?;
     if std::fs::read_to_string(path).is_ok_and(|old| old == text) {

@@ -125,6 +125,7 @@ describe('dry runs and commands', () => {
 
 	it('writes the kubectl command as the fields say', () => {
 		expect(actionCommand(scale, 'prod', fields)).toBe('kubectl --context prod -n shop scale deployments.apps/web --replicas=3');
+		expect(actionCommand(scale, 'lab', fields, '/k/lab.yaml')).toBe('kubectl --kubeconfig /k/lab.yaml --context lab -n shop scale deployments.apps/web --replicas=3');
 		expect(actionCommand({ kind: 'benchmark', forward: {} as never }, 'prod', fields)).toBeNull();
 	});
 });

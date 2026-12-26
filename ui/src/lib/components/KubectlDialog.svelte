@@ -9,6 +9,8 @@
 	let { dialog }: { dialog: Extract<Dialog, { kind: 'kubectl' }> } = $props();
 	// Read once: the dialog closes by clearing it.
 	const { title, commands } = untrack(() => dialog);
+	/** Why the commands differ from plain `kubectl --context`, if they do. */
+	const note = untrack(() => app.kubectlNote(app.cluster?.context));
 
 	let box = $state<HTMLDialogElement>();
 
@@ -40,6 +42,7 @@
 			strong={{ name: title }}
 		/>
 	</p>
+	{#if note}<p class="muted">{note}</p>{/if}
 	<ul>
 		{#each commands as { label, command } (label)}
 			<li>

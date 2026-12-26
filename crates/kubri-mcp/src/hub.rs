@@ -4,7 +4,7 @@
 use kubri_core::Locked;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,9 @@ pub struct Hub {
     /// JSON lines, shared by every Kubri process: stdio servers log there too.
     log_path: Option<PathBuf>,
     log_lock: Mutex<()>,
+    /// Whether confirmations may name files of this computer: not where the person answering
+    /// may sit at another one.
+    names_files: AtomicBool,
 }
 
 impl Hub {
@@ -99,7 +102,17 @@ impl Hub {
             window_seen: Default::default(),
             log_path,
             log_lock: Default::default(),
+            names_files: AtomicBool::new(true),
         }
+    }
+
+    /// For a Kubri used in the browser, from any computer: confirmations name no files of this one.
+    pub fn set_for_the_browser(&self) {
+        self.names_files.store(false, Ordering::Relaxed);
+    }
+
+    pub(crate) fn names_files(&self) -> bool {
+        self.names_files.load(Ordering::Relaxed)
     }
 
     /// The hub of this computer's Kubri: its log is `agent-calls.jsonl` in Kubri's config folder.
