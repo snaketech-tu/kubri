@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.15.2 — 2026-12-26
+
+This update fixes problems found in a review. If AI agents connect to your kubri-server, read the first point before updating.
+
+- **kubri-server serves MCP only when asked.** AI agents can connect to `/mcp` on kubri-server only when it is started with `--agents` or `KUBRI_AGENTS=true`, because they act with the server's own credentials. Kubri 1.15 served it whenever **Serve MCP on this computer** was on, so add the flag or variable if agents connect to your server. The desktop app is not affected. See [Running Kubri in the browser](docs/WEB.md).
+- **Copied kubectl commands reach the right cluster.** For a context that kubectl names differently, or one from a file chosen or added in Kubri, **Copy as kubectl** and **Same as kubectl** in the desktop app add `--kubeconfig` with a file that holds just that context. In the browser they say to check which cluster they reach. See [Clusters](docs/CLUSTERS.md).
+- **Protections stay with their cluster.** A context's settings, such as production, locked or read-only, follow the cluster they were made for when adding, removing or reordering kubeconfig files gives its context another name, and a context that takes over the old name does not get them. If the context you are connected to becomes another cluster, Kubri disconnects. See [Clusters](docs/CLUSTERS.md).
+- **Updated dependencies**, among them Tauri 2.13.1, tokio 1.54, Svelte 5.61 and Vite 8.4.4.
+
 ## 1.15.1 — 2026-12-18
 
 - **Calmer limited-access clusters.** On the Clusters page, contexts where permissions keep some or all kinds from being listed now show as **Limited access** with a muted lock instead of a yellow warning on every card and row. Clicking the quiet note below the counts opens the details and, when pods cannot be listed across the cluster, links to **Context settings…**. A **with limited access** filter pill sits above the list, real workload warnings sort ahead of limited-access clusters, and contexts limited to specific namespaces no longer show a node-permission error on healthy cards. See [Clusters](docs/CLUSTERS.md).
