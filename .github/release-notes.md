@@ -1,13 +1,13 @@
 ## What's new
 
-This update makes clusters with restricted permissions calmer on the Clusters page and updates dependencies.
+This update fixes problems found in a review.
 
-- Clusters where permissions keep some or all resources from being listed now show as **Limited access** with expandable details instead of yellow warning text on every card and table row.
-- Real workload warnings stand out on their own, sort ahead of limited-access clusters, and have their own filter pill separate from **with limited access**.
-- Contexts limited to specific namespaces no longer show a node-permission error on healthy cards.
-- Updated Rust and UI dependencies, including kube 5.3, rusqlite 0.44 and Svelte 5.60.
+- **kubri-server serves MCP only when asked.** AI agents can connect to `/mcp` on kubri-server only when it is started with `--agents` or `KUBRI_AGENTS=true`, because they act with the server's own credentials.
+- **Copied kubectl commands reach the right cluster.** For a context that kubectl names differently, or one from a file chosen or added in Kubri, the desktop app adds `--kubeconfig` with a file that holds just that context.
+- **Protections stay with their cluster.** Production, locked and read-only settings follow the cluster they were made for when a context gets another name, and a context that takes over the old name does not get them.
+- Updated dependencies, among them Tauri 2.13.1 and Svelte 5.61.
 
-Nothing needs doing when you update.
+**Before you update kubri-server:** if AI agents connect to it, start it with `--agents` or set `KUBRI_AGENTS=true` (with Helm, under `extraEnv`). Without it, agents can no longer connect. The desktop app needs nothing.
 
 The full list is in the [changelog](https://github.com/snaketech-tu/kubri/blob/main/CHANGELOG.md).
 
